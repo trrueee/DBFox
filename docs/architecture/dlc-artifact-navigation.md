@@ -4,7 +4,7 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-09-05
+> 最后核验：2026-11-22
 
 ## 问题与调查
 
@@ -71,6 +71,13 @@ activation 实例，包含同 package digest 再激活后旧 Host 引用失效�
 也不提供私有 API client。Artifact 自己注册的 Representation 决定内容和下载格式。
 
 ## 读取、提交与生命周期
+
+工件视图中的 `ArtifactViewContext.openArtifact` 与上述工作台入口不同：它额外接受 `{id, title}`
+最小引用，仍接受完整 Envelope。历史经营报告复核时发现，先调用同步 `resolveArtifact` 并在缓存缺失时
+禁用按钮，会让已持久化且仍可读取的来源无法打开。现在视图传递来源身份，Dock 保存当前项目和会话的
+显示范围，复用原有 `loadArtifact` 按项目读取、规范投影、generation/取消检查及加载失败重试。
+来源 payload 不由调用方构造；页签选中不代表内容已加载或结论已验证。该调整不新增 API、Store 或后端授权，
+也不要求来源已出现在当前分页或内存缓存中。公开声明与相关视图、导航回归同步验证。
 
 `extensionHost.tsx` 先读取 Session 并核实项目，再调用既有 `loadRunArtifacts`。该 store 方法
 保留 timeline 的缓存/共享读取合同；提供内部导航 options 时，使用独立的新读取，不加入

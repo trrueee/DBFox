@@ -55,11 +55,11 @@ describe("Workbench presentation", () => {
     expect(claimPresentation).toHaveBeenCalledTimes(1);
   });
 
-  it("leaves a different conversation and an expired scope untouched", () => {
+  it("leaves a different conversation and an expired scope untouched", async () => {
     const scope = useWorkspaceStore.getState().ensureActiveWorkbenchScope();
-    expect(applyWorkbenchPresentation({ ...request(), expires_at_ms: 0 }, scope)).toBe("not_opened");
+    expect(await applyWorkbenchPresentation({ ...request(), expires_at_ms: 0 }, scope)).toBe("not_opened");
     useWorkspaceStore.getState().setProjectActiveConversation("project-1", "chat-2");
-    expect(applyWorkbenchPresentation(request(), scope)).toBe("not_opened");
+    expect(await applyWorkbenchPresentation(request(), scope)).toBe("not_opened");
     expect(selectActiveWorkbench(useWorkspaceStore.getState()).tabs).toEqual([]);
   });
 

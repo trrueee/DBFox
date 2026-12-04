@@ -1,6 +1,7 @@
 import { createJSONStorage } from "zustand/middleware";
 import { z } from "zod";
 import type { WorkspaceStore } from "./workspaceStore";
+import { CORE_DOCK_VIEW_TYPES } from "../features/dlc/coreContributionIds";
 
 export const WORKSPACE_STORAGE_KEY = "dbfox-workspace-v1";
 const identity = z.string().min(1).max(4096);
@@ -61,7 +62,7 @@ export function workspaceSnapshot(state: WorkspaceStore) {
       .map(([key, value]) => [key, {
         scopeId: value.scopeId, open: value.open, activeViewKey: value.activeViewKey,
         dockWidth: value.dockWidth,
-        tabs: retainActive(value.tabs.map(tab => [tab.viewKey, tab]), value.activeViewKey ?? "", 12).flatMap(([, tab]) => {
+        tabs: retainActive(value.tabs.filter(tab => tab.viewType !== CORE_DOCK_VIEW_TYPES.browser).map(tab => [tab.viewKey, tab]), value.activeViewKey ?? "", 12).flatMap(([, tab]) => {
           const parsed = tabSchema.safeParse({ ...tab, title: tab.title.slice(0, 240) });
           return parsed.success ? [parsed.data] : [];
         }),

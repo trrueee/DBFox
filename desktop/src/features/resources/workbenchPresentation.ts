@@ -9,28 +9,37 @@ import { openArtifactDock } from "../../stores/artifactDockStore";
 import { selectActiveConversationId, selectActiveWorkbench, selectActiveWorkbenchScopeId, useWorkspaceStore, type WorkspaceStore } from "../../stores/workspaceStore";
 import type { ConversationRunItem } from "../../types/conversation";
 import { activeDockTab, visibleDockTabs } from "../dock/dockViewComposition";
+import { openBrowserTab } from "../browser/openBrowserTab";
 
 function matchesWorkbench(state: WorkspaceStore, projectId: string, conversationId: string, scopeId: string) {
   return state.activeProjectId === projectId && selectActiveConversationId(state) === conversationId
     && selectActiveWorkbenchScopeId(state) === scopeId;
 }
 
-export function applyWorkbenchPresentation(
+export async function applyWorkbenchPresentation(
   presentation: WorkbenchPresentation,
   scopeId: string,
-): WorkbenchPresentationReceipt["outcome"] {
+): Promise<WorkbenchPresentationReceipt["outcome"]> {
   const state = useWorkspaceStore.getState();
   if (!matchesWorkbench(state, presentation.project_id, presentation.conversation_id, scopeId)
     || presentation.expires_at_ms <= Date.now()) return "not_opened";
 
-  openArtifactDock({ id: presentation.artifact_id, title: presentation.title }, { projectId: presentation.project_id });
+  let browserId: string | null = null;
+  if (presentation.url) {
+    if (!window.dbfoxDesktop?.browser) return "not_opened";
+    try { browserId = await openBrowserTab(presentation.url); }
+    catch { return "not_opened"; }
+  } else if (presentation.artifact_id) {
+    openArtifactDock({ id: presentation.artifact_id, title: presentation.title }, { projectId: presentation.project_id });
+  } else return "not_opened";
   const applied = useWorkspaceStore.getState();
   if (!matchesWorkbench(applied, presentation.project_id, presentation.conversation_id, scopeId)) return "not_opened";
   const workbench = selectActiveWorkbench(applied);
   const selected = activeDockTab(visibleDockTabs(workbench.tabs, {
     activeProjectId: presentation.project_id, activeConversationId: presentation.conversation_id, workbenchScopeId: scopeId,
   }), workbench.activeViewKey);
-  return workbench.open && selected?.target?.type === "artifact" && selected.target.id === presentation.artifact_id
+  return workbench.open && (browserId ? selected?.viewKey === browserId
+    : selected?.target?.type === "artifact" && selected.target.id === presentation.artifact_id)
     ? "opened"
     : "not_opened";
 }
@@ -42,7 +51,7 @@ export function useWorkbenchPresentation(
   items: readonly ConversationRunItem[],
 ) {
   const invocationId = runId ? items.find((item) => item.type === "function_call"
-    && item.run_id === runId && item.payload.name === "workbench_open_artifact"
+    && item.run_id === runId && ["workbench_open_artifact", "workbench_open_url"].includes(item.payload.name)
     && item.status === "in_progress")?.id : undefined;
 
   useEffect(() => {
@@ -71,7 +80,8 @@ export function useWorkbenchPresentation(
           return;
         }
         if (data.invocation_id !== invocationId || data.conversation_id !== conversationId) return;
-        const outcome = applyWorkbenchPresentation(data, scopeId);
+        const outcome = await applyWorkbenchPresentation(data, scopeId);
+        if (controller.signal.aborted || getRuntimeSession().generation !== generation) return;
         await acknowledgePresentation({
           path, body: { outcome }, signal: controller.signal, throwOnError: true,
         });

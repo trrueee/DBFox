@@ -1192,6 +1192,28 @@
       "defaultWeight": "regular"
     },
     {
+      "name": "GlobeSimpleIcon",
+      "slug": "globe-simple",
+      "variants": {
+        "regular": {
+          "file": "globe-simple/regular.svg",
+          "source": "https://raw.githubusercontent.com/phosphor-icons/core/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/regular/globe-simple.svg",
+          "sha256": "ef674261414661350af7d83642fd842650988a5b2e6df6c7a3b5871f147435b7"
+        },
+        "duotone": {
+          "file": "globe-simple/duotone.svg",
+          "source": "https://raw.githubusercontent.com/phosphor-icons/core/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/duotone/globe-simple-duotone.svg",
+          "sha256": "cb819dad220c5aea017fb6c41b159d9ff99bc08bb4af951528a90423d0ef2d8f"
+        },
+        "fill": {
+          "file": "globe-simple/fill.svg",
+          "source": "https://raw.githubusercontent.com/phosphor-icons/core/2b75f3ad12b420c9504ef05df8d2564a28f8500e/assets/fill/globe-simple-fill.svg",
+          "sha256": "f4e09f0235a4d005ddd1c7ae1861a2a0e77ad52cd9d3b6cd3a4e176926a75113"
+        }
+      },
+      "defaultWeight": "regular"
+    },
+    {
       "name": "HouseIcon",
       "slug": "house",
       "variants": {

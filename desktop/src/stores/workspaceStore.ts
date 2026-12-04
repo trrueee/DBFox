@@ -8,6 +8,10 @@ import type {
   WorkspaceDockTab,
 } from "../types/workspace";
 import type { AppSettingsSection } from "../types/settings";
+import type {
+  DockStateProjection,
+  DockSurfaceProjection,
+} from "../lib/api/generated/types.gen";
 
 export interface ConversationWorkbenchState {
   scopeId: string;
@@ -56,6 +60,7 @@ interface WorkspaceActions {
   setProjectCreateOpen: (open: boolean) => void;
   clearPendingAsk: () => void;
   openDockTab: (tab: WorkspaceDockTab, activate?: boolean) => void;
+  syncSessionDock: (conversationId: string, dock: DockStateProjection, projectId?: string | null) => void;
   updateDockTab: (
     viewKey: string,
     patch: Partial<Omit<WorkspaceDockTab, "viewKey" | "viewType">>,
@@ -275,6 +280,31 @@ export const useWorkspaceStore = create<WorkspaceStore>()(persist((set, get) => 
       settingsOpen: false,
     })),
 
+  syncSessionDock: (conversationId, dock, projectId) =>
+    set((state) => {
+      const surfaces = dock.surfaces ?? [];
+      if (surfaces.length === 0) return state;
+      return updateActiveWorkbench(state, (workbench) => {
+        const mapped = surfaces.map((surface) => dockSurfaceToTab(surface, conversationId, projectId));
+        const mappedKeys = new Set(mapped.map((tab) => tab.viewKey));
+        // Preserve non-backend-managed tabs (such as ad-hoc project workbenches),
+        // while keeping durable backend surfaces in authoritative order.
+        const localOnly = workbench.tabs.filter(
+          (tab) => tab.viewType === "core.project-workbench" && !mappedKeys.has(tab.viewKey),
+        );
+        const tabs = [...mapped, ...localOnly];
+        const activeViewKey = dock.active_surface_key && mappedKeys.has(dock.active_surface_key)
+          ? dock.active_surface_key
+          : workbench.activeViewKey;
+        return {
+          ...workbench,
+          tabs,
+          activeViewKey,
+          open: Boolean(dock.active_surface_key) || workbench.open,
+        };
+      });
+    }),
+
   updateDockTab: (viewKey, patch) =>
     set((state) => updateActiveWorkbench(state, (workbench) => {
       const safePatch = { ...patch };
@@ -408,4 +438,43 @@ function workbenchReferenceKey(reference: WorkbenchReference): string {
     return `authority:${reference.authority.kind}:${reference.authority.id}:${reference.locator ?? ""}`;
   }
   return `locator:${reference.locator ?? reference.label}`;
+}
+
+
+const DOCK_KIND_TO_VIEW_TYPE: Record<DockSurfaceProjection["kind"], string> = {
+  artifacts: "core.artifacts",
+  artifact: "core.artifact",
+  browser: "core.browser",
+  computer: "core.computer",
+  execution: "core.local-execution",
+};
+
+function dockSurfaceToTab(
+  surface: DockSurfaceProjection,
+  conversationId: string,
+  projectId?: string | null,
+): WorkspaceDockTab {
+  const viewType = DOCK_KIND_TO_VIEW_TYPE[surface.kind];
+  const base: WorkspaceDockTab = {
+    viewKey: surface.surface_key,
+    viewType,
+    title: surface.title,
+    closeable: surface.kind !== "artifacts",
+    preview: surface.is_preview ?? false,
+    pinned: surface.is_pinned ?? false,
+    sessionId: conversationId,
+    ...(projectId ? { projectId } : {}),
+    ...(surface.target_id && surface.kind === "execution" ? { stateKey: surface.target_id } : {}),
+  };
+  if (surface.kind === "artifacts") {
+    return { ...base, target: { type: "conversation", id: conversationId } };
+  }
+  if (surface.kind === "artifact" && surface.target_id) {
+    const selectedViewId = typeof surface.state?.selectedViewId === "string" ? surface.state.selectedViewId : undefined;
+    return { ...base, ...(selectedViewId ? { selectedViewId } : {}), target: { type: "artifact", id: surface.target_id } };
+  }
+  if (surface.kind === "browser") {
+    return { ...base, stateKey: surface.surface_key };
+  }
+  return base;
 }

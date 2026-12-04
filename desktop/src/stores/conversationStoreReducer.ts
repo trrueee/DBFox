@@ -127,6 +127,18 @@ function reduceCommittedEvent(
       sequence: event.payload.item.sequence || event.sequence,
     });
   }
+  if (event.payload.dock) {
+    const updatedDetail = next.detailById[event.session_id];
+    if (updatedDetail) {
+      next = {
+        ...next,
+        detailById: {
+          ...next.detailById,
+          [event.session_id]: { ...updatedDetail, dock: event.payload.dock },
+        },
+      };
+    }
+  }
   return next;
 }
 

@@ -1,8 +1,22 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MarkdownContent } from "../MarkdownContent";
+import { openBrowserTab } from "../../../browser/openBrowserTab";
+
+vi.mock("../../../browser/openBrowserTab", () => ({ openBrowserTab: vi.fn().mockResolvedValue("browser:one") }));
 
 describe("MarkdownContent", () => {
+  it("opens ordinary response links in the desktop Dock while preserving their real href", () => {
+    const originalDesktop = window.dbfoxDesktop;
+    Object.defineProperty(window, "dbfoxDesktop", { configurable: true, value: { browser: {} } });
+    try {
+      render(<MarkdownContent content="[打开开发服务](http://localhost:5173/report)" />);
+      const link = screen.getByRole("link", { name: "打开开发服务" });
+      expect(link.getAttribute("href")).toBe("http://localhost:5173/report");
+      fireEvent.click(link);
+      expect(openBrowserTab).toHaveBeenCalledWith("http://localhost:5173/report");
+    } finally { Object.defineProperty(window, "dbfoxDesktop", { configurable: true, value: originalDesktop }); }
+  });
   afterEach(() => {
     cleanup();
   });

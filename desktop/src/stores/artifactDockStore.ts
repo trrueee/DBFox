@@ -1,5 +1,18 @@
 import type { ConversationArtifact } from "../types/conversation";
+import type { DockMutationRequest } from "../lib/api/generated/types.gen";
+import { mutateConversationDockApiV1ConversationsConversationIdDockPatch } from "../lib/api/generated/sdk.gen";
 import { useWorkspaceStore } from "./workspaceStore";
+
+export function persistDockMutation(
+  conversationId: string | null | undefined,
+  body: DockMutationRequest,
+): void {
+  if (!conversationId) return;
+  void mutateConversationDockApiV1ConversationsConversationIdDockPatch({
+    path: { conversation_id: conversationId },
+    body,
+  }).catch(() => undefined);
+}
 
 /** Dock commands only. Artifact data remains authoritative in conversationStore. */
 export function openArtifactsDock(conversationId: string, activate = true): void {

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,6 +15,8 @@ import {
   PushPinIcon,
   XIcon,
   ArrowLeftIcon,
+  PlusIcon,
+  GlobeSimpleIcon,
 } from "@/components/icons";
 import {
   Button,
@@ -35,6 +38,7 @@ import {
   selectActiveDockTabs,
   selectActiveDockViewKey,
   selectActiveWorkbenchScopeId,
+  selectActiveWorkbench,
   useWorkspaceStore,
 } from "../../stores/workspaceStore";
 import type { WorkspaceDockTab } from "../../types/workspace";
@@ -44,6 +48,9 @@ import { useDlcStore } from "../dlc/extensionStore";
 import type { DockViewContribution } from "../dock/types";
 import type { WorkbenchReference } from "../../types/workspace";
 import "./WorkspaceDock.css";
+import { openBrowserTab } from "../browser/openBrowserTab";
+import { persistDockMutation } from "../../stores/artifactDockStore";
+import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 
 export interface WorkspaceDockProps {
   activeConversationId: string | null;
@@ -120,14 +127,46 @@ export function WorkspaceDock({
   const closeDockTab = useWorkspaceStore((s) => s.closeDockTab);
   const updateDockTab = useWorkspaceStore((s) => s.updateDockTab);
   const activeProjectId = useWorkspaceStore((s) => s.activeProjectId);
+  const handleAsk = useCallback((reference: WorkbenchReference, message?: string) => {
+    const current = useWorkspaceStore.getState();
+    if (current.activeProjectId !== activeProjectId || selectActiveWorkbenchScopeId(current) !== workbenchScopeId) return;
+    addWorkbenchReference(reference);
+    if (typeof message === "string" && message.trim() && message.length <= 4000) {
+      const draft = selectActiveWorkbench(current).draftInput ?? "";
+      current.setDraftInput(`${draft}${draft ? "\n\n" : ""}${message}`);
+    }
+  }, [activeProjectId, workbenchScopeId, addWorkbenchReference]);
   // Subscribe so active runtime contributions are reflected in production Dock consumers.
   const dlcDockViews = useDlcStore((s) => s.contributions.dockViews);
+  useEffect(() => {
+    const browser = window.dbfoxDesktop?.browser;
+    if (!browser) return;
+    let previous: string | null = null;
+    const sync = () => {
+      const ids = Object.values(useWorkspaceStore.getState().workbenchByConversation)
+        .flatMap(value => value.tabs).filter(tab => tab.viewType === CORE_DOCK_VIEW_TYPES.browser).map(tab => tab.viewKey);
+      const key = ids.join("|");
+      if (key !== previous) { previous = key; void browser.retainTabs(ids).catch(() => undefined); }
+    };
+    sync(); return useWorkspaceStore.subscribe(sync);
+  }, []);
 
   const visibleTabs = useMemo(() => visibleDockTabs(dockTabs, {
     workbenchScopeId, activeProjectId, activeConversationId,
   }, registry, dlcDockViews), [activeConversationId, activeProjectId, dlcDockViews, dockTabs, registry, workbenchScopeId]);
 
   const activeTab = activeDockTab(visibleTabs, activeViewKey);
+  useEffect(() => {
+    const close = () => { if (dockOpen && activeTab?.closeable) closeDockTab(activeTab.viewKey); };
+    const unsubscribe = window.dbfoxDesktop?.browser?.onShortcut(request => { if (request.action === "close") close(); });
+    const keydown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() === "t") { event.preventDefault(); void openBrowserTab().catch(() => showToast("无法打开新的网页标签。", "error")); }
+      else if (dockOpen && event.key.toLowerCase() === "w") { event.preventDefault(); close(); }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => { unsubscribe?.(); window.removeEventListener("keydown", keydown); };
+  }, [activeTab, closeDockTab, dockOpen, showToast]);
   const preferredWidth = activeTab ? getDockView(activeTab.viewType, registry, dlcDockViews)?.preferredWidth : undefined;
   useLayoutEffect(() => { onPreferredWidthChange?.(preferredWidth); }, [onPreferredWidthChange, preferredWidth]);
 
@@ -200,9 +239,28 @@ export function WorkspaceDock({
     restoreFocusAfterCloseRef.current = false;
   }, [activeTab, directTabs, overflowTabs]);
 
+  const handleSelectTab = (viewKey: string) => {
+    setDockActiveTab(viewKey);
+    persistDockMutation(activeConversationId, { action: "focus", surface_key: viewKey });
+  };
+
   const handleCloseTab = (viewKey: string) => {
     restoreFocusAfterCloseRef.current = true;
     closeDockTab(viewKey);
+    persistDockMutation(activeConversationId, { action: "close", surface_key: viewKey });
+    void window.dbfoxDesktop?.browser?.close(viewKey).catch(() => undefined);
+  };
+
+  const handleTogglePin = (tab: WorkspaceDockTab) => {
+    const nextPinned = !tab.pinned;
+    updateDockTab(tab.viewKey, {
+      pinned: nextPinned,
+      ...(nextPinned ? { preview: false } : {}),
+    });
+    persistDockMutation(activeConversationId, {
+      action: nextPinned ? "pin" : "unpin",
+      surface_key: tab.viewKey,
+    });
   };
 
   const [fullscreen, setFullscreen] = useState(false);
@@ -234,7 +292,7 @@ export function WorkspaceDock({
                 variant="ghost"
                 className="workspace-dock__rail-item"
                 aria-label={dockViewTitle(tab, registry)}
-                onClick={() => setDockActiveTab(tab.viewKey)}
+                onClick={() => handleSelectTab(tab.viewKey)}
               >
                 {dockTabIcon(tab, registry, dlcDockViews)}
               </Button>
@@ -247,7 +305,7 @@ export function WorkspaceDock({
   }
 
   return (
-    <Tabs value={activeTab?.viewKey ?? ""} onValueChange={setDockActiveTab} asChild>
+    <Tabs value={activeTab?.viewKey ?? ""} onValueChange={handleSelectTab} asChild>
       <aside
       className="workspace-dock"
       aria-label="工作区"
@@ -281,7 +339,7 @@ export function WorkspaceDock({
                   value={tab.viewKey}
                   className="workspace-dock__tab-main"
                   title={tab.title}
-                  onClick={() => setDockActiveTab(tab.viewKey)}
+                  onClick={() => handleSelectTab(tab.viewKey)}
                   onDoubleClick={() => updateDockTab(tab.viewKey, { preview: false })}
                   aria-keyshortcuts={tab.closeable ? "Delete" : undefined}
                   onKeyDown={(event) => {
@@ -316,7 +374,7 @@ export function WorkspaceDock({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 {overflowTabs.map((tab) => (
-                  <DropdownMenuItem key={tab.viewKey} onClick={() => setDockActiveTab(tab.viewKey)}>
+                  <DropdownMenuItem key={tab.viewKey} onClick={() => handleSelectTab(tab.viewKey)}>
                     {dockTabIcon(tab, registry, dlcDockViews)}
                     {tab.title}
                   </DropdownMenuItem>
@@ -325,6 +383,12 @@ export function WorkspaceDock({
             </DropdownMenu>
           )}
         </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" className="workspace-dock__new-tab" aria-label="新建标签页" title="新建标签页"><PlusIcon size={16} aria-hidden="true" /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void openBrowserTab().catch(() => showToast("无法打开网页标签。", "error"))}><GlobeSimpleIcon size={16} />网页</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {activeTab?.closeable ? (
           <Tooltip>
             <TooltipTrigger asChild>
@@ -336,7 +400,25 @@ export function WorkspaceDock({
             <TooltipContent>关闭当前标签 · Delete</TooltipContent>
           </Tooltip>
         ) : null}
-        {activeTab?.preview ? <Tooltip><TooltipTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label="固定当前标签" onClick={() => updateDockTab(activeTab.viewKey, { preview: false })}><PushPinIcon size={16} aria-hidden="true" /></Button></TooltipTrigger><TooltipContent>固定标签 · 也可双击标签</TooltipContent></Tooltip> : null}
+        {activeTab ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="workspace-dock__pin"
+                data-pinned={activeTab.pinned ? "true" : undefined}
+                aria-pressed={Boolean(activeTab.pinned)}
+                aria-label={activeTab.pinned ? "取消固定当前标签" : "固定当前标签"}
+                onClick={() => handleTogglePin(activeTab)}
+              >
+                <PushPinIcon size={16} aria-hidden="true" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{activeTab.pinned ? "已固定（AI 不抢占焦点）· 点击取消" : "固定标签 · 防止 AI 切换焦点"}</TooltipContent>
+          </Tooltip>
+        ) : null}
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -380,7 +462,7 @@ export function WorkspaceDock({
             activeConversationId,
             showToast,
             workbenchScopeId,
-            addWorkbenchReference,
+            handleAsk,
             registry,
             dlcDockViews,
           )}
@@ -393,7 +475,7 @@ export function WorkspaceDock({
             activeConversationId,
             showToast,
             workbenchScopeId,
-            addWorkbenchReference,
+            handleAsk,
             registry,
             dlcDockViews,
           )}
@@ -410,15 +492,16 @@ function renderDockTab(
   activeConversationId: string | null,
   showToast: WorkspaceDockProps["showToast"],
   workbenchScopeId: string,
-  onAsk: (reference: WorkbenchReference) => void,
+  onAsk: (reference: WorkbenchReference, message?: string) => void,
   registry: DockViewRegistry,
   dlcDockViews: readonly DockViewContribution[],
 ) {
   if (!tab) {
     return (
       <EmptyState
-        title="没有打开的标签"
-        description="从项目菜单打开工作台，或点击对话中的引用和成果。"
+        title="打开一个标签"
+        description="网页、项目文件、数据库与对话成果"
+        action={<Button variant="secondary" onClick={() => void openBrowserTab()}>打开网页</Button>}
       />
     );
   }

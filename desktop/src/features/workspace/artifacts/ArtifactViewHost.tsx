@@ -33,6 +33,7 @@ interface ArtifactViewHostProps {
   onSelectedViewChange?: (viewId: string) => void;
   resolveArtifact?: ArtifactViewContext["resolveArtifact"];
   openArtifact?: ArtifactViewContext["openArtifact"];
+  onAsk?: ArtifactViewContext["onAsk"];
 }
 
 export function ArtifactViewHost({
@@ -44,6 +45,7 @@ export function ArtifactViewHost({
   onSelectedViewChange,
   resolveArtifact,
   openArtifact,
+  onAsk,
 }: ArtifactViewHostProps) {
   const dlcViews = useDlcStore((state) => state.contributions.artifactViews);
   const registry = useMemo(
@@ -123,6 +125,7 @@ export function ArtifactViewHost({
     representations: representationAccess,
     resolveArtifact,
     openArtifact,
+    onAsk,
   };
 
   if (surface !== "workspace" || views.length === 1) {

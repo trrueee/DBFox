@@ -8,6 +8,10 @@ beforeEach(() => {
 });
 
 describe("workspace navigation persistence", () => {
+  it("keeps live browser history and webpage titles out of saved layouts", () => {
+    useWorkspaceStore.getState().openDockTab({ viewKey: "browser:one", viewType: "core.browser", title: "private webpage title", closeable: true, projectId: "p1", stateKey: "browser:one" });
+    expect(JSON.stringify(workspaceSnapshot(useWorkspaceStore.getState()))).not.toMatch(/private webpage title|core.browser/);
+  });
   it("restores the last conversation, Dock tabs and manual width without persisting task inputs or authority", async () => {
     const store = useWorkspaceStore.getState();
     store.openDockTab({ viewKey: "file:one", viewType: "dbfox.workspace.file", title: "report.md", closeable: true, projectId: "p1", target: { type: "object", object: { kind: "workspace.file", id: "one" }, locator: "report.md" } });

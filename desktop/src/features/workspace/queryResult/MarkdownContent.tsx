@@ -2,7 +2,7 @@ import ReactMarkdown from "react-markdown";
 import type { Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { Portal as TooltipPortal } from "@radix-ui/react-tooltip";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../../components/ui/tooltip";
 import { remarkDbfoxCitations } from "./remarkDbfoxCitations";
@@ -10,6 +10,7 @@ import { remarkSafeBreaks } from "./remarkSafeBreaks";
 import "./MarkdownContent.css";
 import { artifactKind, ResourceIcon } from "../../../components/resources/resourcePresentation";
 import type { ConversationArtifact } from "../../../types/conversation";
+import { openBrowserTab } from "../../browser/openBrowserTab";
 
 const BASE_MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => <h1 className="hifi-md-h1">{children}</h1>,
@@ -62,6 +63,7 @@ const MarkdownRenderingContext = createContext<{
 
 function MarkdownLink({ children, href }: { children?: ReactNode; href?: string }) {
   const context = useContext(MarkdownRenderingContext);
+  const [failed, setFailed] = useState(false);
   if (!context) throw new Error("Markdown links require their rendering context");
   const prefix = "#dbfox-citation:";
   if (href?.startsWith(prefix)) {
@@ -69,7 +71,11 @@ function MarkdownLink({ children, href }: { children?: ReactNode; href?: string 
     const citation = context.citations[index];
     return citation ? context.renderCitation(citation, index) : <span>〔来源不可用〕</span>;
   }
-  return <a href={href} className="hifi-md-link" target="_blank" rel="noopener noreferrer">{children}</a>;
+  return <><a href={href} className="hifi-md-link" target="_blank" rel="noopener noreferrer" onClick={event => {
+    if (!href || !/^https?:\/\//i.test(href) || !window.dbfoxDesktop?.browser) return;
+    event.preventDefault(); setFailed(false);
+    void openBrowserTab(href).catch(() => setFailed(true));
+  }}>{children}</a>{failed && <span role="alert"> 无法打开网页，请关闭其他网页后重试。</span>}</>;
 }
 
 function MarkdownArtifactEmbed(properties: ArtifactEmbedComponentProps) {

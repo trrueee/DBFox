@@ -8,6 +8,7 @@ import { Button } from "../ui";
 import { MarkdownContent } from "../../features/workspace/queryResult/MarkdownContent";
 import { fileKind, ResourceIcon } from "./resourcePresentation";
 import "./file-content.css";
+import { HtmlPreview } from "./HtmlPreview";
 
 type ViewMode = "preview" | "source" | "split";
 
@@ -40,21 +41,27 @@ function CodeContent({ name, content }: { name: string; content: string }) {
 }
 
 /** Shared read-only file surface. The owning DLC supplies the authorized bytes. */
-export function FileContent({ name, content, onAsk, showIdentity = true }: { name: string; content: string; onAsk?: () => void; showIdentity?: boolean }) {
+export function FileContent({ name, content, onAsk, showIdentity = true, complete = true }: { name: string; content: string; onAsk?: (message?: string) => void; showIdentity?: boolean; complete?: boolean }) {
   const markdown = fileKind(name) === "markdown";
+  const html = /\.html?$/i.test(name);
+  const rendered = markdown || (html && complete);
   const [mode, setMode] = useState<ViewMode>("preview");
-  const showSource = !markdown || mode !== "preview";
-  const showPreview = markdown && mode !== "source";
+  const showSource = !rendered || mode !== "preview";
+  const showPreview = rendered && mode !== "source";
+  const tools = <>
+    {rendered ? <div className="file-content__modes" role="group" aria-label={`${html ? "HTML" : "Markdown"} 查看方式`}>{(["preview", "source", "split"] as const).map(value => <Button key={value} type="button" variant="ghost" size="sm" aria-pressed={mode === value} onClick={() => setMode(value)}>{({ preview: html ? "网页" : "预览", source: "源码", split: "分栏" })[value]}</Button>)}</div> : <span className="file-content__format">{name.split(".").at(-1)?.toUpperCase() || "文本"}</span>}
+    {onAsk ? <Button type="button" variant="ghost" size="icon-sm" aria-label="加入对话" title="加入对话" onClick={() => onAsk()}><AtIcon size={16} aria-hidden="true" /></Button> : null}
+  </>;
   return <section className="file-content" aria-label={name}>
-    <header className="file-content__header">{showIdentity ? <span className="file-content__identity"><ResourceIcon name={name} size={20} /><span title={name}>{name.split(/[\\/]/).join(" › ")}</span></span> : null}
+    {!(html && showPreview) && <header className="file-content__header">{showIdentity ? <span className="file-content__identity"><ResourceIcon name={name} size={20} /><span title={name}>{name.split(/[\\/]/).join(" › ")}</span></span> : null}
       <div className="file-content__tools">
-        {markdown ? <div className="file-content__modes" role="group" aria-label="Markdown 查看方式">{(["preview", "source", "split"] as const).map(value => <Button key={value} type="button" variant="ghost" size="sm" aria-pressed={mode === value} onClick={() => setMode(value)}>{({ preview: "预览", source: "源码", split: "分栏" })[value]}</Button>)}</div> : <span className="file-content__format">{name.split(".").at(-1)?.toUpperCase() || "文本"}</span>}
-        {onAsk ? <Button type="button" variant="ghost" size="sm" onClick={onAsk}><AtIcon size={16} aria-hidden="true" />加入对话</Button> : null}
-      </div></header>
-    <div className={`file-content__body${markdown && mode === "split" ? " file-content__body--split" : ""}`}>
+        {tools}
+      </div></header>}
+    {html && !complete ? <p className="file-content__notice">内容尚未完整读取，请继续读取后预览页面。</p> : null}
+    <div className={`file-content__body${rendered && mode === "split" ? " file-content__body--split" : ""}`}>
       {showSource ? <CodeContent name={name} content={content} /> : null}
-      {showPreview ? <div className="file-content__markdown"><MarkdownContent content={content} /></div> : null}
+      {showPreview ? html ? <HtmlPreview key={name} name={name} content={content} onAsk={onAsk} controls={tools} /> : <div className="file-content__markdown"><MarkdownContent content={content} /></div> : null}
     </div>
-    <footer className="file-content__footer"><span>{markdown ? "Markdown" : "UTF-8"}</span><span>只读</span></footer>
+    {!html && <footer className="file-content__footer"><span>{markdown ? "Markdown" : "UTF-8"}</span><span>源文件只读</span></footer>}
   </section>;
 }

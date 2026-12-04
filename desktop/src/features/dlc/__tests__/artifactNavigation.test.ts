@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import type { ArtifactNavigationTarget, FrontendExtensionHost } from "../../../../../sdk/frontend/index";
 import type { ConversationArtifact } from "../../../types/conversation";
 import * as apiClient from "../../../lib/api/client";
-import { selectActiveDockTabs, useWorkspaceStore } from "../../../stores/workspaceStore";
+import { selectActiveDockTabs, selectActiveWorkbench, useWorkspaceStore } from "../../../stores/workspaceStore";
 import { useConversationStore } from "../../../stores/conversationStore";
 import { createStagedExtensionHost } from "../extensionHost";
 import { invalidateActiveFrontendExtensions, loadActiveFrontendExtensions } from "../extensionLoader";
@@ -87,6 +87,61 @@ describe("Host Artifact navigation through the canonical repository and store", 
   });
 
   afterEach(() => { cleanup(); invalidateActiveFrontendExtensions(); vi.restoreAllMocks(); });
+
+  it("adds reviewed artifact feedback to the existing draft and rejects feedback from a previous scope", async () => {
+    await import("../../dock/dockViewContent");
+    vi.spyOn(agentApi, "listArtifactRepresentations").mockResolvedValue([]);
+    let previousAsk: ((message?: string) => void) | undefined;
+    await activate({ register(value) {
+      value.artifactViews.register({
+        id: "example.navigation.feedback", title: "Interactive result", surfaces: ["workspace"],
+        artifactTypes: [{ type: artifact.type, schemaVersions: [1] }], parsePayload: payload => payload,
+        render: (_envelope, _payload, context) => {
+          previousAsk = context.onAsk;
+          return createElement("button", { onClick: () => context.onAsk?.("查看我选择的第二项") }, "加入草稿");
+        },
+      });
+    } });
+    useConversationStore.setState({ artifactsById: { [artifact.id]: artifact } });
+    const { openArtifactDock } = await import("../../../stores/artifactDockStore");
+    openArtifactDock(artifact, { projectId: target.projectId, sessionId: target.sessionId });
+    useWorkspaceStore.getState().setDraftInput("原有问题");
+    render(createElement(TooltipProvider, null,
+      createElement(WorkspaceDock, { activeConversationId: "chat-session", showToast: vi.fn() })));
+    fireEvent.click(await screen.findByRole("button", { name: "加入草稿" }));
+    expect(selectActiveWorkbench(useWorkspaceStore.getState()).draftInput).toBe("原有问题\n\n查看我选择的第二项");
+    expect(selectActiveWorkbench(useWorkspaceStore.getState()).references).toEqual([
+      { label: artifact.title, artifactId: artifact.id },
+    ]);
+    const oldAsk = previousAsk;
+    act(() => { useWorkspaceStore.getState().setProjectActiveConversation(target.projectId, "another-chat"); });
+    act(() => { oldAsk?.("不能进入新对话"); });
+    expect(selectActiveWorkbench(useWorkspaceStore.getState()).draftInput ?? "").toBe("");
+    expect(selectActiveWorkbench(useWorkspaceStore.getState()).references).toEqual([]);
+  });
+
+  it("loads a source reference through the existing Dock when its envelope is absent", async () => {
+    await import("../../dock/dockViewContent");
+    vi.spyOn(agentApi, "listArtifactRepresentations").mockResolvedValue([]);
+    const source = { ...artifact, id: "artifact-source", title: "Historical source", payload: { value: "source from repository" } };
+    reads.projectArtifact.mockResolvedValue({ data: source });
+    await activate({ register(value) {
+      value.artifactViews.register({ id: "example.navigation.source-reference", title: "Source viewer", surfaces: ["workspace"],
+        artifactTypes: [{ type: artifact.type, schemaVersions: [1] }], parsePayload: payload => payload,
+        render: (envelope, _payload, context) => envelope.id === artifact.id
+          ? createElement("button", { onClick: () => context.openArtifact?.({ id: source.id, title: "来源成果" }) }, "查看历史来源")
+          : createElement("div", { "data-testid": "canonical-source" }, String((envelope.payload as { value: string }).value)),
+      });
+    } });
+    useConversationStore.setState({ artifactsById: { [artifact.id]: artifact } });
+    const { openArtifactDock } = await import("../../../stores/artifactDockStore");
+    openArtifactDock(artifact, { projectId: target.projectId, sessionId: target.sessionId });
+    render(createElement(TooltipProvider, null,
+      createElement(WorkspaceDock, { activeConversationId: "chat-session", showToast: vi.fn() })));
+    fireEvent.click(await screen.findByRole("button", { name: "查看历史来源" }));
+    expect(await screen.findByTestId("canonical-source")).toHaveProperty("textContent", "source from repository");
+    expect(reads.projectArtifact).toHaveBeenCalledWith(expect.objectContaining({ path: { project_id: target.projectId, artifact_id: source.id } }));
+  });
 
   it.each([null, "chat-session"])("renders the actual Action Run artifact view from scope %s", async (conversationId) => {
     if (!conversationId) useWorkspaceStore.getState().setProjectMainSurface(target.projectId, { kind: "new-conversation" });

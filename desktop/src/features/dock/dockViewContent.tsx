@@ -5,7 +5,7 @@ import {
   CheckIcon,
 } from "@/components/icons";
 import { Button, EmptyState, LoadingState, Tooltip, TooltipTrigger, TooltipContent } from "../../components/ui";
-import { openArtifactDock } from "../../stores/artifactDockStore";
+import { openArtifactDock, persistDockMutation } from "../../stores/artifactDockStore";
 import { useConversationStore } from "../../stores/conversationStore";
 import { selectActiveWorkbenchReferences, useWorkspaceStore } from "../../stores/workspaceStore";
 import { useConversationViewModel } from "../conversation/workspace/useConversationViewModel";
@@ -113,7 +113,7 @@ export function ArtifactDockContent({
 }: {
   tab: WorkspaceDockTab;
   showToast: DockShowToast;
-  onAsk: (reference: import("../../../../sdk/frontend/index").WorkbenchReference) => void;
+  onAsk: (reference: import("../../../../sdk/frontend/index").WorkbenchReference, message?: string) => void;
 }) {
   const artifactId = tab.target?.type === "artifact" ? tab.target.id : "";
   const referenced = useWorkspaceStore(state => selectActiveWorkbenchReferences(state).some(reference => reference.artifactId === artifactId));
@@ -230,16 +230,24 @@ export function ArtifactDockContent({
       <ArtifactViewHost
         artifact={envelope}
         surface="workspace"
+        onAsk={message => onAsk({ label: artifact.title, artifactId: artifact.id }, message)}
         onToast={showToast}
         selectedViewId={tab.selectedViewId}
-        onSelectedViewChange={(selectedViewId) => updateDockTab(tab.viewKey, { selectedViewId })}
+        onSelectedViewChange={(selectedViewId) => {
+          updateDockTab(tab.viewKey, { selectedViewId });
+          persistDockMutation(tab.sessionId ?? artifact.session_id, {
+            action: "update_state",
+            surface_key: tab.viewKey,
+            state: { selectedViewId },
+          });
+        }}
         resolveArtifact={(relatedId) => {
             const related = useConversationStore.getState().artifactsById[relatedId];
             return related ? toArtifactEnvelope(related) : null;
         }}
         openArtifact={(value) => {
             const canonical = useConversationStore.getState().artifactsById[value.id];
-            openArtifactDock(canonical ?? value);
+            openArtifactDock(canonical ?? value, { projectId, sessionId: artifact.session_id });
         }}
       />
     </WorkspaceShell>

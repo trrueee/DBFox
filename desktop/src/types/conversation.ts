@@ -1,4 +1,4 @@
-import type { RequestedResourceRef, RunProjection, ConversationInputReference, ConversationSummaryResponse, InputDeliveryReceipt } from "../lib/api/generated/types.gen";
+import type { DockStateProjection, RequestedResourceRef, RunProjection, ConversationInputReference, ConversationSummaryResponse, InputDeliveryReceipt } from "../lib/api/generated/types.gen";
 
 /**
  * Product projection types consumed by the timeline and artifact workspace.
@@ -213,6 +213,7 @@ export interface ConversationDetail {
   context_epoch?: number;
   runs: ConversationRun[];
   items: ConversationRunItem[];
+  dock?: DockStateProjection;
   pagination?: {
     items: { has_more: boolean; next_before_sequence: number | null };
     runs: { has_more: boolean; next_before_sequence: number | null };
@@ -236,7 +237,8 @@ export type RuntimeEventType =
   | "run.item.updated"
   | "run.item.completed"
   | "run.item.failed"
-  | "run.item.cancelled";
+  | "run.item.cancelled"
+  | "dock.updated";
 
 export interface RuntimeEventEnvelope {
   event_id: string;
@@ -247,7 +249,7 @@ export interface RuntimeEventEnvelope {
   turn_id?: string | null;
   sequence: number;
   timestamp: string;
-  payload: { run?: ConversationRun; item?: ConversationRunItem };
+  payload: { run?: ConversationRun; item?: ConversationRunItem; dock?: DockStateProjection };
 }
 
 export interface RunItemDeltaEnvelope {

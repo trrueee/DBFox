@@ -196,7 +196,7 @@ describe("P6: Canonical Dock Envelope & Capability Neutrality", () => {
 
       expect(viewTypes).toContain("core.artifacts");
       expect(viewTypes).toContain("core.artifact");
-      expect(viewTypes).toEqual(["core.computer", "core.local-execution", "core.project-workbench", "core.artifacts", "core.artifact"]);
+      expect(viewTypes).toEqual(["core.browser", "core.computer", "core.local-execution", "core.artifacts", "core.artifact"]);
     });
 
     it("fails closed deterministically on duplicate viewType registration", () => {
@@ -256,8 +256,8 @@ describe("P6: Canonical Dock Envelope & Capability Neutrality", () => {
         </TooltipProvider>,
       );
 
-      expect(screen.getByText("没有打开的标签")).toBeTruthy();
-      expect(screen.getByText("从项目菜单打开工作台，或点击对话中的引用和成果。")).toBeTruthy();
+      expect(screen.getByText("打开一个标签")).toBeTruthy();
+      expect(screen.getByText("网页、项目文件、数据库与对话成果")).toBeTruthy();
     });
   });
 
@@ -323,7 +323,7 @@ describe("P6: Canonical Dock Envelope & Capability Neutrality", () => {
 
       expect(selectActiveDockTabs(useWorkspaceStore.getState())).toHaveLength(0);
       expect(screen.queryByTestId("custom-rendered-view")).toBeNull();
-      expect(screen.getByText("没有打开的标签")).toBeTruthy();
+      expect(screen.getByText("打开一个标签")).toBeTruthy();
     });
   });
 });

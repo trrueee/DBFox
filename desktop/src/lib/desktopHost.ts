@@ -46,6 +46,16 @@ export function isEngineDesktopHost(): boolean {
   return electronBridge() !== null;
 }
 
+export function createDesktopHtmlPreview(content: string): Promise<{ id: string; url: string }> {
+  const preview = requireElectronBridge().preview;
+  if (!preview) throw new Error("当前客户端没有 HTML 预览能力，请升级后重试。");
+  return preview.create(content);
+}
+
+export async function releaseDesktopHtmlPreview(id: string): Promise<void> {
+  await electronBridge()?.preview?.release(id);
+}
+
 export async function getDesktopEngineConfig(): Promise<EngineConfig> {
   return requireElectronBridge().engine.getConfig();
 }

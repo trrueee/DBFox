@@ -1,16 +1,14 @@
 import { lazy, Suspense } from "react";
 import {
-  FileTextIcon,
   SparkleIcon,
   TerminalWindowIcon,
   MonitorIcon,
+  GlobeSimpleIcon,
 } from "@/components/icons";
 import { LoadingState } from "../../components/ui";
 import { useConversationStore } from "../../stores/conversationStore";
 import type { DockViewContribution } from "./types";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
-import { ProjectWorkbench } from "../resources/ProjectWorkbench";
-import { useDlcStore } from "../dlc/extensionStore";
 import { artifactKind, ResourceIcon } from "../../components/resources/resourcePresentation";
 import type { WorkspaceDockTab } from "../../types/workspace";
 
@@ -25,6 +23,7 @@ const ExecutionJobsDock = lazy(() =>
   import("./ExecutionJobsDock").then((module) => ({ default: module.ExecutionJobsDock })),
 );
 const ComputerDock = lazy(() => import("../computer/ComputerDock").then(module => ({ default: module.ComputerDock })));
+const BrowserDock = lazy(() => import("../browser/BrowserDock").then(module => ({ default: module.BrowserDock })));
 
 function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
   const artifactId = view.target?.type === "artifact" ? view.target.id : undefined;
@@ -34,6 +33,14 @@ function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
 }
 
 export const coreDockViews: readonly DockViewContribution[] = [
+  {
+    viewType: CORE_DOCK_VIEW_TYPES.browser,
+    preferredWidth: 680,
+    icon: () => <GlobeSimpleIcon {...iconProps} />,
+    resolveTitle: view => view.title,
+    isVisible: (view, context) => view.projectId === context.activeProjectId,
+    render: view => <Suspense fallback={<LoadingState label="正在打开浏览器" />}><BrowserDock tab={view} /></Suspense>,
+  },
   {
     viewType: CORE_DOCK_VIEW_TYPES.computer,
     preferredWidth: 500,
@@ -53,14 +60,6 @@ export const coreDockViews: readonly DockViewContribution[] = [
         <ExecutionJobsDock key={view.viewKey} conversationId={view.sessionId ?? ""} jobId={view.stateKey} />
       </Suspense>
     ),
-  },
-  {
-    viewType: CORE_DOCK_VIEW_TYPES.projectWorkbench,
-    preferredWidth: 560,
-    icon: (view) => useDlcStore.getState().contributions.connectors.find(item => item.id === view.stateKey)?.icon ?? <FileTextIcon {...iconProps} />,
-    resolveTitle: (view) => view.title,
-    isVisible: (view, context) => view.projectId === context.activeProjectId,
-    render: (view) => <ProjectWorkbench connectorId={view.stateKey ?? ""} projectId={view.projectId ?? ""} />,
   },
   {
     viewType: CORE_DOCK_VIEW_TYPES.artifacts,

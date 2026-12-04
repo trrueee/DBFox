@@ -1,0 +1,23 @@
+.browser-surface { display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; flex-direction: column; position: relative; background: var(--surface-workspace); }
+.browser-toolbar { display: flex; flex-shrink: 0; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line-subtle); background: var(--surface-chrome); }
+.browser-toolbar > .dbfox-button { position: relative; flex-shrink: 0; color: var(--color-text-secondary); }
+.browser-address { display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0; min-height: 30px; padding-inline: var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface-workspace); color: var(--color-text-muted); transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out); }
+.browser-address:hover { border-color: var(--control-border-hover); }
+.browser-address:focus-within { border-color: var(--control-border-focus); box-shadow: var(--focus-ring); }
+.browser-address input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--color-text-primary); font: inherit; font-size: var(--ui-font-caption); }
+.browser-viewport { position: relative; flex: 1; min-height: 180px; min-width: 0; }
+.browser-empty { height: 100%; min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: var(--space-6); color: var(--color-text-muted); text-align: center; gap: var(--space-2); }
+.browser-empty h3 { margin: var(--space-2) 0 0; color: var(--color-text-primary); font-size: var(--ui-font-section-title); font-weight: 500; }
+.browser-empty p { margin: 0; font-size: var(--ui-font-caption); line-height: var(--ui-line-body); }
+.browser-notice { padding: var(--space-2) var(--space-3); color: var(--color-danger); font-size: var(--ui-font-caption); }
+.browser-loading { position: relative; height: 2px; flex-shrink: 0; overflow: hidden; background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+.browser-loading::after { content: ""; position: absolute; inset: 0; background: var(--color-primary); transform-origin: left; animation: browser-loading 1.15s var(--ease-in-out) infinite; }
+.browser-error-dot:not([hidden]) { width: 5px; height: 5px; position: absolute; inset: 2px 2px auto auto; border-radius: var(--radius-pill); background: var(--color-warning); }
+.browser-problems { flex-shrink: 0; max-height: 180px; overflow: auto; padding: var(--space-3); background: var(--surface-auxiliary); border-bottom: 1px solid var(--line-subtle); font-size: var(--ui-font-caption); }
+.browser-problems pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-family-code); color: var(--color-text-secondary); }
+.browser-feedback { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); flex-shrink: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--line-subtle); background: var(--surface-auxiliary); }
+.browser-feedback p { flex: 1; min-width: 0; max-height: 100px; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ui-font-caption); }
+/* Indeterminate sweep: the bar travels across and restarts. Safari-style, and
+   unlike a scaleX bounce it never reads as "progress going backwards". */
+@keyframes browser-loading { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .browser-loading::after { animation: none; transform: scaleX(0.4); transform-origin: left; } }

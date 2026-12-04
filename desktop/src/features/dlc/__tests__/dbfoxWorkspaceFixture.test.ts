@@ -205,7 +205,7 @@ describe("dbfox.workspace System DLC frontend fixture", () => {
     await waitFor(() => expect(reads).toEqual([{ path: "记录.txt" }, { path: "记录.txt", offset: 3 }]));
     expect(await screen.findByText("记录😀已完成")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "加入对话" }));
-    expect(onAsk).toHaveBeenCalledWith({ label: "记录.txt", authority: { kind: "dbfox.workspace.root", id: "root-1" }, object: { kind: "dbfox.workspace.file", id: "记录.txt", version: "digest" }, locator: "记录.txt" });
+    expect(onAsk).toHaveBeenCalledWith({ label: "记录.txt", authority: { kind: "dbfox.workspace.root", id: "root-1" }, object: { kind: "dbfox.workspace.file", id: "记录.txt", version: "digest" }, locator: "记录.txt" }, undefined);
   });
 
   it("owns its Connector, Dock and Artifact renderer contributions", async () => {
