@@ -45,10 +45,9 @@ class _EchoTool(BaseTool[_EchoInput, _EchoOutput]):
     )
 
 
+# The Turn snapshot freezes both the strict wire schema and the declared inputs.
 FROZEN_MATERIALIZATION_HASH = (
-    # AnswerSubmission now documents actual JSON arrays and exact source IDs.
-    # Names, owners, validation and execution policy are unchanged.
-    "82134041c01e4be6b8b714481bf7896b80a8d03f13aafaf066e723246558f2c6"
+    "9c34e81ecedf3a8cfcfc70f70a3f7fbd5b94607a96ebbcf68f717bef7add5a73"
 )
 
 FROZEN_BUILTIN_NAMES = (

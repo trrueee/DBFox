@@ -6,7 +6,7 @@
 >
 > 最后核验：2026-11-23
 
-## 当前修订：请求语义与交付修复（Agent 4.9 / Prompt 5.4）
+## 当前修订：请求语义与交付修复（Agent 4.9 / Prompt 5.5）
 
 本节替代下文 Prompt 4.7–5.2 关于“将 Runtime 反馈追加为末尾用户消息”的顺序。
 当前计划保留低信任 User 上下文身份，放在真实会话之前。Runtime 的冻结交付要求和完成反馈
@@ -47,7 +47,8 @@ CompletionPolicy/Terminalizer。不合法答案不能因存在 Artifact 就发�
 UI 将失败任务的未交付正文收进草稿，不改变事实终态。无新执行链、权威状态库
 或迁移，未引入依赖；公开字符串错误仅兼容地新增交付失败类别，API 结构不变。
 实际失败、冻结请求回放和客户端验证见
-[工作台内容与执行闭环验收](../quality/workbench-content-verification.md)。以下既有版本的测量仍按原时间与模型解读。
+[工作台内容与执行闭环验收](../quality/workbench-content-verification.md)；本轮交付可靠性复现与回归证据见
+[Agent 交付可靠性复审](../quality/agent-delivery-verification.md)。以下既有版本的测量仍按原时间与模型解读。
 
 本次属于 Kernel 内部正确性修复，不新增 Runtime、领域控制流或公开 API。真实客户端 Run `run_f0270941f2114ce7a11aafb50028af56` 在 17 个 Turn 中执行了 17 次场景检查、6 次计划更新，只创建空场景和两个材质，随后被人工取消。该记录消耗 534020 个输入/输出 token；没有 Provider 重试或协议修复。不能把这些空转记作创作完成。
 
