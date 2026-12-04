@@ -1,4 +1,4 @@
-"""Short-lived requests to present an existing Artifact in the local Workbench."""
+"""Short-lived, single-use requests to present content in the local Workbench."""
 
 from __future__ import annotations
 
@@ -8,9 +8,7 @@ from threading import Event, Lock
 from time import monotonic, time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
-
-from engine.agent.artifact import Artifact
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, model_validator
 
 WorkbenchPresentationOutcome = Literal["opened", "not_opened", "unconfirmed"]
 
@@ -21,9 +19,18 @@ class WorkbenchPresentation(BaseModel):
     invocation_id: str
     conversation_id: str
     project_id: str
-    artifact_id: str
+    artifact_id: str | None = None
+    url: AnyHttpUrl | None = None
     title: str
     expires_at_ms: int
+
+    @model_validator(mode="after")
+    def validate_target(self) -> WorkbenchPresentation:
+        if bool(self.artifact_id) == bool(self.url):
+            raise ValueError("Exactly one Artifact or webpage target is required")
+        if self.url and (self.url.username or self.url.password):
+            raise ValueError("Webpage URLs cannot contain credentials")
+        return self
 
 
 class WorkbenchPresentationReceipt(BaseModel):
@@ -51,11 +58,14 @@ class WorkbenchPresentationBroker:
     def present(
         self,
         *,
-        artifact: Artifact,
         invocation_id: str,
+        conversation_id: str,
         project_id: str,
+        title: str,
         cancelled: Callable[[], bool],
         deadline: float | None,
+        artifact_id: str | None = None,
+        url: AnyHttpUrl | None = None,
     ) -> WorkbenchPresentationOutcome:
         started = monotonic()
         expires = min(started + 4.0, deadline) if deadline is not None else started + 4.0
@@ -63,10 +73,11 @@ class WorkbenchPresentationBroker:
             return "not_opened"
         presentation = WorkbenchPresentation(
             invocation_id=invocation_id,
-            conversation_id=artifact.session_id,
+            conversation_id=conversation_id,
             project_id=project_id,
-            artifact_id=artifact.id,
-            title=artifact.title[:500],
+            artifact_id=artifact_id,
+            url=url,
+            title=title[:500],
             expires_at_ms=int((time() + expires - started) * 1000),
         )
         pending = _PendingPresentation(presentation=presentation, deadline=expires)

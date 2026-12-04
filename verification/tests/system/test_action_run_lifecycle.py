@@ -48,7 +48,7 @@ def action(db_session, monkeypatch):
         artifact_contracts=(), operations=())
     host = action_runs.DlcActionRunsHostImpl(dlc_id="dbfox.review", project_id="action-project", snapshot=snapshot,
         session_factory=factory, registry=registry, resource_resolver=CompositeResourceResolver(),
-        resource_authorizer=lambda db, project, refs: ())
+        resource_authorizer=lambda db, project, refs, session_id: (), resource_discovery=lambda db, run_id: ())
     value = host.start(title="synthetic", question="read", requested_resources=())
     yield value, factory
     value._close_resources()

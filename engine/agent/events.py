@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
+from engine.agent.dock import DockStateProjection
 from engine.agent.run_item import RunItem, RunItemDelta, RunProjection
 
 
@@ -26,9 +27,10 @@ class RuntimeEventType(StrEnum):
     RUN_ITEM_COMPLETED = "run.item.completed"
     RUN_ITEM_FAILED = "run.item.failed"
     RUN_ITEM_CANCELLED = "run.item.cancelled"
+    DOCK_UPDATED = "dock.updated"
 
 
-RuntimeEventCategory: TypeAlias = Literal["run", "item"]
+RuntimeEventCategory: TypeAlias = Literal["run", "item", "dock"]
 
 
 class RuntimeEventContract(BaseModel):
@@ -51,6 +53,7 @@ _RUNTIME_EVENT_TYPES_BY_CATEGORY: dict[RuntimeEventCategory, tuple[RuntimeEventT
         RuntimeEventType.RUN_ITEM_FAILED,
         RuntimeEventType.RUN_ITEM_CANCELLED,
     ),
+    "dock": (RuntimeEventType.DOCK_UPDATED,),
 }
 
 
@@ -76,6 +79,11 @@ def validate_runtime_event_payload(event_type: RuntimeEventType, payload: dict[s
         if not isinstance(item, dict):
             raise ValueError("RunItem event payload must contain one canonical item")
         _RUN_ITEM_ADAPTER.validate_python(item)
+    elif contract.category == "dock":
+        dock = payload.get("dock")
+        if not isinstance(dock, dict):
+            raise ValueError("Dock event payload must contain one canonical dock projection")
+        DockStateProjection.model_validate(dock)
     return contract.version
 
 
@@ -135,6 +143,7 @@ class RuntimeEventPayload(BaseModel):
 
     run: RunProjection | None = None
     item: RunItem | None = None
+    dock: DockStateProjection | None = None
 
 
 RuntimeEvent.model_rebuild()

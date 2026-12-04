@@ -20,6 +20,7 @@ from engine.agent.definition import AgentDefinition
 from engine.agent.lease_heartbeat import heartbeat_session_lease
 from engine.agent.repositories.artifact import ArtifactRepository
 from engine.agent.repositories.session import SessionRepository
+from engine.agent.resource_refs import RunResourceDiscovery
 from engine.agent.run import SessionLeaseConflict
 from engine.agent.response import AnswerCandidate, CompletionDisposition, ResponseComposer
 from engine.agent.terminalizer import Terminalizer
@@ -38,7 +39,7 @@ from engine.tools.runtime.attempt import CompositeResourceResolver
 
 
 SessionFactory = Callable[[], Session]
-ProjectResourceAuthorizer = Callable[[Session, str, tuple[Any, ...]], tuple[Any, ...]]
+ActionResourceAuthorizer = Callable[[Session, str, tuple[Any, ...], str | None], tuple[Any, ...]]
 _ACTION_LEASE_TTL_SECONDS = 30
 
 
@@ -54,7 +55,8 @@ class DlcActionRunsHostImpl:
         session_factory: SessionFactory,
         registry: ToolRegistry,
         resource_resolver: CompositeResourceResolver,
-        resource_authorizer: ProjectResourceAuthorizer,
+        resource_authorizer: ActionResourceAuthorizer,
+        resource_discovery: RunResourceDiscovery,
     ) -> None:
         self._dlc_id = dlc_id
         self._project_id = project_id
@@ -63,6 +65,7 @@ class DlcActionRunsHostImpl:
         self._registry = registry
         self._resource_resolver = resource_resolver
         self._resource_authorizer = resource_authorizer
+        self._resource_discovery = resource_discovery
 
     def start(
         self,
@@ -116,11 +119,6 @@ class DlcActionRunsHostImpl:
             )
 
         with self._session_factory() as db:
-            resource_refs = self._resource_authorizer(
-                db,
-                project_id,
-                requested_resources,
-            )
             sessions = SessionRepository(db)
             normalized_session_id = str(session_id or "").strip()
             if normalized_session_id:
@@ -134,6 +132,18 @@ class DlcActionRunsHostImpl:
             else:
                 aggregate = sessions.create(project_id=project_id, title=title.strip())
                 normalized_session_id = str(aggregate.id)
+
+            try:
+                resource_refs = self._resource_authorizer(
+                    db, project_id, requested_resources,
+                    normalized_session_id if session_id else None,
+                )
+            except ValueError:
+                raise DlcOperationError(
+                    code="ACTION_RESOURCE_UNAVAILABLE",
+                    message="The requested resource is unavailable in this Workbench conversation.",
+                    status_code=409,
+                ) from None
 
             admission = sessions.admit(
                 session_id=normalized_session_id,
@@ -216,6 +226,7 @@ class DlcActionRunsHostImpl:
             executor=executor,
             resource_resolver=self._resource_resolver,
             resource_providers=self._snapshot.resource_providers,
+            resource_discovery=self._resource_discovery,
             artifact_representation_provider_resolver=representation_provider,
             artifact_payload_contract_resolver=artifact_payload_contract,
             runtime_snapshot_id=self._snapshot.snapshot_id,

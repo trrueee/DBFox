@@ -1,8 +1,10 @@
+from contextlib import closing
 from dataclasses import dataclass
 from logging.config import fileConfig
 import sqlite3
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 # Add project root to sys.path so we can import engine modules
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
@@ -14,6 +16,7 @@ import sqlalchemy as sa
 # Import our custom database engine builder and Base model.
 from engine.db import DATABASE_URL, build_metadata_engine
 from engine.migrations.sqlite_mutex import sqlite_file_target, sqlite_migration_mutex
+from engine.runtime_paths import private_runtime_dir
 # Import models to ensure they are registered on Base.metadata for autogenerate
 from engine import models as _models  # register ORM tables on Base.metadata
 from engine.local_execution import records as _local_execution_records
@@ -48,11 +51,12 @@ _OFFLINE_MIGRATION_ERROR = (
 
 @dataclass
 class _SQLiteFileSnapshot:
-    """A disposable in-memory copy used to recover a file-backed SQLite DB."""
+    """A private on-disk copy used to recover a file-backed SQLite DB."""
 
     database: str
     uri: bool
-    connection: sqlite3.Connection
+    directory: TemporaryDirectory[str]
+    path: Path
 
 
 def _migration_url() -> str:
@@ -118,39 +122,42 @@ def _assert_sqlite_foreign_keys_clean(connection: sa.Connection) -> None:
 def _take_sqlite_file_snapshot(
     database_url: str,
 ) -> _SQLiteFileSnapshot | None:
-    """Copy a write-locked persistent metadata DB into memory."""
+    """Copy a write-locked metadata DB without retaining its pages in memory."""
     target = sqlite_file_target(database_url)
     if target is None:
         return None
 
-    source = sqlite3.connect(target[0], uri=target[1])
-    snapshot_connection = sqlite3.connect(":memory:")
+    directory = TemporaryDirectory(prefix=".migration-", dir=private_runtime_dir("backups"))
+    path = Path(directory.name) / "metadata.sqlite3"
     try:
-        source.backup(snapshot_connection)
+        with (
+            closing(sqlite3.connect(target[0], uri=target[1])) as source,
+            closing(sqlite3.connect(path)) as snapshot,
+        ):
+            source.backup(snapshot)
     except BaseException:
-        snapshot_connection.close()
+        directory.cleanup()
         raise
-    finally:
-        source.close()
     return _SQLiteFileSnapshot(
         database=target[0],
         uri=target[1],
-        connection=snapshot_connection,
+        directory=directory,
+        path=path,
     )
 
 
 def _restore_sqlite_file_snapshot(snapshot: _SQLiteFileSnapshot) -> None:
     """Restore the pre-migration image after the migration engine is closed."""
-    destination = sqlite3.connect(snapshot.database, uri=snapshot.uri)
-    try:
-        snapshot.connection.backup(destination)
-    finally:
-        destination.close()
+    with (
+        closing(sqlite3.connect(snapshot.path)) as source,
+        closing(sqlite3.connect(snapshot.database, uri=snapshot.uri)) as destination,
+    ):
+        source.backup(destination)
 
 
 def _close_sqlite_file_snapshot(snapshot: _SQLiteFileSnapshot | None) -> None:
     if snapshot is not None:
-        snapshot.connection.close()
+        snapshot.directory.cleanup()
 
 
 def run_migrations_offline() -> None:
@@ -222,7 +229,7 @@ def _run_migrations_online(migration_url: str) -> None:
         except BaseException:
             # The connection context has already closed.  Recovery of the
             # original metadata file is more important than a pool teardown
-            # error, so continue with the in-memory image.
+            # error, so continue with the on-disk image.
             pass
         try:
             if sqlite_snapshot is not None:

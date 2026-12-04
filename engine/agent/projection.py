@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from engine.agent.run_item import project_run
+from engine.agent.repositories.dock import DockSurfaceRepository
 from engine.agent.repositories.resource_intent import ConversationResourceIntentRepository
 from engine.models import AgentRun, AgentRunItemRecord, AgentSession
 
@@ -78,6 +79,7 @@ def conversation_snapshot(
             _loads(str(row.item_json), {})
             for row in item_rows
         ],
+        "dock": DockSurfaceRepository(db).get_state(session_id).model_dump(mode="json"),
         "pagination": {
             "items": {
                 "has_more": has_more_items,

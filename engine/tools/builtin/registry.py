@@ -63,10 +63,18 @@ def register_artifact_read(
 
 
 def register_workbench_open(registry: ToolRegistry, broker: WorkbenchPresentationBroker) -> None:
-    from engine.tools.builtin.workbench import OpenArtifactTool
+    from engine.tools.builtin.workbench import (
+        DockCloseTool,
+        DockFocusTool,
+        DockPresentTool,
+        OpenArtifactTool,
+        OpenUrlTool,
+    )
 
-    tool = OpenArtifactTool(broker)
-    registry.register(tool, owner="dbfox.workbench", provider_name=tool.name)
+    for tool in (OpenArtifactTool(broker), OpenUrlTool(broker)):
+        registry.register(tool, owner="dbfox.workbench", provider_name=tool.name)
+    for tool in (DockPresentTool(), DockFocusTool(), DockCloseTool()):
+        registry.register(tool, owner=CORE_OWNER, provider_name=tool.name)
 
 
 def local_execution_contributions(

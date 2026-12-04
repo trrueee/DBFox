@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from engine.agent.resource_refs import RequestedResourceRef
 from engine.agent.run import RunStatus
+from engine.agent.dock import DockStateProjection
 from engine.agent.run_item import RunItem, RunProjection
 
 
@@ -204,6 +205,7 @@ class ConversationSnapshotResponse(BaseModel):
     session: ConversationSessionResponse
     runs: list[RunProjection]
     items: list[RunItem]
+    dock: DockStateProjection = Field(default_factory=DockStateProjection)
     pagination: ConversationPaginationResponse
     cursor: int
 
