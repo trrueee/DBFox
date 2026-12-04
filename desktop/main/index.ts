@@ -20,6 +20,8 @@ import { ProjectFolderAccess, validateDlcPackage } from "./nativeFiles";
 import { createDevelopmentEngineLauncher, createEngineHealthProbe, createPackagedEngineLauncher } from "./nodeEngineHost";
 import { developmentRendererUrl } from "./security";
 import { COMPUTER_STOP_ACCELERATOR, stopComputerTargets } from "./computerStop";
+import { HtmlPreviewDocuments } from "./htmlPreview";
+import { BrowserWorkbench } from "./browserWorkbench";
 
 const rendererUrl = app.isPackaged
   ? PACKAGED_RENDERER_URL
@@ -27,6 +29,7 @@ const rendererUrl = app.isPackaged
 // WHATWG URL reports `null` for non-special schemes. Chromium nevertheless
 // serializes our privileged standard scheme as this concrete origin.
 const rendererOrigin = app.isPackaged ? "dbfox-app://localhost" : rendererUrl.origin;
+const htmlPreviews = new HtmlPreviewDocuments();
 const smokeMode = process.env.DBFOX_ELECTRON_SMOKE === "1";
 const developmentParentManaged = !app.isPackaged
   && process.env.DBFOX_ELECTRON_DEV_PARENT === "1"
@@ -53,6 +56,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let mainWindow: BrowserWindow | null = null;
+let browserWorkbench: BrowserWorkbench | null = null;
 let projectFolders: ProjectFolderAccess | null = null;
 let crashRecovery: CrashRecoveryMarker | null = null;
 let logDirectory: string | null = null;
@@ -114,7 +118,7 @@ function recordEngineStderr(chunk: Buffer): void {
 
 function validateSender(event: IpcMainInvokeEvent): void {
   const frameUrl = event.senderFrame?.url;
-  if (!frameUrl || !isTrustedRendererUrl(frameUrl)
+  if (!frameUrl || event.senderFrame !== event.sender.mainFrame || !isTrustedRendererUrl(frameUrl)
     || mainWindow === null || event.sender !== mainWindow.webContents) {
     throw new Error("Rejected desktop IPC from an untrusted renderer");
   }
@@ -166,6 +170,20 @@ function registerNativeIpc(): void {
     return window.isMaximized();
   });
   handle(DESKTOP_CHANNELS.windowClose, () => requireWindow().close());
+  handle(DESKTOP_CHANNELS.htmlPreviewCreate, (_event, content: unknown) => htmlPreviews.create(content));
+  handle(DESKTOP_CHANNELS.htmlPreviewRelease, (_event, id: unknown) => htmlPreviews.release(id));
+  const browser = () => {
+    if (!browserWorkbench) throw new Error("浏览器工作区尚未就绪");
+    return browserWorkbench;
+  };
+  handle(DESKTOP_CHANNELS.browserOpen, (_event, request: Parameters<BrowserWorkbench["open"]>[0]) => browser().open(request));
+  handle(DESKTOP_CHANNELS.browserPlace, (_event, id: string, bounds: Parameters<BrowserWorkbench["place"]>[1]) => browser().place(id, bounds));
+  handle(DESKTOP_CHANNELS.browserCommand, (_event, id: string, command: Parameters<BrowserWorkbench["command"]>[1], url?: string) => browser().command(id, command, url));
+  handle(DESKTOP_CHANNELS.browserClose, (_event, id: string) => browser().close(id));
+  handle(DESKTOP_CHANNELS.browserRetainTabs, (_event, ids: string[]) => browser().retainTabs(ids));
+  ipcMain.on(DESKTOP_CHANNELS.browserFeedback, (event, value: unknown) => {
+    browserWorkbench?.feedback(event.sender.id, event.senderFrame === event.sender.mainFrame, value);
+  });
   handle(DESKTOP_CHANNELS.pickProjectFolder, async () => {
     const access = projectFolders;
     if (access === null) throw new Error("项目文件夹授权服务不可用");
@@ -311,6 +329,7 @@ function createMainWindow(): BrowserWindow {
       preload: preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
+      nodeIntegrationInSubFrames: false,
       sandbox: true,
     },
   });
@@ -321,6 +340,10 @@ function createMainWindow(): BrowserWindow {
   window.webContents.on("will-navigate", (event, targetUrl) => {
     if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
   });
+  // Reloading a renderer revokes every old display buffer; no automatic replay.
+  window.webContents.on("render-process-gone", () => { browserWorkbench?.clear(); htmlPreviews.clear(); });
+  window.webContents.on("did-start-navigation", event => { if (event.isMainFrame) { browserWorkbench?.clear(); htmlPreviews.clear(); } });
+  window.on("closed", () => { browserWorkbench?.dispose(); browserWorkbench = null; htmlPreviews.clear(); });
   if (!smokeMode) window.once("ready-to-show", () => window.show());
   void window.loadURL(rendererUrl.href);
   return window;
@@ -365,6 +388,7 @@ if (!primaryInstance) {
       });
     });
     mainWindow = createMainWindow();
+    browserWorkbench = new BrowserWorkbench(mainWindow, htmlPreviews, fileURLToPath(new URL("../preload/browser.cjs", import.meta.url)));
     supervisor.subscribe((status) => {
       dlcAssetAuthority.clear();
       if (mainWindow !== null && !mainWindow.isDestroyed()) {

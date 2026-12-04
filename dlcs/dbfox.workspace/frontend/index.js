@@ -205,8 +205,8 @@ function FilePreview({ view, context, binding, bindingReady, refreshKey }) {
   const refreshing = !bindingReady || reading;
   return React.createElement("article", { className: "dbfox-workspace-file", "aria-busy": refreshing || undefined },
     refreshing ? React.createElement("p", { className: "dbfox-workspace__status", role: "status" }, "正在读取最新内容…") : null,
-    React.createElement(host.ui.FileContent, { name: state.path, content: result.content,
-      onAsk: context?.onAsk ? () => context.onAsk({ label: state.path.split("/").pop(), authority: { kind: "dbfox.workspace.root", id: state.binding.id }, object: { kind: "dbfox.workspace.file", id: state.path, version: state.binding.binding_generation }, locator: state.path }) : undefined }),
+    React.createElement(host.ui.FileContent, { name: state.path, content: result.content, complete: !result.content_truncated && !refreshing && !error,
+      onAsk: context?.onAsk ? message => context.onAsk({ label: state.path.split("/").pop(), authority: { kind: "dbfox.workspace.root", id: state.binding.id }, object: { kind: "dbfox.workspace.file", id: state.path, version: state.binding.binding_generation }, locator: state.path }, message) : undefined }),
     error ? React.createElement("p", { className: "dbfox-workspace__error", role: "alert" }, error) : null,
     result.content_truncated ? React.createElement("div", { className: "dbfox-workspace__read-more" },
       React.createElement("span", null, `已显示 ${loadedCharacters.toLocaleString()} 字符`),
@@ -276,7 +276,8 @@ function WorkspaceArtifact({ artifact, payload, kind, context }) {
     context.surface === "workspace"
       ? error ? React.createElement("p", { className: "dbfox-workspace__error", role: "alert" }, error)
         : result ? React.createElement(React.Fragment, null,
-          React.createElement(host.ui.FileContent, { name: payload.relativePath, content: result.content, showIdentity: false }),
+          React.createElement(host.ui.FileContent, { name: payload.relativePath, content: result.content, showIdentity: false,
+            complete: !result.content_truncated, onAsk: context.onAsk }),
           result.content_truncated ? React.createElement("div", { className: "dbfox-workspace__read-more" },
             React.createElement("span", null, `已显示 ${Array.from(result.content).length.toLocaleString()} 字符`),
             React.createElement("button", { type: "button", disabled: readingMore, onClick: async () => {

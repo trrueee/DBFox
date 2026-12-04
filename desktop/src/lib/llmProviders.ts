@@ -6,6 +6,8 @@
  * (`POST /agent/llm/models`) and merged into the model selector at runtime.
  */
 
+import type { LlmProviderProtocol } from "./api/types/llmProtocol";
+
 export const DEFAULT_LLM_API_BASE = "https://api.openai.com/v1";
 
 export interface LlmProviderMeta {
@@ -37,8 +39,17 @@ export const LLM_PROVIDERS: readonly LlmProviderMeta[] = Object.freeze([
   { id: "xiaomi", label: "小米 MiMo", baseUrl: "https://api.xiaomimimo.com/v1", region: "cn", models: [] },
   { id: "siliconflow", label: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", region: "cn", models: [] },
   { id: "baidu", label: "百度千帆", baseUrl: "https://qianfan.baidubce.com/v2", region: "cn", models: [] },
-  { id: "ollama", label: "Ollama 本地", baseUrl: "http://127.0.0.1:11434/v1", region: "local", models: [] },
+  { id: "ollama", label: "Ollama 本地", baseUrl: "http://127.0.0.1:11434/v1", region: "local", models: ["qwen3:8b", "qwen2.5:7b", "qwen2.5-coder:7b"] },
 ] as const);
+
+export function isLocalLlmBaseUrl(apiBase: string): boolean {
+  try {
+    const host = new URL(apiBase).hostname.toLowerCase();
+    return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
 
 export function findProvider(providerId: string): LlmProviderMeta | undefined {
   return LLM_PROVIDERS.find((provider) => provider.id === providerId);
@@ -58,6 +69,11 @@ export function detectProviderFromBaseUrl(apiBase: string): LlmProviderMeta | un
       return false;
     }
   });
+}
+
+/** Default applied only when the user selects an entry in the provider catalog. */
+export function providerPresetProtocol(provider: LlmProviderMeta): LlmProviderProtocol {
+  return provider.id === "openai" ? "openai-responses" : "openai-chat";
 }
 
 /* ── Derived model presets (kept for the settings form contract) ── */

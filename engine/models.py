@@ -118,6 +118,7 @@ class AgentSession(Base):  # type: ignore[misc,valid-type]
     lease_token = Column(Integer, nullable=False, default=0)
     lease_expires_at = Column(DateTime, nullable=True)
     selected_artifact_id = Column(String, nullable=True)
+    active_dock_surface_key = Column(String, nullable=True)
     context_epoch = Column(Integer, nullable=False, default=0)
     message_sequence = Column(Integer, nullable=False, default=0)
     archived_at = Column(DateTime, nullable=True)
@@ -139,6 +140,12 @@ class AgentSession(Base):  # type: ignore[misc,valid-type]
         order_by="ConversationResourceIntent.position",
     )
     memory = relationship("AgentSessionMemory", back_populates="session", cascade="all, delete-orphan", uselist=False)
+    dock_surfaces = relationship(
+        "SessionDockSurface",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="SessionDockSurface.order_index",
+    )
 
     def __repr__(self) -> str:
         return f"<AgentSession id={self.id!r} title={self.title!r} project_id={self.project_id!r}>"
@@ -270,6 +277,7 @@ class AgentRun(Base):  # type: ignore[misc,valid-type]
     consumed_tokens = Column(Integer, nullable=False, default=0, server_default="0")
     consumed_cost_usd = Column(Float, nullable=False, default=0.0, server_default="0")
     provider_retry_count = Column(Integer, nullable=False, default=0, server_default="0")
+    recovery_count = Column(Integer, nullable=False, default=0, server_default="0")
     repair_attempt_count = Column(Integer, nullable=False, default=0, server_default="0")
     current_step_name = Column(String, nullable=True)
     waiting_approval_id = Column(String, nullable=True)
@@ -658,3 +666,30 @@ class SecurityAuditRecord(Base):  # type: ignore[misc,valid-type]
     correlation_id = Column(String, nullable=False)
     details_json = Column(Text, nullable=False, default="{}")
     created_at = Column(DateTime, nullable=False, default=utcnow)
+
+
+class SessionDockSurface(Base):  # type: ignore[misc,valid-type]
+    """Durable Agent Dock surface state owned by a Conversation Session."""
+
+    __tablename__ = "session_dock_surfaces"
+    __table_args__ = (
+        UniqueConstraint("session_id", "surface_key", name="uq_session_dock_surface_key"),
+        Index("ix_session_dock_surfaces_session_order", "session_id", "order_index"),
+    )
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    session_id = Column(String, ForeignKey("agent_sessions.id", ondelete="CASCADE"), nullable=False)
+    surface_key = Column(String, nullable=False)
+    kind = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    target_id = Column(String, nullable=True)
+    target_url = Column(String, nullable=True)
+    state_json = Column(Text, nullable=True)
+    is_pinned = Column(Boolean, nullable=False, default=False)
+    is_preview = Column(Boolean, nullable=False, default=False)
+    order_index = Column(Integer, nullable=False, default=0)
+    version = Column(Integer, nullable=False, default=1)
+    created_at = Column(DateTime, nullable=False, default=utcnow)
+    updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+    session = relationship("AgentSession", back_populates="dock_surfaces")

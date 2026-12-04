@@ -147,6 +147,7 @@ export const parseRuntimeEvent = (value: unknown): RuntimeEventEnvelope => {
       ...(event.payload?.item
         ? { item: parseConversationRunItem(event.payload.item) }
         : {}),
+      ...(event.payload?.dock ? { dock: event.payload.dock } : {}),
     },
   };
 };

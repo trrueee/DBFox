@@ -8,10 +8,40 @@ import {
   type DiagnosticBundlePayload,
   type PickFileOptions,
   type NativeFileSelection,
+  type BrowserOpenRequest,
+  type BrowserBounds,
+  type BrowserCommand,
+  type BrowserPageState,
 } from "../shared/desktopContract";
 
 const bridge: DbfoxDesktopBridge = Object.freeze({
   runtime: "electron",
+  browser: Object.freeze({
+    onShortcut: (listener: (request: { id: string; action: "address" | "close" }) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, request: { id: string; action: "address" | "close" }) => listener(request);
+      ipcRenderer.on(DESKTOP_CHANNELS.browserShortcut, handler);
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.browserShortcut, handler);
+    },
+    open: (request: BrowserOpenRequest) => ipcRenderer.invoke(DESKTOP_CHANNELS.browserOpen, request),
+    place: (id: string, bounds: BrowserBounds | null) => ipcRenderer.invoke(DESKTOP_CHANNELS.browserPlace, id, bounds),
+    command: (id: string, command: BrowserCommand, url?: string) => ipcRenderer.invoke(DESKTOP_CHANNELS.browserCommand, id, command, url),
+    close: (id: string) => ipcRenderer.invoke(DESKTOP_CHANNELS.browserClose, id),
+    retainTabs: (ids: string[]) => ipcRenderer.invoke(DESKTOP_CHANNELS.browserRetainTabs, ids),
+    subscribe(listener: (state: BrowserPageState) => void) {
+      const handler = (_event: Electron.IpcRendererEvent, state: BrowserPageState) => listener(state);
+      ipcRenderer.on(DESKTOP_CHANNELS.browserState, handler);
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.browserState, handler);
+    },
+    onNewTab(listener: (request: { parentId: string; url: string }) => void) {
+      const handler = (_event: Electron.IpcRendererEvent, request: { parentId: string; url: string }) => listener(request);
+      ipcRenderer.on(DESKTOP_CHANNELS.browserNewTab, handler);
+      return () => ipcRenderer.removeListener(DESKTOP_CHANNELS.browserNewTab, handler);
+    },
+  }),
+  preview: Object.freeze({
+    create: (content: string) => ipcRenderer.invoke(DESKTOP_CHANNELS.htmlPreviewCreate, content) as Promise<{ id: string; url: string }>,
+    release: (id: string) => ipcRenderer.invoke(DESKTOP_CHANNELS.htmlPreviewRelease, id) as Promise<void>,
+  }),
   engine: Object.freeze({
     getConfig: () => ipcRenderer.invoke(DESKTOP_CHANNELS.getEngineConfig) as Promise<EngineConfig>,
     getStatus: () => ipcRenderer.invoke(DESKTOP_CHANNELS.getEngineStatus) as Promise<EngineStartupStatus>,

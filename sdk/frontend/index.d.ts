@@ -62,7 +62,7 @@ export interface HostUiPrimitives {
   /** Host-themed, accessible, read-only code Artifact with copy/download actions. */
   readonly CodeArtifact: HostCodeArtifactComponent;
   /** Read-only, language-aware text and rendered Markdown. The owner supplies the content. */
-  readonly FileContent: (props: { name: string; content: string; onAsk?: () => void; showIdentity?: boolean }) => ReactNode;
+  readonly FileContent: (props: { name: string; content: string; onAsk?: (message?: string) => void; showIdentity?: boolean; complete?: boolean }) => ReactNode;
   readonly ResourceIcon: (props: { name?: string; kind?: HostResourceKind; size?: number; className?: string; expanded?: boolean }) => ReactNode;
   /** Host-owned decorative symbols. The containing control supplies its accessible name. */
   readonly Icon: (props: { name: HostIconName; size?: number; className?: string }) => ReactNode;
@@ -131,6 +131,8 @@ export interface WorkspaceDockTab {
   closeable: boolean;
   /** A replaceable read-only preview; pinning clears this presentation flag. */
   preview?: boolean;
+  /** Whether the user pinned this tab to protect it from background AI focus changes. */
+  pinned?: boolean;
   projectId?: string;
   /** Owning conversation for private input/source views, including staged inputs. */
   sessionId?: string;
@@ -162,7 +164,7 @@ export interface DockViewContext {
 export interface DockRenderContext extends DockViewContext {
   showToast: DockShowToast;
   workbenchScopeId: string;
-  onAsk(reference: WorkbenchReference): void;
+  onAsk(reference: WorkbenchReference, message?: string): void;
 }
 
 export interface DockViewContribution {
@@ -253,14 +255,16 @@ export interface ArtifactRepresentationAccess {
 }
 
 export interface ArtifactViewContext {
+  /** User-reviewed feedback; Host stages a draft with this Artifact reference. */
+  onAsk?: (message?: string) => void;
   onToast: (message: string) => void;
   compact?: boolean;
   surface: ArtifactViewSurface;
   representations: ArtifactRepresentationAccess;
   /** Resolve another Artifact in the already-authorized local projection. */
   resolveArtifact?: (artifactId: string) => ArtifactEnvelope<unknown> | null;
-  /** Open the same durable Artifact in the Core-owned Dock. */
-  openArtifact?: (artifact: ArtifactEnvelope<unknown>) => void;
+  /** Open a durable identity in the Core-owned Dock; the Host loads and verifies canonical content on cache misses. */
+  openArtifact?: (artifact: ArtifactEnvelope<unknown> | Pick<ArtifactEnvelope<unknown>, "id" | "title">) => void;
 }
 
 export interface ArtifactTypeSelector {

@@ -51,6 +51,9 @@ Creative DLC 的波次、独立职责与未完成门禁见[开发计划](./creat
 
 ## 4. 组件和动态流程
 
+- [项目、对话与 Dock](./workbench-content.md)：原生浏览器、文件与数据库树、文档查看及用户确认的页面反馈。
+- [可选电商分析能力](./ecommerce-workspace.md)：通用 Harness 上的无状态领域工具和报告视图，不提供固定经营流程。
+
 1. [功能和代码索引](./implementation-map.md)：启动、数据源、数据库结构、Agent、审批、SSE、结果、取消和恢复的端到端调用链。
 2. [数据、SQL 与结果链](./data-sql-results.md)：连接、Catalog、只读 SQL、安全决策、参数绑定、Artifact 和大结果回源。
 3. [Agent Runtime](./agent-runtime.md)：SessionCoordinator、显式 ReAct、状态机、工具、事件和恢复。
@@ -60,8 +63,9 @@ Creative DLC 的波次、独立职责与未完成门禁见[开发计划](./creat
 1. [Runtime Item 协议](./agent-runtime-item-protocol.md)：Provider Items 到耐久 RunItem、事件和前端投影。
 2. [工具、当前上下文与记忆边界](./agent-tool-context-memory-contract.md)：通用 Context、Artifact/Evidence、工具结果和历史召回如何分工。
 3. [历史会话查找合同](./agent-conversation-recall-contract.md)：对话档案、FTS5、检索/读取工具和上下文预算。
-4. [错误边界合同](./error-boundary-contract.md)：Provider、Tool、HTTP/SSE、持久化和 UI 的错误可信度。
-5. [Agent 产品与运行规范](../specs/agent.md)：用户可见行为、领域词汇和验收场景。
+4. [上下文压缩决策](./context-compaction-decision.md)：确定性裁剪、证据账本与不引入 LLM 摘要的理由。
+5. [错误边界合同](./error-boundary-contract.md)：Provider、Tool、HTTP/SSE、持久化和 UI 的错误可信度。
+6. [Agent 产品与运行规范](../specs/agent.md)：用户可见行为、领域词汇和验收场景。
 
 ## 6. 当前核心不变量
 

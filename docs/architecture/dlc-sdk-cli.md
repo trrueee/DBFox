@@ -10,6 +10,12 @@
 
 ## Stable author surfaces
 
+通用内容查看的可选前端扩展见[项目、对话与 Dock](./workbench-content.md)：
+`FileContent` 支持完整 HTML 的页面/源码/分栏，`complete=false` 阻止执行残缺页面；
+`onAsk(message?)`、`ArtifactViewContext.onAsk` 和 `DockRenderContext.onAsk(reference, message?)`
+只将用户确认的反馈追加到现有对话草稿。旧调用只添加引用，缺少 native HTML bridge 时明确显示
+预览不可用。无新后端合同、跨 owner Operation 或业务状态来源。
+
 API v2 的可选对话输入能力见[对话附件合同](./conversation-attachments.md)。后端新增
 `ATTACHMENT_RESOURCE_KIND`、只读 `AttachmentResourceHandle`、
 `SessionResourceDiscoveryContext` 与 `ExtensionSessionResourceProvider`；

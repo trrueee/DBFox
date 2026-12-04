@@ -46,7 +46,9 @@ class _EchoTool(BaseTool[_EchoInput, _EchoOutput]):
 
 
 FROZEN_MATERIALIZATION_HASH = (
-    "9ddf75d3398c57a1c3b66a8611e355a07372255b0c1dfa28655108a2676a3354"
+    # AnswerSubmission now documents actual JSON arrays and exact source IDs.
+    # Names, owners, validation and execution policy are unchanged.
+    "82134041c01e4be6b8b714481bf7896b80a8d03f13aafaf066e723246558f2c6"
 )
 
 FROZEN_BUILTIN_NAMES = (

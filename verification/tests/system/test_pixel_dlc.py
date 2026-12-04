@@ -595,7 +595,7 @@ def test_signed_package_same_run_incremental_and_actual_observation(tmp_path):
     from engine.models import AgentObservationRecord, AgentRun, AgentSession, AgentToolInvocation, Project
     from engine.runtime_composition import (active_runtime_snapshot, authorize_project_resources, build_attempt_resource_resolver,
         build_default_completion_policy, build_product_tool_registry, default_capability_guidance,
-        default_context_contributors, initialize_runtime_snapshot, set_active_runtime_snapshot)
+        default_context_contributors, discover_run_resources, initialize_runtime_snapshot, set_active_runtime_snapshot)
     from verification.support.metadata import create_migrated_metadata_engine
     from verification.testkit.scripted_provider import ScriptedProvider, answer_events, tool_call_events
 
@@ -693,7 +693,8 @@ def test_signed_package_same_run_incremental_and_actual_observation(tmp_path):
             assert model.outputs[2][1]["facts"]["pixels"] is not None
         action_runs = DlcActionRunsHostImpl(dlc_id=c.OWNER, project_id=project_id, snapshot=snapshot,
             session_factory=factory, registry=registry, resource_resolver=build_attempt_resource_resolver(snapshot=snapshot),
-            resource_authorizer=lambda db, project, requested: authorize_project_resources(db, project, requested, snapshot=snapshot))
+            resource_discovery=lambda db, run_id: discover_run_resources(db, run_id, snapshot),
+            resource_authorizer=lambda db, project, requested, session_id: authorize_project_resources(db, project, requested, snapshot=snapshot))
         export = snapshot.get_operation(c.OWNER, "documents.export").spec
         request = export.input_model(document_id=model.facts["document_id"], expected_version=3, mutation_id="human-export")
         context = DlcOperationContext(dlc_id=c.OWNER, operation_name="documents.export", project_id=project_id, action_runs=action_runs)

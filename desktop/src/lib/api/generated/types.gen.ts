@@ -739,6 +739,10 @@ export type ConversationInputRequest = {
      */
     model_name?: string | null;
     /**
+     * Provider
+     */
+    provider?: 'openai-responses' | 'openai-chat' | null;
+    /**
      * References
      */
     references?: Array<ConversationInputReference>;
@@ -844,6 +848,7 @@ export type ConversationSnapshotResponse = {
      * Cursor
      */
     cursor: number;
+    dock?: DockStateProjection;
     /**
      * Items
      */
@@ -1364,6 +1369,112 @@ export type DlcVersionRemovalResponse = {
 };
 
 /**
+ * DockMutationRequest
+ */
+export type DockMutationRequest = {
+    /**
+     * Action
+     */
+    action: 'focus' | 'close' | 'pin' | 'unpin' | 'update_state' | 'present';
+    /**
+     * Focus
+     */
+    focus?: boolean;
+    /**
+     * Kind
+     */
+    kind?: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution' | null;
+    /**
+     * Preview
+     */
+    preview?: boolean;
+    /**
+     * State
+     */
+    state?: {
+        [key: string]: unknown;
+    } | null;
+    /**
+     * Surface Key
+     */
+    surface_key: string;
+    /**
+     * Target Id
+     */
+    target_id?: string | null;
+    /**
+     * Target Url
+     */
+    target_url?: string | null;
+    /**
+     * Title
+     */
+    title?: string | null;
+};
+
+/**
+ * DockStateProjection
+ */
+export type DockStateProjection = {
+    /**
+     * Active Surface Key
+     */
+    active_surface_key?: string | null;
+    /**
+     * Surfaces
+     */
+    surfaces?: Array<DockSurfaceProjection>;
+};
+
+/**
+ * DockSurfaceProjection
+ */
+export type DockSurfaceProjection = {
+    /**
+     * Is Pinned
+     */
+    is_pinned?: boolean;
+    /**
+     * Is Preview
+     */
+    is_preview?: boolean;
+    /**
+     * Kind
+     */
+    kind: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution';
+    /**
+     * Order Index
+     */
+    order_index?: number;
+    /**
+     * State
+     */
+    state?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Surface Key
+     */
+    surface_key: string;
+    /**
+     * Target Id
+     */
+    target_id?: string | null;
+    /**
+     * Target Url
+     */
+    target_url?: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Version
+     */
+    version?: number;
+};
+
+/**
  * EvidenceReference
  */
 export type EvidenceReference = {
@@ -1792,6 +1903,10 @@ export type LlmTestRequest = {
      * Model Name
      */
     model_name?: string | null;
+    /**
+     * Provider
+     */
+    provider?: 'openai-responses' | 'openai-chat';
 };
 
 /**
@@ -2603,6 +2718,7 @@ export type RuntimeEvent = {
  * Typed event projection; durable event writers still submit plain dictionaries.
  */
 export type RuntimeEventPayload = {
+    dock?: DockStateProjection | null;
     /**
      * Item
      */
@@ -2625,7 +2741,7 @@ export type RuntimeEventPayload = {
 /**
  * RuntimeEventType
  */
-export type RuntimeEventType = 'run.started' | 'run.updated' | 'run.cancelled' | 'run.completed' | 'run.failed' | 'run.item.started' | 'run.item.updated' | 'run.item.completed' | 'run.item.failed' | 'run.item.cancelled';
+export type RuntimeEventType = 'run.started' | 'run.updated' | 'run.cancelled' | 'run.completed' | 'run.failed' | 'run.item.started' | 'run.item.updated' | 'run.item.completed' | 'run.item.failed' | 'run.item.cancelled' | 'dock.updated';
 
 /**
  * SecurityAuditClearedResponse
@@ -2819,7 +2935,7 @@ export type WorkbenchPresentation = {
     /**
      * Artifact Id
      */
-    artifact_id: string;
+    artifact_id?: string | null;
     /**
      * Conversation Id
      */
@@ -2840,6 +2956,10 @@ export type WorkbenchPresentation = {
      * Title
      */
     title: string;
+    /**
+     * Url
+     */
+    url?: string | null;
 };
 
 /**
@@ -3145,64 +3265,6 @@ export type ApiLocalModelTestApiV1AgentLocalModelTestPostResponses = {
 };
 
 export type ApiLocalModelTestApiV1AgentLocalModelTestPostResponse = ApiLocalModelTestApiV1AgentLocalModelTestPostResponses[keyof ApiLocalModelTestApiV1AgentLocalModelTestPostResponses];
-
-export type ResolveApprovalApiV1ApprovalsApprovalIdResolvePostData = {
-    body: ApprovalResolutionRequest;
-    path: {
-        /**
-         * Approval Id
-         */
-        approval_id: string;
-    };
-    query?: never;
-    url: '/api/v1/approvals/{approval_id}/resolve';
-};
-
-export type ResolveApprovalApiV1ApprovalsApprovalIdResolvePostErrors = {
-    /**
-     * RFC 9457 error response (400)
-     */
-    400: ProblemDetails;
-    /**
-     * RFC 9457 error response (401)
-     */
-    401: ProblemDetails;
-    /**
-     * RFC 9457 error response (403)
-     */
-    403: ProblemDetails;
-    /**
-     * RFC 9457 error response (404)
-     */
-    404: ProblemDetails;
-    /**
-     * RFC 9457 error response (409)
-     */
-    409: ProblemDetails;
-    /**
-     * RFC 9457 error response (422)
-     */
-    422: ProblemDetails;
-    /**
-     * RFC 9457 error response (500)
-     */
-    500: ProblemDetails;
-    /**
-     * RFC 9457 error response (503)
-     */
-    503: ProblemDetails;
-};
-
-export type ResolveApprovalApiV1ApprovalsApprovalIdResolvePostError = ResolveApprovalApiV1ApprovalsApprovalIdResolvePostErrors[keyof ResolveApprovalApiV1ApprovalsApprovalIdResolvePostErrors];
-
-export type ResolveApprovalApiV1ApprovalsApprovalIdResolvePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: Approval;
-};
-
-export type ResolveApprovalApiV1ApprovalsApprovalIdResolvePostResponse = ResolveApprovalApiV1ApprovalsApprovalIdResolvePostResponses[keyof ResolveApprovalApiV1ApprovalsApprovalIdResolvePostResponses];
 
 export type ApiArtifactRepresentationsApiV1ArtifactsArtifactIdRepresentationsGetData = {
     body?: never;
@@ -3860,6 +3922,68 @@ export type PatchConversationApiV1ConversationsConversationIdPatchResponses = {
 
 export type PatchConversationApiV1ConversationsConversationIdPatchResponse = PatchConversationApiV1ConversationsConversationIdPatchResponses[keyof PatchConversationApiV1ConversationsConversationIdPatchResponses];
 
+export type ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostData = {
+    body: ApprovalResolutionRequest;
+    path: {
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+        /**
+         * Approval Id
+         */
+        approval_id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{conversation_id}/approvals/{approval_id}/resolve';
+};
+
+export type ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostError = ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostErrors[keyof ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostErrors];
+
+export type ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: Approval;
+};
+
+export type ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostResponse = ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostResponses[keyof ResolveApprovalApiV1ConversationsConversationIdApprovalsApprovalIdResolvePostResponses];
+
 export type SelectConversationArtifactApiV1ConversationsConversationIdArtifactSelectionPostData = {
     body: ArtifactSelectionRequest;
     path: {
@@ -4280,6 +4404,122 @@ export type StopComputerTargetApiV1ConversationsConversationIdComputerTargetIdSt
     202: unknown;
 };
 
+export type GetConversationDockApiV1ConversationsConversationIdDockGetData = {
+    body?: never;
+    path: {
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{conversation_id}/dock';
+};
+
+export type GetConversationDockApiV1ConversationsConversationIdDockGetErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type GetConversationDockApiV1ConversationsConversationIdDockGetError = GetConversationDockApiV1ConversationsConversationIdDockGetErrors[keyof GetConversationDockApiV1ConversationsConversationIdDockGetErrors];
+
+export type GetConversationDockApiV1ConversationsConversationIdDockGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DockStateProjection;
+};
+
+export type GetConversationDockApiV1ConversationsConversationIdDockGetResponse = GetConversationDockApiV1ConversationsConversationIdDockGetResponses[keyof GetConversationDockApiV1ConversationsConversationIdDockGetResponses];
+
+export type MutateConversationDockApiV1ConversationsConversationIdDockPatchData = {
+    body: DockMutationRequest;
+    path: {
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{conversation_id}/dock';
+};
+
+export type MutateConversationDockApiV1ConversationsConversationIdDockPatchErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type MutateConversationDockApiV1ConversationsConversationIdDockPatchError = MutateConversationDockApiV1ConversationsConversationIdDockPatchErrors[keyof MutateConversationDockApiV1ConversationsConversationIdDockPatchErrors];
+
+export type MutateConversationDockApiV1ConversationsConversationIdDockPatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: DockStateProjection;
+};
+
+export type MutateConversationDockApiV1ConversationsConversationIdDockPatchResponse = MutateConversationDockApiV1ConversationsConversationIdDockPatchResponses[keyof MutateConversationDockApiV1ConversationsConversationIdDockPatchResponses];
+
 export type ListConversationEventsApiV1ConversationsConversationIdEventsGetData = {
     body?: never;
     path: {
@@ -4677,6 +4917,68 @@ export type AdmitConversationInputApiV1ConversationsConversationIdInputsPostResp
 
 export type AdmitConversationInputApiV1ConversationsConversationIdInputsPostResponse = AdmitConversationInputApiV1ConversationsConversationIdInputsPostResponses[keyof AdmitConversationInputApiV1ConversationsConversationIdInputsPostResponses];
 
+export type ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostData = {
+    body: QuestionResolutionRequest;
+    path: {
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+        /**
+         * Question Id
+         */
+        question_id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{conversation_id}/questions/{question_id}/resolve';
+};
+
+export type ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostError = ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostErrors[keyof ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostErrors];
+
+export type ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostResponses = {
+    /**
+     * Successful Response
+     */
+    200: QuestionRequest;
+};
+
+export type ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostResponse = ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostResponses[keyof ResolveQuestionApiV1ConversationsConversationIdQuestionsQuestionIdResolvePostResponses];
+
 export type GetRunArtifactsApiV1ConversationsConversationIdRunsRunIdArtifactsGetData = {
     body?: never;
     path: {
@@ -4740,6 +5042,68 @@ export type GetRunArtifactsApiV1ConversationsConversationIdRunsRunIdArtifactsGet
 };
 
 export type GetRunArtifactsApiV1ConversationsConversationIdRunsRunIdArtifactsGetResponse = GetRunArtifactsApiV1ConversationsConversationIdRunsRunIdArtifactsGetResponses[keyof GetRunArtifactsApiV1ConversationsConversationIdRunsRunIdArtifactsGetResponses];
+
+export type CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostData = {
+    body?: never;
+    path: {
+        /**
+         * Conversation Id
+         */
+        conversation_id: string;
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/v1/conversations/{conversation_id}/runs/{run_id}/cancel';
+};
+
+export type CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostError = CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostErrors[keyof CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostErrors];
+
+export type CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: RunCancelledResponse;
+};
+
+export type CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostResponse = CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostResponses[keyof CancelRunApiV1ConversationsConversationIdRunsRunIdCancelPostResponses];
 
 export type GetRunEvidenceApiV1ConversationsConversationIdRunsRunIdEvidenceGetData = {
     body?: never;
@@ -6533,119 +6897,3 @@ export type ApiListProjectResourcesApiV1ProjectsProjectIdResourcesGetResponses =
 };
 
 export type ApiListProjectResourcesApiV1ProjectsProjectIdResourcesGetResponse = ApiListProjectResourcesApiV1ProjectsProjectIdResourcesGetResponses[keyof ApiListProjectResourcesApiV1ProjectsProjectIdResourcesGetResponses];
-
-export type ResolveQuestionApiV1QuestionsQuestionIdResolvePostData = {
-    body: QuestionResolutionRequest;
-    path: {
-        /**
-         * Question Id
-         */
-        question_id: string;
-    };
-    query?: never;
-    url: '/api/v1/questions/{question_id}/resolve';
-};
-
-export type ResolveQuestionApiV1QuestionsQuestionIdResolvePostErrors = {
-    /**
-     * RFC 9457 error response (400)
-     */
-    400: ProblemDetails;
-    /**
-     * RFC 9457 error response (401)
-     */
-    401: ProblemDetails;
-    /**
-     * RFC 9457 error response (403)
-     */
-    403: ProblemDetails;
-    /**
-     * RFC 9457 error response (404)
-     */
-    404: ProblemDetails;
-    /**
-     * RFC 9457 error response (409)
-     */
-    409: ProblemDetails;
-    /**
-     * RFC 9457 error response (422)
-     */
-    422: ProblemDetails;
-    /**
-     * RFC 9457 error response (500)
-     */
-    500: ProblemDetails;
-    /**
-     * RFC 9457 error response (503)
-     */
-    503: ProblemDetails;
-};
-
-export type ResolveQuestionApiV1QuestionsQuestionIdResolvePostError = ResolveQuestionApiV1QuestionsQuestionIdResolvePostErrors[keyof ResolveQuestionApiV1QuestionsQuestionIdResolvePostErrors];
-
-export type ResolveQuestionApiV1QuestionsQuestionIdResolvePostResponses = {
-    /**
-     * Successful Response
-     */
-    200: QuestionRequest;
-};
-
-export type ResolveQuestionApiV1QuestionsQuestionIdResolvePostResponse = ResolveQuestionApiV1QuestionsQuestionIdResolvePostResponses[keyof ResolveQuestionApiV1QuestionsQuestionIdResolvePostResponses];
-
-export type CancelRunApiV1RunsRunIdCancelPostData = {
-    body?: never;
-    path: {
-        /**
-         * Run Id
-         */
-        run_id: string;
-    };
-    query?: never;
-    url: '/api/v1/runs/{run_id}/cancel';
-};
-
-export type CancelRunApiV1RunsRunIdCancelPostErrors = {
-    /**
-     * RFC 9457 error response (400)
-     */
-    400: ProblemDetails;
-    /**
-     * RFC 9457 error response (401)
-     */
-    401: ProblemDetails;
-    /**
-     * RFC 9457 error response (403)
-     */
-    403: ProblemDetails;
-    /**
-     * RFC 9457 error response (404)
-     */
-    404: ProblemDetails;
-    /**
-     * RFC 9457 error response (409)
-     */
-    409: ProblemDetails;
-    /**
-     * RFC 9457 error response (422)
-     */
-    422: ProblemDetails;
-    /**
-     * RFC 9457 error response (500)
-     */
-    500: ProblemDetails;
-    /**
-     * RFC 9457 error response (503)
-     */
-    503: ProblemDetails;
-};
-
-export type CancelRunApiV1RunsRunIdCancelPostError = CancelRunApiV1RunsRunIdCancelPostErrors[keyof CancelRunApiV1RunsRunIdCancelPostErrors];
-
-export type CancelRunApiV1RunsRunIdCancelPostResponses = {
-    /**
-     * Successful Response
-     */
-    200: RunCancelledResponse;
-};
-
-export type CancelRunApiV1RunsRunIdCancelPostResponse = CancelRunApiV1RunsRunIdCancelPostResponses[keyof CancelRunApiV1RunsRunIdCancelPostResponses];

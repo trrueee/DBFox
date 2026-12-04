@@ -1,7 +1,7 @@
 {
   "manifestSchemaVersion": 2,
   "id": "dbfox.visualization",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "displayName": "DBFox Visualization",
   "publisher": "dbfox",
   "description": "Safe interactive visual explanations for any Artifact exposing a supported Representation.",

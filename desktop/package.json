@@ -6,7 +6,7 @@
     "node": ">=22.18.0"
   },
   "packageManager": "npm@10.9.3",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "type": "module",
   "scripts": {
     "build:visualization-vendor": "node scripts/build-visualization-vendor.mjs",

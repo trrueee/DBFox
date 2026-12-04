@@ -376,13 +376,14 @@ def discover_run_resources(
 
 def authorize_conversation_resources(
     db: Session, session_id: str, requested: Sequence[RequestedResourceRef],
+    *, snapshot: RuntimeContributionSnapshot | None = None, staged: bool = True,
 ) -> tuple[ResourceScopeRef, ...]:
     from engine.attachments import require_session
 
     aggregate = require_session(db, session_id)
     available = {item.to_scope_ref().canonical(): item.to_scope_ref() for item in (
-        *discover_project_resources(db, str(aggregate.project_id or "")),
-        *discover_session_resources(db, session_id, staged=True),
+        *discover_project_resources(db, str(aggregate.project_id or ""), snapshot=snapshot),
+        *discover_session_resources(db, session_id, staged=staged, snapshot=snapshot),
     )}
     result = []
     for ref in requested:
@@ -574,16 +575,20 @@ def build_product_run_loop(
     from engine.agent.definition import DEFAULT_AGENT_DEFINITION
     from engine.agent.loop import ModelAdapter, ProviderSettings, RunLoop, build_remote_model_adapter
     from engine.llm.config import LlmConfigurationError
-    from engine.llm.local_model import LOCAL_MODEL_OUTPUT_TOKENS
 
     snap = snapshot or get_active_runtime_snapshot()
     definition = DEFAULT_AGENT_DEFINITION
     if local_model is not None and local_model.profile is not None:
         definition = definition.model_copy(update={
             "limits": definition.limits.model_copy(update={
-                "max_prompt_tokens": local_model.profile.context_length - LOCAL_MODEL_OUTPUT_TOKENS - 1024,
-                "model_request_timeout_seconds": 90,
-                "model_first_event_timeout_seconds": 60,
+                "max_prompt_tokens": local_model.profile.context_length - local_model.profile.output_token_limit - 1024,
+                # Native local tool parsers can buffer the complete argument
+                # body before exposing an SSE event. Shorter silence windows
+                # would repeatedly cancel a valid generation. The existing
+                # whole-Turn deadline and cancellation probe still bound it.
+                "model_request_timeout_seconds": 240,
+                "model_first_event_timeout_seconds": 240,
+                "model_stream_idle_timeout_seconds": 240,
                 "model_turn_timeout_seconds": 240,
             }),
         })
@@ -615,7 +620,7 @@ def build_product_run_loop(
         session_factory=session_factory,
         model_factory=model_factory,
         definition=definition,
-        use_declared_tool_inputs=local_model is not None and local_model.configured,
+        strict_tool_inputs=not (local_model is not None and local_model.configured),
         registry=build_product_tool_registry(snap, workbench_presentations=workbench_presentations),
         context_contributors=default_context_contributors(snap),
         capability_guidance=default_capability_guidance(snap),
@@ -645,7 +650,12 @@ def build_dlc_action_runs_host(
         db: Session,
         target_project_id: str,
         requested_resources: tuple[Any, ...],
+        session_id: str | None,
     ):
+        if session_id is not None:
+            return authorize_conversation_resources(
+                db, session_id, requested_resources, snapshot=snapshot, staged=False,
+            )
         return authorize_project_resources(
             db,
             target_project_id,
@@ -661,4 +671,5 @@ def build_dlc_action_runs_host(
         registry=build_product_tool_registry(snapshot),
         resource_resolver=build_attempt_resource_resolver(snapshot=snapshot),
         resource_authorizer=authorize_resources,
+        resource_discovery=lambda db, run_id: discover_run_resources(db, run_id, snapshot),
     )

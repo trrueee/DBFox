@@ -26,16 +26,18 @@ await build({
   },
 });
 
-await build({
+// Sandboxed Preloads can require Electron, but cannot load local CommonJS chunks.
+// Build each entry separately so shared contracts are inlined into both bundles.
+for (const entry of ["index", "browser"]) await build({
   ...shared,
   build: {
     outDir: "dist-electron/preload",
-    emptyOutDir: true,
+    emptyOutDir: entry === "index",
     target: "node22",
     lib: {
-      entry: "preload/index.ts",
+      entry: `preload/${entry}.ts`,
       formats: ["cjs"],
-      fileName: () => "index.cjs",
+      fileName: () => `${entry}.cjs`,
     },
     rollupOptions: {
       external: ["electron"],

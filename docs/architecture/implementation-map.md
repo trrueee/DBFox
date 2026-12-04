@@ -19,6 +19,15 @@ Host 电脑能力的所有权与交互见[电脑操作与受控浏览器](./comp
 `PlanRepository.current` → `ContextSnapshot.task_plan` → Prompt / CompletionPolicy →
 `Terminalizer` / Plan owner。它复用同一 `agent_task_plans`，不以模型结束信号自动跳过未执行步骤。
 
+通用成果路径见[项目、对话与 Dock](./workbench-content.md)：Workspace 文件 / Artifact →
+`FileContent` → Markdown / 源码 / 原生 HTML；页面反馈经用户确认进入同一工作台草稿。
+Electron `htmlPreview.ts` 只保存临时显示缓冲，`browserWorkbench.ts` 管原生网页与历史；
+`workbench_open_url` 沿用既有 Tool Runtime 与单次展示回执，不产生新的 Agent 或 Artifact 状态。
+
+可选 Ecommerce `compare_targets` 由原有 RunLoop 调用，消费已授权 DataFrame 并产生比较报告，
+不注册固定经营页面、指标配置库或前端编排。范围见[领域边界](./ecommerce-workspace.md)及
+[验证记录](../quality/ecommerce-verification.md)。
+
 结构化答案走 `AnswerSubmission` → `SubmitAnswerCommand` → 同一 Invocation / Observation →
 `RunRepository.submitted_answer_for_turn` → 原有 Completion / Terminalizer / Evidence → 正文引用
 和 Dock。模型不生成可信 Evidence，也不通过提交函数批准自身成功。
