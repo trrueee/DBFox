@@ -1,0 +1,33 @@
+.dbfox-commerce {
+  display: grid; gap: var(--space-4); min-width: 0; padding: var(--space-4);
+  color: var(--color-text-primary); font: var(--ui-font-control)/var(--ui-line-body) var(--font-family-ui);
+}
+.dbfox-commerce h2, .dbfox-commerce p, .dbfox-commerce dl, .dbfox-commerce dd { margin: 0; }
+.dbfox-commerce__heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.dbfox-commerce h2 { font-size: var(--ui-font-section-title); font-weight: 600; }
+.dbfox-commerce__heading p, .dbfox-commerce__muted, .dbfox-commerce__details { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-commerce__heading p { margin-top: var(--space-1); }
+.dbfox-commerce__status { color: var(--color-text-secondary); white-space: nowrap; font-size: var(--ui-font-caption); }
+.dbfox-commerce__metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.dbfox-commerce__metrics > div { padding: var(--space-3); border: 1px solid var(--line-subtle); border-radius: var(--radius-control); background: var(--surface-auxiliary); }
+.dbfox-commerce__metrics dd { margin-top: var(--space-1); font-size: var(--ui-font-section-title); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dbfox-commerce dt { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-commerce__notice { padding: var(--space-3); border-radius: var(--radius-control); background: var(--surface-auxiliary); color: var(--color-text-secondary); }
+.dbfox-commerce__table-scroll { overflow: auto; min-width: 0; }
+.dbfox-commerce table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.dbfox-commerce caption { padding-bottom: var(--space-3); text-align: left; color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-commerce th, .dbfox-commerce td { padding: var(--space-2); border-bottom: 1px solid var(--line-subtle); text-align: right; white-space: nowrap; }
+.dbfox-commerce th { font-weight: 500; }
+.dbfox-commerce th:first-child { text-align: left; }
+.dbfox-commerce small { display: block; color: var(--color-text-muted); font-size: var(--ui-font-caption); }
+.dbfox-commerce__sources, .dbfox-commerce__source-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.dbfox-commerce button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--density-control-height); padding: var(--space-1) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bg); color: var(--color-text-primary); font: inherit; cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out); }
+.dbfox-commerce button:hover:not(:disabled) { background: var(--control-bg-hover); }
+.dbfox-commerce button:disabled { opacity: var(--control-disabled-opacity); cursor: default; }
+.dbfox-commerce button:focus-visible, .dbfox-commerce summary:focus-visible, .dbfox-commerce__table-scroll:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.dbfox-commerce__source { max-width: 100%; overflow-wrap: anywhere; }
+.dbfox-commerce label { display: grid; gap: var(--space-1); color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-commerce__details { margin-top: var(--space-3); }
+.dbfox-commerce__details summary { cursor: pointer; padding: var(--space-1) 0; }
+.dbfox-commerce__details p { margin-top: var(--space-2); }
+@media (prefers-reduced-motion: reduce) { .dbfox-commerce button { transition: none; } }

@@ -1,0 +1,15 @@
+{
+  "manifestSchemaVersion": 2,
+  "id": "dbfox.ecommerce",
+  "version": "0.5.0",
+  "displayName": "DBFox 经营分析",
+  "publisher": "dbfox",
+  "description": "Optional deterministic target comparison tools and evidence-backed report views.",
+  "extensionApiVersion": "2",
+  "requiresDbfox": ">=1.0.0",
+  "entrypoints": {
+    "backend": "backend/entry.py",
+    "frontend": "frontend/index.js"
+  },
+  "permissions": []
+}
