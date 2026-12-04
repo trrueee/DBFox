@@ -56,7 +56,7 @@ export function AgentPlan({
         onClick={() => setDisclosure({ key: disclosureKey, expanded: !expanded })}
         aria-controls={contentId}
         aria-expanded={expanded}
-        className="grid min-h-7 w-full grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-[var(--radius-row)] px-1 text-left hover:bg-[var(--control-bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        className="grid min-h-7 w-full grid-cols-[20px_minmax(0,1fr)_auto_auto] items-center gap-2 rounded-[var(--radius-row)] px-1 text-left transition-[background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-[var(--control-bg-hover)] active:scale-[0.995] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
       >
         <span className="inline-grid size-4 place-items-center text-[var(--agent-text-muted)]" aria-hidden="true">
           <PlanStatusIcon status={item.status} />
@@ -75,7 +75,7 @@ export function AgentPlan({
       <ol
         id={contentId}
         hidden={!expanded}
-        className="ml-[9px] grid list-none gap-1.5 border-l border-[var(--hairline)] py-1 pl-3"
+        className="ml-[9px] grid list-none gap-1.5 border-l border-[var(--hairline)] py-1 pl-3 animate-fade-up"
       >
         {item.payload.steps.map((step) => (
           <PlanStepRow

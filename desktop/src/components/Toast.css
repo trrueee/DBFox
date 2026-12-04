@@ -27,7 +27,7 @@
   background: var(--surface-popover);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-card);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-lg), inset 0 1px 0 var(--top-highlight);
   backdrop-filter: var(--material-filter);
   background-image: var(--surface-sheen);
 }

@@ -21,6 +21,15 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.settings-sidebar__back:active,
+.settings-sidebar__item:active {
+  transform: scale(0.99);
 }
 
 .settings-sidebar__back {
@@ -90,7 +99,7 @@
 .settings-sidebar__item.is-active {
   background: var(--nav-active-bg);
   background-image: var(--surface-sheen);
-  box-shadow: var(--shadow-selection);
+  box-shadow: inset 0 1px 0 var(--top-highlight);
   color: var(--color-text-primary);
   font-weight: 600;
 }

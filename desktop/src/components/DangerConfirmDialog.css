@@ -1,7 +1,7 @@
 .danger-confirm-dialog-content {
   width: min(500px, calc(100vw - 32px));
   max-width: 500px;
-  border-color: hsl(var(--destructive));
+  border-color: color-mix(in srgb, var(--color-danger) 40%, var(--hairline-strong));
 }
 
 .danger-confirm-dialog-title-row {
@@ -71,5 +71,11 @@
 @keyframes danger-confirm-dialog-spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .danger-confirm-dialog-loading-icon {
+    animation: none;
   }
 }

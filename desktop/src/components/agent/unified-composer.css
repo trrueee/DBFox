@@ -81,6 +81,15 @@
 .dbfox-composer__stop-action {
   background: transparent;
   color: var(--color-text-secondary);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.dbfox-composer__attachment-action:active:not(:disabled),
+.dbfox-composer__stop-action:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .dbfox-composer__primary-action {
@@ -134,7 +143,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dbfox-composer {
+  .dbfox-composer,
+  .dbfox-composer__primary-action,
+  .dbfox-composer__attachment-action,
+  .dbfox-composer__stop-action {
     transition: none;
   }
   .dbfox-composer__loading { animation: none; }

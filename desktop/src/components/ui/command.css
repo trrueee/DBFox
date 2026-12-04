@@ -4,10 +4,12 @@
   width: min(680px, 94vw);
   max-height: 520px;
   overflow: hidden;
-  background: var(--color-panel);
+  background: var(--surface-dialog);
+  background-image: var(--surface-sheen);
+  backdrop-filter: var(--material-filter);
   border: 1px solid var(--hairline-strong);
   border-radius: var(--radius-xl, 16px);
-  box-shadow: var(--shadow-xl);
+  box-shadow: var(--shadow-xl), inset 0 1px 0 var(--top-highlight);
 }
 
 .dbfox-command-search {
@@ -15,7 +17,7 @@
   align-items: center;
   gap: 12px;
   padding: 14px 18px;
-  background: var(--color-panel);
+  background: transparent;
   border-bottom: 1px solid var(--hairline);
 }
 
@@ -89,7 +91,14 @@
   text-align: left;
   cursor: pointer;
   border-radius: var(--radius-md);
-  transition: background 80ms var(--ease-out);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.dbfox-command-item:active {
+  transform: scale(0.99);
 }
 
 .dbfox-command-item:hover,

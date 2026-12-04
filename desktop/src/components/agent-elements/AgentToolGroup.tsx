@@ -166,7 +166,7 @@ function ToolFrame({
     <section className="my-0.5" data-status={status}>
       <button
         type="button"
-        className="grid min-h-7 w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 rounded-[var(--radius-row)] px-1 text-left hover:bg-[var(--control-bg-hover)] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
+        className="grid min-h-7 w-full grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-2 rounded-[var(--radius-row)] px-1 text-left transition-[background-color,transform] duration-[var(--motion-fast)] ease-[var(--ease-out)] hover:bg-[var(--control-bg-hover)] active:scale-[0.995] focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)]"
         aria-controls={contentId}
         aria-expanded={expanded}
         onClick={() => setDisclosure({ key: identity, expanded: !expanded })}
@@ -197,7 +197,7 @@ function ToolFrame({
         id={contentId}
         hidden={!expanded}
         className={cn(
-          "ml-[9px] border-l border-[var(--hairline)] py-1 pl-3",
+          "ml-[9px] border-l border-[var(--hairline)] py-1 pl-3 animate-fade-up",
           boundedList && "max-h-[140px] overflow-y-auto [scrollbar-gutter:stable]",
         )}
       >

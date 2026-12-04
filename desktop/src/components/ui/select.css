@@ -59,12 +59,21 @@
   background: var(--surface-popover);
   color: var(--color-text-primary);
   box-shadow: var(--shadow-lg), inset 0 1px 0 var(--top-highlight);
+  transform-origin: var(--radix-select-content-transform-origin);
   backdrop-filter: var(--material-filter);
   background-image: var(--surface-sheen);
 }
 
+.dbfox-select-content[data-state="open"] {
+  animation: dbfox-select-in var(--motion-normal) var(--ease-out);
+}
+
+.dbfox-select-content[data-state="closed"] {
+  animation: dbfox-select-out var(--motion-fast) var(--ease-in);
+}
+
 .dbfox-select-viewport {
-  padding: 4px;
+  padding: 5px;
 }
 
 .dbfox-select-item {
@@ -79,11 +88,14 @@
   line-height: 1.35;
   padding: 5px 28px 5px 10px;
   user-select: none;
+  transition:
+    color var(--motion-fast) var(--ease-out),
+    background-color var(--motion-fast) var(--ease-out);
 }
 
 .dbfox-select-item[data-highlighted] {
-  background: var(--control-bg-hover);
-  color: var(--color-text-primary);
+  background: hsl(var(--accent));
+  color: hsl(var(--accent-foreground));
   outline: none;
 }
 
@@ -110,7 +122,7 @@
 
 .dbfox-select-separator {
   height: 1px;
-  margin: 4px -4px;
+  margin: 5px -5px;
   background: var(--hairline);
 }
 
@@ -120,4 +132,28 @@
   align-items: center;
   justify-content: center;
   color: var(--color-text-muted);
+}
+
+@keyframes dbfox-select-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes dbfox-select-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.98) translateY(-1px);
+  }
 }

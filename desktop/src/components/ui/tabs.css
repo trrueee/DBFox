@@ -22,7 +22,12 @@
   transition:
     color var(--motion-fast) var(--ease-out),
     background-color var(--motion-fast) var(--ease-out),
-    box-shadow var(--motion-fast) var(--ease-out);
+    box-shadow var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.dbfox-tabs-trigger:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dbfox-tabs-trigger:focus-visible {
@@ -38,7 +43,7 @@
   color: var(--color-text-primary);
   background: var(--surface-raised);
   background-image: var(--surface-sheen);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--top-highlight);
 }
 
 .dbfox-tabs-trigger[data-state="active"]:focus-visible { box-shadow: var(--focus-ring); }

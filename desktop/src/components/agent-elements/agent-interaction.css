@@ -12,11 +12,13 @@
 .agent-approval[data-risk="danger"] { border-color: color-mix(in srgb, var(--color-danger) 35%, var(--line-strong)); }
 .agent-question > header { min-height: 36px; padding-inline: var(--space-4); border-color: var(--line-subtle); }
 .agent-question > div { padding: var(--space-4); background: transparent; }
-.agent-question__option { display: grid; grid-template-columns: 20px minmax(0, 1fr); min-height: 40px; align-items: start; gap: var(--space-2); padding: 10px var(--space-3); border-radius: var(--radius-row); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out); }
+.agent-question__option { display: grid; grid-template-columns: 20px minmax(0, 1fr); min-height: 40px; align-items: start; gap: var(--space-2); padding: 10px var(--space-3); border-radius: var(--radius-row); cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out); }
 .agent-question__option:hover { background: var(--control-bg-hover); }
+.agent-question__option:active { transform: scale(0.992); }
 .agent-question__option[data-selected] { background: var(--nav-active-bg); }
 .agent-question__option:has(:focus-visible) { box-shadow: var(--focus-ring); }
-.agent-question__radio { display: grid; width: 18px; height: 18px; margin-top: 1px; padding: 0; place-items: center; border: 1px solid var(--control-border-hover); border-radius: var(--radius-pill); background: var(--control-bg); outline: none; }
+.agent-question__radio { display: grid; width: 18px; height: 18px; margin-top: 1px; padding: 0; place-items: center; border: 1px solid var(--control-border-hover); border-radius: var(--radius-pill); background: var(--control-bg); outline: none; transition: border-color var(--motion-fast) var(--ease-out), background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out); }
+.agent-question__option:hover .agent-question__radio:not([data-state="checked"]) { border-color: var(--color-border-hover); }
 .agent-question__radio[data-state="checked"] { border-color: var(--color-primary-fill); background: var(--color-primary-fill); }
 .agent-question__radio-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--color-on-primary); }
 .agent-approval--audit { box-shadow: none; background: var(--agent-surface-muted); }

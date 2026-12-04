@@ -135,7 +135,7 @@
   --surface-dialog: var(--surface-elevated);
   --surface-chrome: var(--surface-navigation);
   --material-filter: none;
-  --surface-sheen: linear-gradient(160deg, color-mix(in srgb, var(--top-highlight) 30%, transparent), transparent 70%);
+  --surface-sheen: linear-gradient(180deg, color-mix(in srgb, var(--top-highlight) 42%, transparent), transparent 48%);
 
   --surface-canvas: var(--app-bg);
   --surface-navigation: var(--sidebar-bg);
@@ -154,13 +154,18 @@
   --nav-active-bg: color-mix(in srgb, var(--color-text-primary) 7%, transparent);
   --shadow-selection: none;
 
-  /* Motion: two curves carry the whole product. Ease-out enters, ease-in exits. */
+  /* Motion: two curves carry the whole product. Ease-out enters, ease-in exits.
+     `--ease-spring` is the Apple sheet/modal curve: immediate start, long
+     overshoot-free settle. Use it for spatial movement (sheets, dialogs, dock
+     surfaces); keep `--ease-out` for micro-interactions (hover, press, color). */
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-fast: 140ms;
   --motion-normal: 200ms;
   --motion-spatial: 260ms;
+  --motion-sheet: 420ms;
   --motion-duration-fast: var(--motion-fast);
   --motion-duration-normal: var(--motion-normal);
   --icon-size-sm: 16px;
@@ -288,9 +293,18 @@
   --sql-code-punctuation: #526071;
 
   /* shadcn/Radix bridge */
+  --background: 240 11% 96%;
+  --foreground: 240 3% 12%;
   --primary: 211 100% 45%;
   --primary-foreground: 0 0% 100%;
+  --secondary: 240 6% 94%;
+  --secondary-foreground: 240 3% 26%;
   --destructive: 354 86% 42%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 135 58% 34%;
+  --success-foreground: 0 0% 100%;
+  --warning: 33 100% 30%;
+  --warning-foreground: 0 0% 100%;
   --muted: 240 10% 97%;
   --muted-foreground: 240 2% 44%;
   --accent: 240 6% 94%;
@@ -303,6 +317,14 @@
   --input: 240 8% 88%;
   --ring: 211 100% 45%;
   --radius: 12px;
+  --sidebar-background: 240 9% 96%;
+  --sidebar-foreground: 240 3% 12%;
+  --sidebar-primary: 211 100% 45%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 6% 93%;
+  --sidebar-accent-foreground: 240 3% 12%;
+  --sidebar-border: 240 8% 88%;
+  --sidebar-ring: 211 100% 45%;
 }
 
 .dark {
@@ -375,9 +397,11 @@
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.45, 0, 0.2, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --motion-fast: 140ms;
   --motion-normal: 200ms;
   --motion-spatial: 260ms;
+  --motion-sheet: 420ms;
   --motion-duration-fast: var(--motion-fast);
   --motion-duration-normal: var(--motion-normal);
 
@@ -470,21 +494,38 @@
   --sql-code-punctuation: #B5C0D0;
 
   /* shadcn/Radix dark bridge */
-  --primary: 211 100% 45%;
+  --background: 240 4% 9%;
+  --foreground: 240 11% 96%;
+  --primary: 211 100% 52%;
   --primary-foreground: 0 0% 100%;
-  --destructive: 354 86% 42%;
-  --muted: 220 11% 18%;
-  --muted-foreground: 220 10% 66%;
+  --secondary: 240 3% 18%;
+  --secondary-foreground: 240 6% 84%;
+  --destructive: 3 80% 55%;
+  --destructive-foreground: 0 0% 100%;
+  --success: 135 50% 54%;
+  --success-foreground: 140 40% 10%;
+  --warning: 35 76% 62%;
+  --warning-foreground: 30 40% 10%;
+  --muted: 240 4% 16%;
+  --muted-foreground: 240 4% 65%;
   --accent: 240 3% 22%;
   --accent-foreground: 240 11% 96%;
-  --card: 220 12% 14%;
+  --card: 240 3% 11%;
   --card-foreground: 240 11% 96%;
-  --popover: 220 12% 15%;
+  --popover: 240 4% 17%;
   --popover-foreground: 240 11% 96%;
-  --border: 220 11% 26%;
-  --input: 220 11% 26%;
-  --ring: 211 100% 70%;
-  --radius: 8px;
+  --border: 240 4% 24%;
+  --input: 240 4% 24%;
+  --ring: 211 100% 68%;
+  --radius: 12px;
+  --sidebar-background: 240 4% 10%;
+  --sidebar-foreground: 240 11% 96%;
+  --sidebar-primary: 211 100% 52%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 4% 18%;
+  --sidebar-accent-foreground: 240 11% 96%;
+  --sidebar-border: 240 4% 22%;
+  --sidebar-ring: 211 100% 68%;
 }
 
 
@@ -596,10 +637,17 @@
 @supports (backdrop-filter: blur(1px)) {
   @media (prefers-reduced-transparency: no-preference) {
     :root {
-      --surface-popover: color-mix(in srgb, var(--surface-elevated) 80%, transparent);
-      --surface-dialog: color-mix(in srgb, var(--surface-elevated) 96%, transparent);
-      --surface-chrome: color-mix(in srgb, var(--sidebar-bg) 86%, transparent);
-      --material-filter: blur(24px) saturate(1.35);
+      --surface-popover: color-mix(in srgb, var(--surface-elevated) 78%, transparent);
+      --surface-dialog: color-mix(in srgb, var(--surface-elevated) 88%, transparent);
+      --surface-chrome: color-mix(in srgb, var(--sidebar-bg) 82%, transparent);
+      --material-filter: blur(28px) saturate(1.8);
+    }
+
+    .dark {
+      --surface-popover: color-mix(in srgb, var(--surface-elevated) 76%, transparent);
+      --surface-dialog: color-mix(in srgb, var(--surface-elevated) 84%, transparent);
+      --surface-chrome: color-mix(in srgb, var(--sidebar-bg) 80%, transparent);
+      --top-highlight: rgba(255, 255, 255, 0.14);
     }
   }
 }
@@ -644,6 +692,7 @@
   --motion-fast: 0ms;
   --motion-normal: 0ms;
   --motion-spatial: 0ms;
+  --motion-sheet: 0ms;
 }
 
 :root[data-motion="reduce"] *,
@@ -660,6 +709,7 @@
     --motion-fast: 0ms;
     --motion-normal: 0ms;
     --motion-spatial: 0ms;
+    --motion-sheet: 0ms;
   }
 
   :root[data-motion="system"] *,

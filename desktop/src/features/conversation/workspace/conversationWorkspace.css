@@ -76,12 +76,21 @@
   inset-inline-start: 50%;
   bottom: var(--space-4);
   transform: translateX(-50%);
-  border-color: var(--line-subtle);
+  border-color: var(--hairline-strong);
   border-radius: var(--radius-pill);
   background: var(--surface-popover);
-  box-shadow: var(--shadow-sm);
+  background-image: var(--surface-sheen);
+  box-shadow: var(--shadow-md), inset 0 1px 0 var(--top-highlight);
   backdrop-filter: var(--material-filter);
   white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    box-shadow var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.conv-jump-latest:active {
+  transform: translateX(-50%) scale(0.97);
 }
 
 .conv-message-column {
@@ -439,7 +448,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .conv-message {
-    animation: conv-message-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: conv-message-in var(--motion-normal) var(--ease-out) both;
   }
 
   .conv-phase-dot.is-running::after {
@@ -451,7 +460,7 @@
   }
 
   .conv-run-trace[data-expanded="true"] .conv-run-trace-body {
-    animation: conv-trace-open 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: conv-trace-open var(--motion-normal) var(--ease-out) both;
   }
 }
 
@@ -737,7 +746,7 @@
   border-radius: 999px;
   background: transparent;
   pointer-events: none;
-  transition: background 0.16s ease, box-shadow 0.16s ease;
+  transition: background var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
 }
 
 .conv-artifact-resizer:hover::after,
@@ -1043,11 +1052,24 @@
   color: var(--color-text-secondary);
   font-size: var(--ui-font-caption);
   cursor: pointer;
-  transition: background-color var(--motion-fast) var(--ease-out);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
 }
 .conv-attention-link:hover { background: var(--control-bg-hover); }
+.conv-attention-link:active { transform: scale(0.985); }
 .conv-attention-link:focus-visible { outline: none; box-shadow: var(--focus-ring); }
-.conv-attention-dot { width: 6px; height: 6px; border-radius: var(--radius-pill); background: var(--trust-warning); }
+.conv-attention-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--trust-warning);
+  animation: conv-attention-pulse 2s var(--ease-in-out) infinite;
+}
+@keyframes conv-attention-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--trust-warning) 45%, transparent); }
+  50% { box-shadow: 0 0 0 4px transparent; }
+}
 
 .conv-action-error {
   margin: 6px 0 0;
@@ -1061,8 +1083,25 @@
   margin-block: 10px;
 }
 
-.conv-working-status { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); min-height: 32px; margin-block: var(--space-2); color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.conv-working-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: 32px;
+  margin-block: var(--space-2);
+  color: var(--color-text-secondary);
+  font-size: var(--ui-font-caption);
+  animation: fade-up var(--motion-normal) var(--ease-out) both;
+}
 .conv-working-status > svg { width: 16px; height: 16px; flex: 0 0 auto; }
+.conv-working-status > span:first-of-type {
+  animation: conv-status-breathe 2.2s var(--ease-in-out) infinite;
+}
+@keyframes conv-status-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
 .conv-working-status__detail { color: var(--color-text-muted); }
 
 .conv-run-outcome[data-outcome="partial"] {
@@ -1114,6 +1153,23 @@
   white-space: nowrap;
 }
 
+.conv-answer-draft {
+  color: var(--text-muted);
+}
+
+.conv-answer-draft > summary {
+  width: fit-content;
+  padding-block: var(--space-2);
+  cursor: pointer;
+  font-size: var(--ui-font-caption);
+}
+
+.conv-answer-draft > summary:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .conv-run-outcome__details {
   width: 100%;
   color: var(--text-muted);
@@ -1147,6 +1203,7 @@
   flex-shrink: 0;
   width: min(var(--conv-rail-width), calc(100% - 64px));
   margin: 10px auto 0;
+  animation: fade-up var(--motion-normal) var(--ease-out) both;
 }
 
 .conv-stream-status {
@@ -1193,7 +1250,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conv-agent-timeline .is-spinning { animation: none; }
+  .conv-agent-timeline .is-spinning,
+  .conv-working-status,
+  .conv-working-status > span:first-of-type,
+  .conv-attention-dot,
+  .conv-stream-notice,
   .conv-pinned-action { animation: none; }
 }
 

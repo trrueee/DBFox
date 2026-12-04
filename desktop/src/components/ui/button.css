@@ -18,7 +18,12 @@
     border-color var(--motion-fast) var(--ease-out),
     box-shadow var(--motion-fast) var(--ease-out),
     filter var(--motion-fast) var(--ease-out),
-    opacity var(--motion-fast) var(--ease-out);
+    opacity var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+.dbfox-button:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .dbfox-button:focus-visible {

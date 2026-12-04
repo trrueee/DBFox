@@ -69,6 +69,7 @@
   background: var(--surface-workspace);
   border: 1px solid var(--line-subtle);
   border-radius: var(--radius-card);
+  box-shadow: var(--shadow-sm);
   padding: 4px var(--space-5);
 }
 

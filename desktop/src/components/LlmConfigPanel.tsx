@@ -35,6 +35,8 @@ import {
   applyModelPresetSelection,
   detectProviderFromBaseUrl,
   findProvider,
+  isLocalLlmBaseUrl,
+  providerPresetProtocol,
 } from "../lib/llmProviders";
 import { listDraftLlmModels } from "../features/appShell/llmDraftConnection";
 import "./LlmConfigPanel.css";
@@ -57,6 +59,7 @@ const llmConfigSchema = z.object({
     message: "API Base URL 必须是有效的 http(s) 地址",
   }),
   modelName: z.string(),
+  provider: z.enum(["openai-responses", "openai-chat"]).optional(),
 });
 
 interface FetchedModels {
@@ -141,9 +144,11 @@ export function LlmConfigPanel({
     }
   };
 
+  const isLocalEndpoint = isLocalLlmBaseUrl(values.apiBase);
+
   // Auto-fetch once per endpoint+credential combination so the selector fills
   // itself for returning users; the button covers manual refresh.
-  const autoFetchKey = `${values.credentialId || values.apiKey ? "k" : "n"}:${values.apiBase}`;
+  const autoFetchKey = `${values.credentialId || values.apiKey || isLocalEndpoint ? "k" : "n"}:${values.apiBase}`;
   useEffect(() => {
     if (fetching) return;
     if (fetchKeyRef.current === autoFetchKey) return;
@@ -186,9 +191,9 @@ export function LlmConfigPanel({
     : [];
   const selectedProviderId = detectedProvider?.id ?? CUSTOM_ENDPOINT_VALUE;
   const groupedProviders = [
-    { region: "global" as const, label: "海外服务商" },
-    { region: "cn" as const, label: "国内服务商" },
     { region: "local" as const, label: "本地" },
+    { region: "cn" as const, label: "国内服务商" },
+    { region: "global" as const, label: "海外服务商" },
   ];
 
   return (
@@ -205,7 +210,7 @@ export function LlmConfigPanel({
               value={selectedProviderId}
               onValueChange={(providerId) => {
                 const provider = findProvider(providerId);
-                if (provider) applyConfigPatch({ apiBase: provider.baseUrl });
+                if (provider) applyConfigPatch({ apiBase: provider.baseUrl, provider: providerPresetProtocol(provider) });
               }}
             >
               <SelectTrigger id="llm-provider" className="llm-model-select">
@@ -238,13 +243,17 @@ export function LlmConfigPanel({
             </Select>
           </SettingsField>
 
-          <SettingsField label="API Key" htmlFor="llm-api-key" hint="密钥保存在这台设备的安全存储中。">
+          <SettingsField
+            label="API Key"
+            htmlFor="llm-api-key"
+            hint={isLocalEndpoint ? "本地服务通常无需密钥，可留空或填 ollama。" : "密钥保存在这台设备的安全存储中。"}
+          >
             <div className="hifi-settings-secret-field">
               <input
                 id="llm-api-key"
                 type={showKey ? "text" : "password"}
                 autoComplete="new-password"
-                placeholder="输入 LLM API Key"
+                placeholder={isLocalEndpoint ? "本地服务可留空" : "输入 LLM API Key"}
                 {...inputProps("apiKey")}
                 className="hifi-settings-input hifi-settings-input--secret hifi-settings-input--mono"
               />
@@ -262,7 +271,23 @@ export function LlmConfigPanel({
 
           <details className="llm-endpoint-disclosure" open={endpointExpanded || !detectedProvider || Boolean(formState.errors.apiBase)}
             onToggle={event => setEndpointExpanded(event.currentTarget.open)}>
-          <summary><span>连接地址</span><CaretDownIcon size={16} aria-hidden="true" /></summary>
+          <summary><span>连接设置</span><CaretDownIcon size={16} aria-hidden="true" /></summary>
+          <SettingsField label="接口协议" htmlFor="llm-protocol">
+            <Select
+              value={values.provider ?? "openai-responses"}
+              onValueChange={(provider) => {
+                if (provider === "openai-responses" || provider === "openai-chat") {
+                  applyConfigPatch({ provider });
+                }
+              }}
+            >
+              <SelectTrigger id="llm-protocol" className="llm-model-select"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="openai-responses">Responses</SelectItem>
+                <SelectItem value="openai-chat">Chat Completions</SelectItem>
+              </SelectContent>
+            </Select>
+          </SettingsField>
           <SettingsField label="API Base URL" htmlFor="llm-api-base"
             error={formState.errors.apiBase?.message}>
             <input

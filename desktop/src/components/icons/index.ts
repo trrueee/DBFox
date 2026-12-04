@@ -2,7 +2,7 @@
 // Do not edit glyph definitions here. See assets/phosphor/manifest.json and LICENSE.
 import { createIcon } from "./icon";
 export type { IconComponent, IconProps, IconWeight } from "./icon";
-const sprite = `${import.meta.env.BASE_URL}assets/ui-icons/phosphor-cac29085aeb2.svg`;
+const sprite = `${import.meta.env.BASE_URL}assets/ui-icons/phosphor-84cd8991df57.svg`;
 export const ArchiveIcon = /* @__PURE__ */ createIcon(sprite, "archive", "regular");
 export const ArrowCounterClockwiseIcon = /* @__PURE__ */ createIcon(sprite, "arrow-counter-clockwise", "regular");
 export const ArrowDownIcon = /* @__PURE__ */ createIcon(sprite, "arrow-down", "regular");
@@ -57,6 +57,7 @@ export const FunnelSimpleIcon = /* @__PURE__ */ createIcon(sprite, "funnel-simpl
 export const GameControllerIcon = /* @__PURE__ */ createIcon(sprite, "game-controller", "regular");
 export const GearIcon = /* @__PURE__ */ createIcon(sprite, "gear", "regular");
 export const GitBranchIcon = /* @__PURE__ */ createIcon(sprite, "git-branch", "regular");
+export const GlobeSimpleIcon = /* @__PURE__ */ createIcon(sprite, "globe-simple", "regular");
 export const HouseIcon = /* @__PURE__ */ createIcon(sprite, "house", "regular");
 export const ImageBrokenIcon = /* @__PURE__ */ createIcon(sprite, "image-broken", "regular");
 export const ImageIcon = /* @__PURE__ */ createIcon(sprite, "image", "regular");

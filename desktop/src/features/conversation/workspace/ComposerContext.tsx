@@ -15,6 +15,7 @@ import { useWorkspaceStore } from "../../../stores/workspaceStore";
 import { useProjectState } from "../../projects/useProjectState";
 import { useSavedApiConfig } from "../../../hooks/useSavedApiConfig";
 import { saveStoredApiConfig } from "../../../lib/llmConfig";
+import { detectProviderFromBaseUrl, findProvider, isLocalLlmBaseUrl, providerPresetProtocol } from "../../../lib/llmProviders";
 import { listLlmModels } from "../../../lib/api/agent";
 import { localModelQuery } from "../../../lib/api/localModel";
 import { getUserErrorMessage } from "../../../lib/api/client";
@@ -30,9 +31,11 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
   const [modelOpen, setModelOpen] = useState(false);
   const [openingComputer, setOpeningComputer] = useState(false);
   const [computerError, setComputerError] = useState<string>();
+  const isLocalEndpoint = isLocalLlmBaseUrl(config.apiBase);
+  const canListModels = Boolean(config.credentialId) || isLocalEndpoint;
   const models = useQuery({
     queryKey: ["llm-models", config.apiBase, config.credentialId],
-    enabled: modelStatus.data?.mode === "remote" && modelOpen && Boolean(config.credentialId),
+    enabled: modelStatus.data?.mode === "remote" && modelOpen && canListModels,
     queryFn: async () => {
       const result = await listLlmModels(config.credentialId, config.apiBase);
       if (!result.ok) throw new Error(result.error_message || "模型列表暂不可用。");
@@ -41,7 +44,9 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
     retry: false,
     staleTime: 5 * 60 * 1000,
   });
-  const options = [...new Set([config.modelName, ...(models.data ?? [])].filter(Boolean))];
+  const presetModels = detectProviderFromBaseUrl(config.apiBase)?.models ?? [];
+  const options = [...new Set([config.modelName, ...(models.data ?? []), ...presetModels].filter(Boolean))];
+  const ollamaProvider = findProvider("ollama");
 
   return <>
     {onOpenComputer && <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context"
@@ -79,15 +84,15 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
     ) : modelStatus.data?.mode === "remote" ? <DropdownMenu open={modelOpen} onOpenChange={setModelOpen}>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context dbfox-composer__model"
-          disabled={busy} aria-label={`当前模型：${config.modelName || (config.credentialId ? "服务默认" : "配置模型")}`}
+          disabled={busy} aria-label={`当前模型：${config.modelName || (canListModels ? (isLocalEndpoint ? "本地默认" : "服务默认") : "配置模型")}`}
           title="选择下一条消息使用的模型" onClick={event => event.stopPropagation()}>
-          <span>{config.modelName || (config.credentialId ? "服务默认" : "配置模型")}</span><CaretDownIcon size={16} aria-hidden="true" />
+          <span>{config.modelName || (canListModels ? (isLocalEndpoint ? "本地默认" : "服务默认") : "配置模型")}</span><CaretDownIcon size={16} aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="dbfox-composer__context-menu dbfox-composer__model-menu">
-        {config.credentialId ? <>
+        {canListModels ? <>
           <DropdownMenuItem onSelect={() => saveStoredApiConfig({ ...config, modelName: "" })}>
-            <span>服务默认</span>{!config.modelName ? <CheckIcon size={16} aria-hidden="true" /> : null}
+            <span>{isLocalEndpoint ? "本地默认" : "服务默认"}</span>{!config.modelName ? <CheckIcon size={16} aria-hidden="true" /> : null}
           </DropdownMenuItem>
           {options.map(model => <DropdownMenuItem key={model} onSelect={() => saveStoredApiConfig({ ...config, modelName: model })}>
             <span>{model}</span>{config.modelName === model ? <CheckIcon size={16} aria-hidden="true" /> : null}
@@ -99,6 +104,16 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </> : null}
+        {ollamaProvider && !isLocalEndpoint ? (
+          <DropdownMenuItem onSelect={() => saveStoredApiConfig({
+            ...config,
+            apiBase: ollamaProvider.baseUrl,
+            provider: providerPresetProtocol(ollamaProvider),
+            modelName: "",
+          })}>
+            <span>切换到本地 AI（Ollama）</span>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem onSelect={() => openSettings("model")}><GearIcon size={16} aria-hidden="true" />模型服务设置</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu> : null}

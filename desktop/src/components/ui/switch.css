@@ -8,9 +8,10 @@
   border: 1px solid transparent;
   border-radius: var(--radius-pill);
   background: var(--control-bg-pressed);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   cursor: pointer;
   padding: 2px;
-  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+  transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
 }
 
 .dbfox-switch[data-size="sm"] {
@@ -21,6 +22,7 @@
 .dbfox-switch[data-state="checked"] {
   border-color: transparent;
   background: var(--color-primary-fill);
+  box-shadow: none;
 }
 
 .dbfox-switch:focus-visible {
@@ -41,7 +43,11 @@
   background: var(--color-on-primary);
   box-shadow: var(--shadow-sm), 0 0 0 1px var(--hairline);
   transform: translateX(0);
-  transition: transform var(--motion-fast) var(--ease-out);
+  transition: transform var(--motion-normal) var(--ease-out), width var(--motion-fast) var(--ease-out);
+}
+
+.dbfox-switch:active:not(:disabled) .dbfox-switch__thumb {
+  width: 24px;
 }
 
 .dbfox-switch[data-size="sm"] .dbfox-switch__thumb {
@@ -49,12 +55,24 @@
   height: 16px;
 }
 
+.dbfox-switch[data-size="sm"]:active:not(:disabled) .dbfox-switch__thumb {
+  width: 19px;
+}
+
 .dbfox-switch[data-state="checked"] .dbfox-switch__thumb {
   transform: translateX(16px);
 }
 
+.dbfox-switch[data-state="checked"]:active:not(:disabled) .dbfox-switch__thumb {
+  transform: translateX(12px);
+}
+
 .dbfox-switch[data-size="sm"][data-state="checked"] .dbfox-switch__thumb {
   transform: translateX(14px);
+}
+
+.dbfox-switch[data-size="sm"][data-state="checked"]:active:not(:disabled) .dbfox-switch__thumb {
+  transform: translateX(11px);
 }
 
 @media (prefers-reduced-motion: reduce) {

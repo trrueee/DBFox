@@ -26,16 +26,24 @@
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
   transform: translateY(-50%);
+  transition:
+    background-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out);
 }
 
 .hifi-settings-eye-btn:hover {
-  background: var(--color-bg);
+  background: var(--control-bg-hover);
   color: var(--color-text-primary);
+}
+
+.hifi-settings-eye-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .hifi-settings-submit-btn {
@@ -64,7 +72,11 @@
   font-size: var(--ui-font-control);
   outline: none;
   padding: 0 11px;
-  transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease;
+  transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.hifi-settings-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--control-border-hover);
 }
 
 .hifi-settings-input:focus {

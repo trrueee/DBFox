@@ -6,72 +6,10 @@
 
 @layer base {
   :root {
-    --background: 220 20% 99%;
-    --foreground: 220 18% 13%;
-    --card: 0 0% 100%;
-    --card-foreground: 220 18% 13%;
-    --primary: 208 85% 40%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 16% 97%;
-    --secondary-foreground: 220 12% 32%;
-    --muted: 220 16% 98%;
-    --muted-foreground: 220 9% 42%;
-    --accent: 208 60% 96%;
-    --accent-foreground: 208 67% 34%;
-    --destructive: 0 72% 42%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 158 64% 28%;
-    --success-foreground: 0 0% 100%;
-    --warning: 32 80% 34%;
-    --warning-foreground: 0 0% 100%;
-    --border: 220 14% 91%;
-    --input: 220 14% 91%;
-    --ring: 208 85% 40%;
-    --radius: 8px;
-    --sidebar-background: 220 20% 98%;
-    --sidebar-foreground: 220 18% 13%;
-    --sidebar-primary: 208 85% 40%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 18% 96%;
-    --sidebar-accent-foreground: 220 18% 13%;
-    --sidebar-border: 220 14% 91%;
-    --sidebar-ring: 208 85% 40%;
     font-family: var(--font-family-ui);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-  }
-
-  .dark {
-    --background: 222 14% 9%;
-    --foreground: 216 16% 95%;
-    --card: 220 12% 14%;
-    --card-foreground: 216 16% 95%;
-    --primary: 208 81% 35%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 220 10% 18%;
-    --secondary-foreground: 216 12% 82%;
-    --muted: 220 10% 18%;
-    --muted-foreground: 218 9% 64%;
-    --accent: 220 11% 20%;
-    --accent-foreground: 210 90% 78%;
-    --destructive: 0 55% 55%;
-    --destructive-foreground: 0 0% 100%;
-    --success: 152 50% 52%;
-    --success-foreground: 160 40% 10%;
-    --warning: 38 85% 60%;
-    --warning-foreground: 30 40% 10%;
-    --border: 220 11% 24%;
-    --input: 220 11% 24%;
-    --ring: 210 90% 62%;
-    --sidebar-background: 225 13% 7%;
-    --sidebar-foreground: 216 16% 95%;
-    --sidebar-primary: 208 81% 35%;
-    --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 220 11% 18%;
-    --sidebar-accent-foreground: 210 90% 78%;
-    --sidebar-border: 220 11% 20%;
-    --sidebar-ring: 210 90% 62%;
   }
 }
 
