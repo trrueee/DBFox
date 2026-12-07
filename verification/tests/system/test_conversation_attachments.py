@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from types import SimpleNamespace
 from urllib.parse import quote
 
@@ -9,10 +10,12 @@ import pytest
 
 from engine.agent.references import ConversationInputReference
 from engine.agent.repositories.session import SessionRepository
+from engine.agent.resource_refs import ProjectResourceDescriptor
 from engine.attachments import ATTACHMENT_RESOURCE_KIND, AttachmentService, AttachmentError
 from engine.main import app, LOCAL_SECURE_TOKEN
 from engine.models import AgentRun, ConversationAttachment, Project
-from engine.runtime_composition import discover_run_resources
+from engine.runtime_composition import build_product_tool_registry, get_active_runtime_snapshot
+from engine.tools.runtime import ToolRuntime
 
 
 @pytest.fixture
@@ -100,10 +103,40 @@ def test_cross_conversation_and_future_input_fail_closed(client, db_session, con
     first = send(client, a, one).json()
     two = upload(client, a, key="upload-request-002", content=b"second").json()
     second = send(client, a, two, key="input-request-002").json()
+    foreign_file = upload(client, b).json()
+    foreign = send(client, b, foreign_file).json()
     db_session.expire_all()
-    private = lambda run_id: {r.id for r in discover_run_resources(db_session, run_id) if r.kind == ATTACHMENT_RESOURCE_KIND}
-    assert private(first["run_id"]) == {one["id"]}
-    assert private(second["run_id"]) == {one["id"], two["id"]}
+
+    project_resources = (
+        ProjectResourceDescriptor(kind="dbfox.data.database", id="analytics", version=1, name="Reporting database"),
+        ProjectResourceDescriptor(kind="dbfox.workspace.root", id="root", version=1, name="Project folder"),
+    )
+
+    def discover_project(_db, project_id):
+        assert project_id == "attachment-project"
+        return project_resources
+
+    snapshot = replace(get_active_runtime_snapshot(), resource_providers=(discover_project,))
+    runtime = ToolRuntime(build_product_tool_registry(snapshot))
+
+    def search(run_id, **filters):
+        result = runtime.invoke(
+            tool_name="project_resource_search",
+            raw_input=filters,
+            request=SimpleNamespace(run_id=run_id),
+            idempotency_key="resource-search",
+            metadata_session=db_session,
+        )
+        assert result.status == "success", result.error
+        return {(item["kind"], item["id"]) for item in result.output["resources"]}
+
+    project_keys = {(item.kind, item.id) for item in project_resources}
+    assert search(first["run_id"]) == project_keys | {(ATTACHMENT_RESOURCE_KIND, one["id"])}
+    assert search(second["run_id"], kinds=[ATTACHMENT_RESOURCE_KIND]) == {
+        (ATTACHMENT_RESOURCE_KIND, one["id"]),
+        (ATTACHMENT_RESOURCE_KIND, two["id"]),
+    }
+    assert search(foreign["run_id"]) == project_keys | {(ATTACHMENT_RESOURCE_KIND, foreign_file["id"])}
     assert db_session.get(AgentRun, first["run_id"]).input_id != second["input_id"]
 
 

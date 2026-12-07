@@ -17,6 +17,7 @@
 3. [R8A Untrusted Isolation Gate](./r8-untrusted-isolation-gate.md)：三平台 backend/frontend 隔离调查、NO-GO 结论与 trusted-publisher-only 边界。
 4. [桌面发布、恢复与个性化](./desktop-release-lifecycle.md)：外观偏好、窗口状态、异常退出、代码签名和自动更新链路。
 5. [测试与测评系统边界](./verification-system.md)：产品代码与 verification 的物理隔离、真实链路、Core/DLC/Bench 分类和 CI 门禁。
+6. [DBFox 未来发展规划与整体架构设计](./data-analyst-workspace-roadmap.md)记录通用资源接入、产品收敛和分阶段迁移验收。
 
 ## 2. 当前架构合同
 

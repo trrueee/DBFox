@@ -30,10 +30,11 @@ class ActivatedDlcIdentity:
     package_version: str
     package_digest: str
     publisher_key_id: str | None = None
-    trust_status: DlcTrustStatus = DlcTrustStatus.TRUSTED_SIGNED
+    trust_status: DlcTrustStatus | None = DlcTrustStatus.TRUSTED_SIGNED
     frontend_entrypoint: str | None = None
     permissions: tuple[str, ...] = ()
     system_pinned: bool = False
+    builtin: bool = False
 
 
 @dataclass(frozen=True)
@@ -178,6 +179,7 @@ class RuntimeContributionSnapshot:
     credential_reference_probes: tuple[CredentialReferenceProbeContribution, ...] = ()
     activation_failures: tuple[DlcActivationFailure, ...] = ()
     session_resource_contributions: tuple[SessionResourceContribution, ...] = ()
+    retired_dlc_ids: frozenset[str] = frozenset()
 
 
     def derive_r3_projection(self) -> RuntimeDlcActivationProjection:
@@ -190,6 +192,8 @@ class RuntimeContributionSnapshot:
                     "package_version": d.package_version,
                     "package_digest": d.package_digest,
                     "frontend_entrypoint": d.frontend_entrypoint,
+                    "system_pinned": d.system_pinned,
+                    "builtin": d.builtin,
                 }
                 for d in self.active_dlcs
             ),

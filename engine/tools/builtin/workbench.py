@@ -8,13 +8,13 @@ from pydantic import AnyHttpUrl, Field, field_validator
 from sqlalchemy.orm import sessionmaker
 
 from engine.agent.artifact import ArtifactVisibility
-from engine.agent.dock import DockSurfaceKind
+from engine.agent.dock import DOCK_RESOURCE_PREFIX, DockResourceTarget, DockSurfaceKind, WORKSPACE_ROOT_KIND
 from engine.agent.repositories.dock import DockSurfaceRepository
 from engine.errors import ToolInputError
 from engine.models import AgentSession
 from engine.tools.runtime import (
     BaseTool, ToolExecutionSpec, ToolObservationProjection, ToolPolicy,
-    ToolPresentation, ToolRunContext, ToolSemanticSpec,
+    ToolPresentation, ToolResourceRequirement, ToolRunContext, ToolSemanticSpec,
 )
 from engine.tools.runtime.base import ToolInputModel, ToolOutputModel
 from engine.workbench_presentations import WorkbenchPresentationBroker, WorkbenchPresentationOutcome
@@ -29,6 +29,7 @@ def _persist_dock_present(
     title: str,
     target_id: str | None = None,
     target_url: str | None = None,
+    resource_target: DockResourceTarget | None = None,
     preview: bool = False,
     focus: bool = True,
 ) -> bool:
@@ -44,6 +45,7 @@ def _persist_dock_present(
             title=title,
             target_id=target_id,
             target_url=target_url,
+            resource_target=resource_target,
             preview=preview,
             focus=focus,
             run_id=run_id,
@@ -223,6 +225,64 @@ class DockPresentOutput(ToolOutputModel):
     focused: bool
 
 
+class OpenProjectFileInput(ToolInputModel):
+    path: str = Field(min_length=1, max_length=512, description="Canonical relative file path from the user's reference or Workspace file_search.")
+
+
+class OpenProjectFileTool(BaseTool[OpenProjectFileInput, DockPresentOutput]):
+    name = "workbench_open_project_file"
+    group = "conversation"
+    description = (
+        "Present an existing file from this Run's authorized project folder in the current conversation Dock. "
+        "Use a path relative to that folder. Open a project file directly without creating an Artifact. "
+        "The preview persists across reconnects and preserves the active pinned tab. "
+        "The result describes saved tab state. It does not confirm that the UI rendered the file."
+    )
+    input_model = OpenProjectFileInput
+    output_model = DockPresentOutput
+    execution = ToolExecutionSpec(
+        timeout_seconds=5,
+        capabilities=("metadata_write", "filesystem_read"),
+        required_resources=(ToolResourceRequirement(kind=WORKSPACE_ROOT_KIND),),
+    )
+    policy = ToolPolicy(risk_level="safe")
+    semantics = ToolSemanticSpec(contributes_progress=False)
+    presentation = ToolPresentation(title="在工作台打开项目文件", category="explore")
+
+    def run(self, tool_input: OpenProjectFileInput, context: ToolRunContext) -> DockPresentOutput:
+        session_id = context.require_request().session_id
+        ref = context.scope(WORKSPACE_ROOT_KIND)
+        if ref is None:
+            raise ToolInputError("This Run has no authorized Workspace folder.")
+        try:
+            target = DockResourceTarget.workspace_file(context.resource(ref), ref, tool_input.path)
+        except (RuntimeError, ValueError, OSError) as exc:
+            raise ToolInputError("Use an existing file path from the authorized project folder.") from exc
+
+        if context.is_cancelled():
+            raise ToolInputError("The file presentation was cancelled.")
+        surface_key = target.surface_key()
+        try:
+            focused = _persist_dock_present(
+                context,
+                session_id=session_id,
+                surface_key=surface_key,
+                kind="resource",
+                title=target.object.id.rsplit("/", 1)[-1],
+                resource_target=target,
+                preview=True,
+            )
+        except KeyError as exc:
+            raise ToolInputError("The project file cannot be presented in this conversation.") from exc
+        return DockPresentOutput(surface_key=surface_key, focused=focused)
+
+    def project_observation(self, *, status, output, artifacts):
+        if status != "success":
+            return ToolObservationProjection(summary="无法在工作台打开项目文件。")
+        summary = "已保存项目文件页签及焦点。" if output["focused"] else "已在后台保存项目文件页签，保留用户固定的页签。"
+        return ToolObservationProjection(summary=summary, facts=output)
+
+
 class DockPresentTool(BaseTool[DockPresentInput, DockPresentOutput]):
     name = "dock_present"
     group = "conversation"
@@ -291,6 +351,8 @@ class DockFocusTool(BaseTool[DockFocusInput, DockFocusOutput]):
     presentation = ToolPresentation(title="切换工作台标签", category="explore")
 
     def run(self, tool_input: DockFocusInput, context: ToolRunContext) -> DockFocusOutput:
+        if tool_input.surface_key.startswith(DOCK_RESOURCE_PREFIX):
+            raise ToolInputError("Use workbench_open_project_file to focus an authorized project file.")
         session_id = context.require_request().session_id
         factory = sessionmaker(bind=context.require_metadata().get_bind(), expire_on_commit=False)
         request = context.request

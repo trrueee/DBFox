@@ -13,12 +13,25 @@
 .dbfox-workspace__welcome p { margin: 0; color: var(--color-text-secondary); }
 .dbfox-workspace__welcome small, .dbfox-workspace__status { font-size: var(--ui-font-caption); }
 .dbfox-workspace__empty { display: grid; gap: var(--space-2); padding: var(--space-5); color: var(--color-text-muted); font: var(--ui-font-control)/var(--ui-line-body) var(--font-family-ui); }
-.dbfox-workspace__empty button, .dbfox-workspace__read-more button { justify-self: start; min-height: var(--density-control-height-sm); padding: var(--space-1) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bg); color: var(--color-text-primary); font: inherit; cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out); }
-.dbfox-workspace__empty button:hover, .dbfox-workspace__read-more button:hover { background: var(--control-bg-hover); }
+.dbfox-workspace__empty button, .dbfox-workspace__read-more button, .dbfox-workspace-file__actions button, .dbfox-workspace-editor__disk button { justify-self: start; min-height: var(--density-control-height-sm); padding: var(--space-1) var(--space-3); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--control-bg); color: var(--color-text-primary); font: inherit; cursor: pointer; transition: background-color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out); }
+.dbfox-workspace__empty button:hover, .dbfox-workspace__read-more button:hover, .dbfox-workspace-file__actions button:hover:not(:disabled), .dbfox-workspace-editor__disk button:hover:not(:disabled) { background: var(--control-bg-hover); }
 .dbfox-workspace__read-more { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); color: var(--color-text-muted); font-size: var(--ui-font-caption); }
 .dbfox-workspace__error { color: var(--color-danger); }
 .dbfox-workspace-file { display: flex; min-width: 0; min-height: 0; height: 100%; flex-direction: column; }
 .dbfox-workspace-file > .file-content { flex: 1; }
+.dbfox-workspace-file__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dbfox-workspace-file > .dbfox-workspace-file__actions { padding: var(--space-2); }
+.dbfox-workspace-file__actions button:disabled, .dbfox-workspace-editor__disk button:disabled { cursor: default; color: var(--color-text-muted); }
+.dbfox-workspace-file__actions .dbfox-workspace-editor__save:not(:disabled) { background: var(--color-primary-fill); border-color: transparent; color: var(--color-on-primary); }
+.dbfox-workspace-file__actions .dbfox-workspace-editor__save:hover:not(:disabled) { background: var(--color-primary-fill-hover); }
+.dbfox-workspace-file__actions :is(span, small) { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-workspace-editor { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; gap: var(--space-2); padding: var(--space-2); overflow: auto; }
+.dbfox-workspace-editor > label { overflow-wrap: anywhere; font-size: var(--ui-font-caption); color: var(--color-text-secondary); }
+.dbfox-workspace-editor > textarea { flex: 1; min-width: 0; min-height: 10rem; resize: none; padding: var(--space-2); border: 1px solid var(--control-border); border-radius: var(--radius-control); background: var(--surface-auxiliary); color: var(--color-text-primary); font: var(--ui-font-code)/var(--code-line-height) var(--font-family-code); }
+.dbfox-workspace-editor__disk { padding: var(--space-2); border: 1px solid var(--line-subtle); border-radius: var(--radius-control); }
+.dbfox-workspace-editor__disk summary { cursor: pointer; }
+.dbfox-workspace-editor__disk pre { max-height: 10rem; overflow: auto; margin: var(--space-2) 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dbfox-workspace-editor :is(textarea, button, summary):focus-visible { outline: none; box-shadow: var(--focus-ring); }
 @container (max-width: 420px) { .dbfox-workspace__panes { grid-template-columns: minmax(110px, 30%) minmax(0, 1fr); } }
 .dbfox-workspace .dbfox-workspace__panes--collapsed { grid-template-columns: minmax(0, 1fr); }
 .dbfox-workspace__tree-toggle { display: grid; place-items: center; flex: 0 0 auto; width: var(--density-control-height-sm); height: var(--density-control-height-sm); padding: 0; border: 0; border-radius: var(--radius-button); background: transparent; color: var(--color-text-secondary); cursor: pointer; }

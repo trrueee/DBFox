@@ -1,1 +1,1 @@
-export type AppSettingsSection = "appearance" | "model" | "dlc" | "diagnostics";
+export type AppSettingsSection = "appearance" | "model" | "diagnostics";

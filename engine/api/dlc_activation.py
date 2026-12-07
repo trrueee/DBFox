@@ -15,6 +15,8 @@ class ActiveDlcItem(BaseModel):
     package_version: str
     package_digest: str
     frontend_entrypoint: str | None = None
+    system_pinned: bool = False
+    builtin: bool = False
 
 
 class DlcActivationProjectionResponse(BaseModel):
@@ -40,6 +42,8 @@ async def get_dlc_activation_projection() -> DlcActivationProjectionResponse:
                 package_version=item["package_version"],
                 package_digest=item["package_digest"],
                 frontend_entrypoint=item.get("frontend_entrypoint"),
+                system_pinned=item["system_pinned"],
+                builtin=item["builtin"],
             )
             for item in projection.active_dlcs
         ],

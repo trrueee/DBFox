@@ -10,7 +10,7 @@ from secrets import token_hex
 from dbfox_dlc_api import ProjectResourceDescriptor, ResourceScopeRef
 
 from .contracts import WorkspaceBinding
-from .service import WorkspaceService
+from .service import WorkspaceBindingChanged, WorkspaceService
 
 WORKSPACE_RESOURCE_KIND = "dbfox.workspace.root"
 
@@ -123,20 +123,20 @@ class WorkspaceBindingStore:
             raise KeyError(ref.kind)
         binding = self.get_project_binding(str(ref.id))
         if binding is None:
-            raise ValueError("Workspace binding does not exist")
+            raise WorkspaceBindingChanged("Workspace binding does not exist")
         if binding.binding_generation != str(ref.version or ""):
-            raise ValueError("Workspace binding generation has been revoked")
+            raise WorkspaceBindingChanged("Workspace binding generation has been revoked")
 
         def check_binding(connection: sqlite3.Connection) -> None:
             row = connection.execute(
                 "SELECT binding_generation FROM workspace_bindings WHERE project_id = ?", (binding.project_id,)
             ).fetchone()
             if row is None or row[0] != binding.binding_generation:
-                raise ValueError("Workspace binding generation has been revoked")
+                raise WorkspaceBindingChanged("Workspace binding generation has been revoked")
 
         service = WorkspaceService(
             binding.root_path, mutation_database=self.database_path, check_binding=check_binding,
         )
         if service.root_digest != binding.root_digest:
-            raise ValueError("Workspace binding version no longer matches its canonical root")
+            raise WorkspaceBindingChanged("Workspace binding version no longer matches its canonical root")
         return service

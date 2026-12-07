@@ -171,14 +171,11 @@ describe("ProjectResourceSidebar", () => {
   });
 
   it("routes Extensions and Settings through Core-owned destinations", () => {
-    const onOpenExtensions = vi.fn();
     const onOpenSettings = vi.fn();
-    renderSidebar({ onOpenExtensions, onOpenSettings });
+    renderSidebar({ onOpenSettings });
 
-    fireEvent.click(screen.getByRole("button", { name: "扩展" }));
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
 
-    expect(onOpenExtensions).toHaveBeenCalledOnce();
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
@@ -188,7 +185,7 @@ describe("ProjectResourceSidebar", () => {
     expect(screen.getByRole("button", { name: "展开导航" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "新任务" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "主页" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "扩展" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "扩展" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "设置" })).toBeInTheDocument();
   });
 });
@@ -197,7 +194,6 @@ function renderSidebar(overrides: {
   connectors?: ResourceConnectorContribution[];
   collapsed?: boolean;
   onOpenSettings?: () => void;
-  onOpenExtensions?: () => void;
 } = {}) {
   return render(
     <TooltipProvider>
@@ -207,7 +203,6 @@ function renderSidebar(overrides: {
         onToggleCollapse={vi.fn()}
         onNewProject={vi.fn()}
         onOpenSettings={overrides.onOpenSettings ?? vi.fn()}
-        onOpenExtensions={overrides.onOpenExtensions ?? vi.fn()}
       />
     </TooltipProvider>,
   );

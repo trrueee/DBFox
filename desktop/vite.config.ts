@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, searchForWorkspaceRoot } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
 
@@ -14,7 +14,7 @@ export default defineConfig(({ command }) => ({
 
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      "@": path.resolve(import.meta.dirname, "./src"),
     },
   },
 
@@ -24,11 +24,22 @@ export default defineConfig(({ command }) => ({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
+    fs: {
+      allow: [
+        searchForWorkspaceRoot(import.meta.dirname),
+        path.resolve(import.meta.dirname, "../dlcs/dbfox_data/frontend"),
+        path.resolve(import.meta.dirname, "../dlcs/dbfox.workspace/frontend"),
+        path.resolve(import.meta.dirname, "../dlcs/dbfox.visualization/frontend"),
+        path.resolve(import.meta.dirname, "../dlcs/dbfox.ecommerce/frontend"),
+      ],
+    },
     watch: {
     },
   },
 
   build: {
+    // The packaged app serves stylesheets from its own origin under CSP.
+    assetsInlineLimit: (assetPath) => assetPath.endsWith(".css") ? false : undefined,
     // The programmatic build also strips crossorigin from packaged custom-
     // protocol assets so the renderer does not depend on HTTP CORS behavior.
     // Note: codeSplitting groups are deliberately NOT set here because

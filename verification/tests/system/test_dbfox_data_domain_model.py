@@ -101,7 +101,7 @@ def test_data_package_owns_query_result_completion_semantics(tmp_path: Path) -> 
     ] == [
         ("dbfox.data", "conversation_workbooks", "1"),
         ("dbfox.data", "workbook_analysis", "1"),
-        ("dbfox.data", "analytical_work", "1"),
+        ("dbfox.data", "analytical_work", "2"),
     ]
 
 

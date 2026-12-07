@@ -1,7 +1,6 @@
 import {
   PulseIcon,
   BrainIcon,
-  PuzzlePieceIcon,
   PaletteIcon,
   type IconComponent,
 } from "@/components/icons";
@@ -24,11 +23,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionDefinition[] = [
     id: "model",
     title: "模型服务",
     icon: BrainIcon,
-  },
-  {
-    id: "dlc",
-    title: "扩展",
-    icon: PuzzlePieceIcon,
   },
   {
     id: "diagnostics",

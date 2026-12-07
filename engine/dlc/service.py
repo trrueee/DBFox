@@ -60,16 +60,25 @@ class DlcPackageService:
         self,
         storage_root: Path,
         trust_store: DlcTrustStore | None = None,
+        *,
+        retired_dlc_ids: frozenset[str] = frozenset(),
     ) -> None:
         self.storage_root = storage_root.resolve()
         self.trust_store = trust_store or DlcTrustStore(storage_root=self.storage_root)
         self.verifier = DlcPackageVerifier(self.trust_store)
         self.store = DlcPackageStore(self.storage_root)
         self.registry = InstalledDlcRegistry(self.storage_root)
+        self.retired_dlc_ids = retired_dlc_ids
+
+    def require_supported(self, dlc_id: str) -> None:
+        if dlc_id in self.retired_dlc_ids:
+            raise DlcError(DlcErrorCode.DLC_RETIRED, f"DLC '{dlc_id}' is retired in this build")
 
     def inspect_from_file(self, archive_path: Path) -> VerifiedDlcPackage:
         """Authenticate a v2 single-file package without installing or trusting it."""
-        return self.verifier.authenticate_archive_file(archive_path)
+        package = self.verifier.authenticate_archive_file(archive_path)
+        self.require_supported(package.manifest.id)
+        return package
 
     def trust_publisher_from_file(
         self,
@@ -93,7 +102,7 @@ class DlcPackageService:
         expected_package_digest: str,
         expected_publisher_key_id: str,
     ) -> str:
-        verified_package = self.verifier.authenticate_archive_file(archive_path)
+        verified_package = self.inspect_from_file(archive_path)
         if verified_package.manifest.manifest_schema_version != 2:
             raise DlcError(
                 DlcErrorCode.INVALID_MANIFEST,
@@ -161,6 +170,7 @@ class DlcPackageService:
             developer_mode=developer_mode,
             publisher_key_base64=publisher_key_base64,
         )
+        self.require_supported(verified_pkg.manifest.id)
 
         existing = self.registry.get_installed_dlc(verified_pkg.manifest.id)
         if existing is not None:
@@ -207,6 +217,7 @@ class DlcPackageService:
 
     def set_desired_enabled(self, dlc_id: str, enabled: bool) -> InstalledDlcRecord:
         """Update only persistent desired state; active runtime truth is unchanged."""
+        self.require_supported(dlc_id)
         with _DLC_LIFECYCLE_MUTATION_LOCK:
             if self.registry.get_installed_dlc(dlc_id) is None:
                 raise DlcError(
@@ -217,6 +228,7 @@ class DlcPackageService:
 
     def select_package(self, dlc_id: str, package_digest: str) -> InstalledDlcRecord:
         """Select an installed digest; activation remains restart-bound."""
+        self.require_supported(dlc_id)
         with _DLC_LIFECYCLE_MUTATION_LOCK:
             return self.registry.select_package(dlc_id, package_digest)
 

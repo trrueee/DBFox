@@ -10,7 +10,7 @@
 
 ## 1. 所有权
 
-Data 是随产品签名发布、默认启用的 System DLC，不是 Agent Core 的内置领域。Core 只拥有 Project identity、冻结的 `ResourceScopeRef`、Tool/Policy/Approval 生命周期和 Artifact/View envelope；连接、数据库、Catalog、SQL、结果、备份与 Data Workbench 都由 `dbfox.data` 拥有。
+Data 是随产品交付的内置模块。Core 拥有 Project identity、冻结的 `ResourceScopeRef`、工具与审批生命周期和 Artifact/View envelope。连接、数据库、Catalog、指标口径、SQL、结果、备份与 Data Workbench 由 `dbfox.data` 拥有。
 
 ```text
 Project
@@ -83,7 +83,17 @@ Representation 读取；Conversation、RunItem、Evidence 和前端 Store 都不
 `truncated` 表示这些预览行未覆盖完整查询结果。反馈携带 SQL 校验工件引用，并在长度允许时提供实际执行的 SQL，
 供模型核对筛选条件和统计范围。SQL 文本和预览行只随本次工具反馈送入模型。
 
-## 5. 备份、凭据与生命周期
+## 5. 业务指标口径
+
+在数据库浏览器的数据库节点打开 **指标**，可搜索已发布的口径、读取当前版本，并提交 JSON 定义。每份定义绑定到当前项目中的具体数据库，包含指标 ID、版本、名称、负责人、单位、来源表、数据粒度、时间字段、计算表达式、可用维度和业务规则。发布由用户发起，指标定义保存在 Data 的 `state.sqlite3`。
+
+发布的版本不可覆盖。原样重试返回原定义，口径变更需发布更高的版本。Agent 用 `metric_lookup` 搜索名称或 ID，再读取准确的定义。默认读取最新发布版本，也可指定历史版本。精确读取生成 `dbfox.data.metric_definition`，保留当时的定义与数据库资源引用，后续发布新版本时，历史对话仍引用原口径。
+
+Agent 根据定义核对来源、粒度、时间字段、维度和业务规则，并通过 `sql_validate` → `sql_execute_readonly` 完成计算。分析报告可同时引用指标定义和查询结果。表达式和业务规则由发布者确认，目录读取不会运行其中的 SQL。
+
+本地经营分析回归覆盖同一指标的不同版本、跨项目权限校验，以及采用最新口径执行两周销售额比较并保存两份证据。[经营分析闭环用例](../../verification/tests/system/test_business_metrics.py)
+
+## 6. 备份、凭据与生命周期
 
 凭据值由 Core Credential Broker 和 OS 凭据库保护，Data state 只保存 opaque reference。DLC 只能通过窄化 Host service enrollment/resolve 自己的 credential。SQLite backup 使用官方 online backup API；其他 provider 未固定官方、可验证格式前，不增加私有 dump 协议。
 
@@ -91,7 +101,7 @@ SQLite 备份和恢复的复制、完整性校验、checksum 共用 60 秒操作
 
 历史 Core Data 表由 Alembic 单向导入 DLC state，验证后删除。迁移代码是唯一允许认识旧表的边界；生产 Core 不提供双写、兼容 API、旧路径 re-export 或 Data fallback。
 
-## 6. 主要实现入口
+## 7. 主要实现入口
 
 | 能力 | 入口 |
 | --- | --- |
@@ -99,12 +109,13 @@ SQLite 备份和恢复的复制、完整性校验、checksum 共用 60 秒操作
 | durable domain state | `dlcs/dbfox_data/backend/store.py` |
 | connection/resource | `connection.py`、`database_selection.py`、`resource_kind.py` |
 | Catalog | `catalog_reflection.py`、`catalog_tools.py`、`inventory.py` |
+| 指标口径 | `semantic.py`、`store.py`、`frontend/metrics.js` |
 | validation/execution | `tools.py`、`sql_admission.py`、`backend/sql/` |
 | Result/Snapshot 与 DataFrame | `result_tool.py`、`result_view.py`、`result_analysis.py`、`backend/sql/sql_backed_view.py` |
 | backup | `backup.py` |
 | Workbench | `workbench.py`、`frontend/` |
 | generic Representation dispatch | `engine/representation.py`、`engine/api/agent_results.py` |
 
-## 7. 验证
+## 8. 验证
 
-Data 单元与 package 合同位于 `verification/tests/system/`；真实数据库、网络和 provider 边界位于 `verification/tests/integration/`。跨 Core + Data 的闭环测试必须走签名 package → snapshot → resource discovery → server authorization → production RunLoop，不能把 Data fixture 写回 Core ORM。
+Data 单元与 package 合同位于 `verification/tests/system/`，真实数据库、网络和 provider 边界位于 `verification/tests/integration/`。跨 Core + Data 的产品闭环测试经过内置模块装配、资源发现、服务端授权和生产 RunLoop。签名包合同由独立用例覆盖。

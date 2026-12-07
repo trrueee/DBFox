@@ -44,7 +44,7 @@ describe("read-only file viewing", () => {
     preview.create.mockResolvedValue({ id: "preview-one", url: "dbfox-app://preview/preview-one/index.html" });
     const view = render(<FileContent name="page.html" content={'<script>window.fileExecuted = true</script><h1>文件标题</h1>'} />);
     await screen.findByRole("region", { name: "page.html 浏览器" });
-    expect(browser.open).toHaveBeenCalledWith({ id: "html:preview-one", url: "dbfox-app://preview/preview-one/index.html", kind: "document" });
+    await waitFor(() => expect(browser.open).toHaveBeenCalledWith({ id: "html:preview-one", url: "dbfox-app://preview/preview-one/index.html", kind: "document" }));
     expect(view.container.querySelector("iframe")).toBeNull();
     expect(view.container.querySelector("script")).toBeNull();
     expect(screen.queryByRole("heading")).toBeNull();
@@ -73,5 +73,18 @@ describe("read-only file viewing", () => {
     expect(onAsk).toHaveBeenCalledWith("请继续分析所选商品");
     view.unmount();
     await waitFor(() => expect(preview.release).toHaveBeenCalledWith("feedback-view"));
+  });
+
+  it("shows project HTML as source until the user explicitly opens the webpage", async () => {
+    preview.create.mockResolvedValue({ id: "project-page", url: "dbfox-app://preview/project-page/index.html" });
+    const content = "<h1>Project page</h1>";
+    const view = render(<FileContent name="project.html" content={content} complete={false} htmlSourceByDefault />);
+    view.rerender(<FileContent name="project.html" content={content} htmlSourceByDefault />);
+    expect(screen.getByRole("region", { name: "project.html 源码" })).toBeTruthy();
+    expect(preview.create).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "网页" }));
+    await screen.findByRole("region", { name: "project.html 浏览器" });
+    expect(preview.create).toHaveBeenCalledOnce();
   });
 });

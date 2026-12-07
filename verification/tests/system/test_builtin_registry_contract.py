@@ -46,8 +46,9 @@ class _EchoTool(BaseTool[_EchoInput, _EchoOutput]):
 
 
 # The Turn snapshot freezes both the strict wire schema and the declared inputs.
+# Resource search now describes the Run's existing project and conversation sources.
 FROZEN_MATERIALIZATION_HASH = (
-    "9c34e81ecedf3a8cfcfc70f70a3f7fbd5b94607a96ebbcf68f717bef7add5a73"
+    "39178c4684acb29c8133f2e23b0a4b41f2332a7698625d1d50fd516075d454b7"
 )
 
 FROZEN_BUILTIN_NAMES = (

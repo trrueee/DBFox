@@ -61,10 +61,6 @@ afterEach(() => {
 
 function lifecycleOptions(child, createViteServer) {
   return {
-    prepareSystemDlcs: () => ({
-      package_dir: "C:/runtime/system-dlcs",
-      manifest: "C:/runtime/system-dlcs/system-dlcs.json",
-    }),
     spawnElectron: () => {
       child.reportOwnership();
       return child;

@@ -62,7 +62,7 @@ export interface HostUiPrimitives {
   /** Host-themed, accessible, read-only code Artifact with copy/download actions. */
   readonly CodeArtifact: HostCodeArtifactComponent;
   /** Read-only, language-aware text and rendered Markdown. The owner supplies the content. */
-  readonly FileContent: (props: { name: string; content: string; onAsk?: (message?: string) => void; showIdentity?: boolean; complete?: boolean }) => ReactNode;
+  readonly FileContent: (props: { name: string; content: string; onAsk?: (message?: string) => void; showIdentity?: boolean; complete?: boolean; htmlSourceByDefault?: boolean }) => ReactNode;
   readonly ResourceIcon: (props: { name?: string; kind?: HostResourceKind; size?: number; className?: string; expanded?: boolean }) => ReactNode;
   /** Host-owned decorative symbols. The containing control supplies its accessible name. */
   readonly Icon: (props: { name: HostIconName; size?: number; className?: string }) => ReactNode;
@@ -363,7 +363,7 @@ export interface FrontendExtensionHost {
   };
   readonly dockViews: {
     register(contribution: DockViewContribution): void;
-    open(view: WorkspaceDockTab, activate?: boolean): void;
+    open(view: WorkspaceDockTab, activate?: boolean): void | Promise<void>;
   };
   readonly workbench: {
     /** Stable across draft-to-Conversation promotion; isolates capability view state. */

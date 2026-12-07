@@ -68,10 +68,11 @@ def register_workbench_open(registry: ToolRegistry, broker: WorkbenchPresentatio
         DockFocusTool,
         DockPresentTool,
         OpenArtifactTool,
+        OpenProjectFileTool,
         OpenUrlTool,
     )
 
-    for tool in (OpenArtifactTool(broker), OpenUrlTool(broker)):
+    for tool in (OpenArtifactTool(broker), OpenUrlTool(broker), OpenProjectFileTool()):
         registry.register(tool, owner="dbfox.workbench", provider_name=tool.name)
     for tool in (DockPresentTool(), DockFocusTool(), DockCloseTool()):
         registry.register(tool, owner=CORE_OWNER, provider_name=tool.name)

@@ -23,6 +23,7 @@ Host 电脑能力的所有权与交互见[电脑操作与受控浏览器](./comp
 `FileContent` → Markdown / 源码 / 原生 HTML；页面反馈经用户确认进入同一工作台草稿。
 Electron `htmlPreview.ts` 只保存临时显示缓冲，`browserWorkbench.ts` 管原生网页与历史；
 `workbench_open_url` 沿用既有 Tool Runtime 与单次展示回执，不产生新的 Agent 或 Artifact 状态。
+`workbench_open_project_file` 通过同一 Tool Runtime 按当前 Run 的授权绑定目录，并将目标写入会话 Dock。直接打开项目 HTML 默认展示源码。[项目文件工作面](./workbench-content.md#项目文件工作面)
 
 可选 Ecommerce `compare_targets` 由原有 RunLoop 调用，消费已授权 DataFrame 并产生比较报告，
 不注册固定经营页面、指标配置库或前端编排。范围见[领域边界](./ecommerce-workspace.md)及
@@ -50,6 +51,8 @@ Workbench 导出后打开正式 Artifact 的调用链见[DLC 工件导航](./dlc
 输入框与历史消息经 `attachmentDock.ts` 打开 Data `workbook.js`，使用 session Operation 按表读取
 原始格式。用例、预算、文件清单及实际验证见[实施记录](../archive/reviews/conversation-attachments-implementation.md)。
 
+发布核对用例在同一个生产 Run 中组合数据库、项目文件和会话附件，经 `submit_answer` 持久化证据。SQLite 变体用于本地确定性回归，MySQL 变体复用 `agent-evaluation.yml` 的隔离数据库。验证包含历史结论、当前重查结果与会话附件副本的生命周期。[跨来源回归](../../verification/tests/system/test_cross_source_release_review.py)
+
 本文从“入口 → 领域状态 → 副作用 → 持久化 → 产品反馈”的角度描述当前模块和完整执行管线。它不再描述已删除的 LangGraph、Graph node、checkpoint SQLite、旧 `agent_runtime` 或前端 RunTrace。
 
 每条管线都回答六个问题：
@@ -63,8 +66,7 @@ Workbench 导出后打开正式 Artifact 的调用链见[DLC 工件导航](./dlc
 
 ## 2. 模块总图
 
-当前模块按 `Frozen Core Kernel → Stable Extension Runtime / Public SDK → Capability DLC`
-治理。冻结的是 Kernel 职责和外部语义，不是禁止正确性、安全和内部重构；任何新增业务能力默认落入 DLC。
+产品装配根把内置模块和可选签名扩展提交给统一的贡献注册。Core Kernel 继续拥有 Agent 运行、权限与持久化语义，业务规则由各能力模块维护。
 
 ```mermaid
 flowchart TB
@@ -75,19 +77,19 @@ flowchart TB
     WORK --> CLIENT
     CLIENT --> API["FastAPI + Security Middleware"]
 
-    API --> DLC["Verified Capability DLC Host"]
+    API --> CAP["Capability contributions"]
     API --> AGENT["SessionCoordinator / RunLoop"]
     API --> OPS["Backup / Diagnostics / Eval"]
 
     AGENT --> TOOL["Tool Registry / Policy / Executor"]
     AGENT --> REPO["Agent Repositories"]
-    DLC --> DATA["dbfox.data"]
-    DLC --> WORKSPACE["dbfox.workspace"]
-    DLC --> MUSIC["dbfox.music"]
-    DLC --> GITHUB["dbfox.github"]
-    TOOL --> DLC
+    CAP --> DATA["dbfox.data"]
+    CAP --> WORKSPACE["dbfox.workspace"]
+    CAP --> VIS["dbfox.visualization"]
+    CAP --> DLC["Optional signed extensions"]
+    TOOL --> CAP
     REPO --> META[("SQLite Metadata")]
-    DLC --> DLCSTATE[("Capability-owned SQLite")]
+    CAP --> DLCSTATE[("Capability-owned SQLite")]
     OPS --> META
 ```
 
@@ -100,13 +102,12 @@ flowchart TB
 | Conversation Product | Message、Activity、Approval、Question、Artifact Dock | snapshot/events/live | 用户可理解过程 | 后端投影的前端缓存 | 原始调试 trace、结果历史 |
 | Typed API Client | token、错误映射、AbortSignal、SSE | request DTO | response/event DTO | 无 | 静默 fallback、业务重试 |
 | API Middleware | loopback 安全、输入限制、错误边界 | HTTP | 安全 response | 无 | 返回秘密/异常原文 |
-| Data System DLC | ConnectionProfile/DatabaseResource、Catalog、SQL safety/execution、Result view、Backup | typed operation + frozen ResourceRef | Data resources/artifacts/views | `dbfox.data/state.sqlite3` + vault refs | 向 Core 泄露 SQL/连接领域状态 |
-| Workspace System DLC | workspace binding、路径 containment、file read/write/edit/grep | Project binding + frozen `dbfox.workspace.root` | file/patch artifacts、dock views | `dbfox.workspace/state.sqlite3` + 用户绑定目录 | 把 workspace root 写回 Project |
+| 内置 Data | ConnectionProfile/DatabaseResource、Catalog、SQL safety/execution、Result view、Backup | typed operation + frozen ResourceRef | Data resources/artifacts/views | `dbfox.data/state.sqlite3` + vault refs | 向 Core 泄露 SQL/连接领域状态 |
+| 内置 Workspace | workspace binding、路径 containment、file read/write/edit/grep | Project binding + frozen `dbfox.workspace.root` | file/patch artifacts、dock views | `dbfox.workspace/state.sqlite3` + 用户绑定目录 | 把 workspace root 写回 Project |
+| 内置 Visualization | 将有界数据表示呈现为图表和分析视图 | 经过授权的 Representation | Visualization Artifact 和视图 | Artifact Repository 与来源引用 | 另存完整源结果集 |
 | [本机开发执行](local-development-execution.md) | Windows 进程树监督、stdin、增量日志与执行证据 | 已批准的 Tool Invocation + Workspace 绑定代次 | Job、执行 Artifact、Dock 日志与停止 | Sidecar 元数据 SQLite + 当前进程句柄 | 重放非幂等启动、把目录边界当作系统隔离 |
 | [本地模型](local-model.md) | Ollama 安装、模型选择和推理生命周期 | 私有本机配置 + Run 模型摘要 | Responses 流和本地模型状态 | Sidecar + 模型存储盘 | 从本地模式自动回退云端、由 Renderer 选择本机运行端口 |
 | [电脑与浏览器](computer-use.md) | 对话共享、窗口/页面观察、逐次操作、停止与证据 | 目标授权 + 最新观察 + 正式 Approval | 图像/节点、操作和观察 Artifact、电脑 Dock | 既有 SQLite 授权 + Sidecar UIA/Playwright 句柄 | 第二套 RunLoop、审批、个人浏览器接管、把 Job 当安全沙箱 |
-| Story System DLC | 故事实体/关系/修订、Markdown 章节、版本历史与一致性完成约束 | frozen `dbfox.story.world` | 章节、确认事实、关系提案 | `dbfox.story/state.sqlite3` + private chapter Markdown | 读取待审/否决关系作为事实、跨 DLC 私取 Workspace resolver |
-| Music System DLC | Score/Audio Resource、不可变 Revision、作曲/转录 Tools、Piano Studio | Project + frozen Music ResourceRef | score/audio artifacts、notation/playback | `dbfox.music/state.sqlite3` + private audio | 向 Core 泄露 Note/Score/Piano 概念 |
 | Extension Runtime / Public SDK | 签名包校验、装载、贡献快照、Host 注册入口、API v2 与前端注入合同 | manifest + verified package + public contribution | owner-bound Tool/Resource/View contributions | installed registry + frozen runtime snapshot | 领域规则、跨 DLC 私有调用、第二套 Loop |
 | Session Core | input admission、sequence、lease、event | user command | stable IDs/snapshot | canonical tables | 内存 queue 作为事实源 |
 | ReAct Harness | Turn、model、tool、completion、response | admitted Run | answer/artifacts/evidence | Run/Turn records | 固定 graph、第二 checkpoint |
@@ -159,6 +160,8 @@ App Shell 组织文件夹项目与对话、固定 Main Surface、Dock registry�
 - Workspace 写入前置条件统一在 `WorkspaceService`；无 hash 只能新建，覆盖在暂存完成后校验 hash，工具与 public operation 共用固定冲突，后者返回 409。Dock 直接使用规范 target，显式刷新目录与当前文件，并取消旧读取；分页冲突不拼接新版本。验证见 `test_workspace_mutation_safety.py`、`test_dbfox_workspace_dlc_package.py` 与 `dbfoxWorkspaceFixture.test.ts`。
 - `components/resources/ReferenceCard` / `ResourceIcon` 统一消息、输入框和结果引用；`FileContent` 复用 CodeMirror 官方 grammar 与已有 Markdown renderer，支持预览/源码/分栏。
 - `features/resources/openWorkbenchReference` 优先回到当前 scope 内唯一可见的对象页签，新建页签时使用 `DockViewContribution.objectKinds`。附件和工件沿用各自的导航入口。
+- 项目文件通过 `openWorkbenchDockTab` 将文件树与引用导航接入 `engine/api/workbench.py` 的会话 Dock 命令。资源目标归 `DockSurfaceRepository`，Workspace 用绑定版本校验每次分页读取。会话切换、关闭后恢复和目录重绑的回归见 `workspaceStore.test.ts` 与 `test_agent_dock.py`。[项目文件工作面](./workbench-content.md#项目文件工作面)
+- 项目文件编辑在 Workspace 的 `ProjectFileEditor` 管理内存草稿，保存重用 `files.write`，由 `WorkspaceService` 按文件哈希和目录绑定版本校验。前端冲突及草稿恢复见 `dbfoxWorkspaceFixture.test.ts`。[编辑项目文件](./workbench-content.md#编辑项目文件)
 - `workbenchInput` 按 Dock 的可见页签规则捕获对象身份或同会话工件，显式引用优先，重试保留原快照。子对象选区由各 DLC 经 `onAsk` 交付，后端校验授权。Agent 工件打开和回执见[工作台工件导航](./dlc-artifact-navigation.md#agent-打开工件)。
 - `dlcs/dbfox_data/frontend/index.js` 在 Dock 内组合数据库树、表结构、数据样例和内嵌连接配置，复用既有 owner operations 与凭据边界。
 
@@ -298,7 +301,7 @@ sequenceDiagram
     Launch-->>Host: renderer-ready
     Host->>Engine: spawn with private runtime config
     Engine->>Meta: Alembic upgrade + SQLite pragmas
-    Engine->>Engine: verify/select exact System DLC packages
+    Engine->>Engine: register built-in modules and verify optional extensions
     Engine->>Meta: prune security audit
     Engine->>Coord: start recovery coordinator
     UI->>Host: read startup state
@@ -306,7 +309,7 @@ sequenceDiagram
     Engine-->>UI: ready
 ```
 
-持久化：migration、System DLC registry selection、恢复扫描产生的状态变更、审计保留。开发 bundle 使用内容寻址 prerelease version 并只轮换旧开发 package bytes，不删除 capability-owned data。失败：初始化未完成则不进入 ready；UI 显示重试与诊断。并发：Coordinator 在 migration、System DLC bootstrap 和 audit prune 后启动。
+启动持久化涵盖 migration、恢复扫描产生的状态变更和审计保留。装配根按应用内固定清单加载 Data、Workspace 和 Visualization。主进程和隔离 Worker 使用同一份内置源码摘要，工具与资源仍经过现有权限验证。旧安装登记与私有数据保留，内置能力由应用装配，退役模块退出运行时。初始化成功后才进入 ready，Coordinator 在 migration、模块装配和 audit prune 后启动。 [发布与旧版升级合同](../quality/release-validation-matrix.md#sidecar-与-dlc-合同)
 
 ### 5.2 数据源保存与测试管线
 

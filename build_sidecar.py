@@ -28,12 +28,12 @@ import tempfile
 from pathlib import Path
 
 from scripts.dev_environment import generate_dev_token
+from engine.product_modules import PRODUCT_MODULE_DIRS, PRODUCT_MODULE_ROOT
 
 ROOT = Path(__file__).resolve().parent
 ENGINE_DIR = ROOT / "engine"
 DESKTOP_DIR = ROOT / "desktop"
 BINARIES_DIR = DESKTOP_DIR / "electron-resources" / "sidecar"
-SYSTEM_DLCS_DIR = DESKTOP_DIR / "electron-resources" / "system-dlcs"
 BUILD_VENV = ROOT / ".build_venv"
 BUILD_LOCK = ROOT / "requirements-build.lock"
 SIDECAR_PYTHON_VERSION_PATH = ROOT / ".sidecar-python-version"
@@ -220,35 +220,6 @@ def sync_build_environment(python_exe: str) -> None:
     print(f"  [OK] Synced from {BUILD_LOCK.name} with uv pip sync")
 
 
-def build_system_dlc_release_bundle(
-    python_exe: str,
-    private_key_path: Path,
-) -> Path:
-    """Build signed official DLCs before freezing their trust pins into Sidecar."""
-
-    resolved_key = private_key_path.expanduser().resolve(strict=True)
-    command = [
-        python_exe,
-        "-m",
-        "scripts.build_system_dlc_bundle",
-        "--output-dir",
-        str(SYSTEM_DLCS_DIR),
-        "--private-key",
-        str(resolved_key),
-    ]
-    result = subprocess.run(command, cwd=str(ROOT), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(
-            "Unable to build signed System DLC release bundle: "
-            f"{result.stderr[-2000:]}"
-        )
-    manifest = SYSTEM_DLCS_DIR / "system-dlcs.json"
-    if not manifest.is_file():
-        raise RuntimeError("System DLC builder did not produce its pinned manifest")
-    print(f"  [OK] System DLC bundle -> {SYSTEM_DLCS_DIR}")
-    return manifest
-
-
 def _ignore_sidecar_runtime(src: str, names: list[str]) -> set[str]:
     ignored: set[str] = set()
     for name in names:
@@ -284,6 +255,17 @@ def _source_tree_sha256(root: Path) -> str:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def application_source_sha256() -> str:
+    """Bind the runtime manifest to the engine and the exact built-in module sources."""
+    digest = hashlib.sha256(bytes.fromhex(_source_tree_sha256(ENGINE_DIR)))
+    for name in PRODUCT_MODULE_DIRS:
+        source = PRODUCT_MODULE_ROOT / name
+        digest.update(name.encode("ascii"))
+        digest.update(bytes.fromhex(_sha256(source / "manifest.template.json")))
+        digest.update(bytes.fromhex(_source_tree_sha256(source / "backend")))
     return digest.hexdigest()
 
 
@@ -396,14 +378,13 @@ def collect_build_provenance(python_exe: str) -> dict[str, object]:
         "lock_sha256": _sha256(BUILD_LOCK),
         "packages": facts["packages"],
         **_git_source_facts(),
-        "engine_source_sha256": _source_tree_sha256(ENGINE_DIR),
+        "engine_source_sha256": application_source_sha256(),
     }
 
 
 def prepare_sidecar_engine_tree(
     work_dir: Path,
     provenance: dict[str, object],
-    system_dlc_manifest: Path,
 ) -> Path:
     """Stage only runtime engine files for PyInstaller --add-data."""
     staging_root = work_dir / "_runtime_data"
@@ -415,14 +396,15 @@ def prepare_sidecar_engine_tree(
         json.dumps(provenance, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
-    shutil.copy2(
-        system_dlc_manifest,
-        staged_engine / "dlc" / "_system_dlc_bundle.json",
-    )
+    for name in PRODUCT_MODULE_DIRS:
+        source = PRODUCT_MODULE_ROOT / name
+        destination = staging_root / "dlcs" / name
+        shutil.copytree(source / "backend", destination / "backend", ignore=_ignore_sidecar_runtime)
+        shutil.copy2(source / "manifest.template.json", destination / "manifest.template.json")
     return staged_engine
 
 
-def build_pyinstaller(python_exe: str, system_dlc_manifest: Path) -> Path:
+def build_pyinstaller(python_exe: str) -> Path:
     dist_dir = ROOT / "pyinstaller_dist"
     work_dir = ROOT / "pyinstaller_build"
     spec_paths = (ROOT / "dbfox-engine.spec", ROOT / "dbfox_engine.spec")
@@ -435,7 +417,6 @@ def build_pyinstaller(python_exe: str, system_dlc_manifest: Path) -> Path:
     staged_engine = prepare_sidecar_engine_tree(
         work_dir,
         provenance,
-        system_dlc_manifest,
     )
 
     cmd = [
@@ -449,6 +430,7 @@ def build_pyinstaller(python_exe: str, system_dlc_manifest: Path) -> Path:
         "--distpath", str(dist_dir),
         "--workpath", str(work_dir),
         "--add-data", f"{staged_engine}{os.pathsep}engine",
+        "--add-data", f"{staged_engine.parent / 'dlcs'}{os.pathsep}dlcs",
         "--add-data", f"{ROOT / 'alembic.ini'}{os.pathsep}.",
         "--add-data", f"{ROOT / 'dbfox_dlc_api.py'}{os.pathsep}.",
     ]
@@ -610,7 +592,7 @@ def validate_runtime_manifest(manifest: dict[str, object]) -> None:
 def validate_current_source_provenance(manifest: dict[str, object]) -> None:
     """Bind a newly built Sidecar to the source tree that invoked the build."""
 
-    if manifest.get("engine_source_sha256") != _source_tree_sha256(ENGINE_DIR):
+    if manifest.get("engine_source_sha256") != application_source_sha256():
         raise RuntimeError(
             "Release sidecar engine source hash differs from the current source tree"
         )
@@ -704,19 +686,6 @@ def main() -> None:
         action="store_true",
         help="Recompute the Sidecar hash after official platform code signing",
     )
-    parser.add_argument(
-        "--system-dlc-signing-key",
-        type=Path,
-        default=(
-            Path(os.environ["DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH"])
-            if os.environ.get("DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH")
-            else None
-        ),
-        help=(
-            "PEM Ed25519 private key used only by the release builder; may also "
-            "be supplied through DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH"
-        ),
-    )
     args = parser.parse_args()
 
     if args.refresh_artifact_manifest:
@@ -733,18 +702,8 @@ def main() -> None:
     print("\n[1/4] Sync locked build environment")
     sync_build_environment(python_exe)
 
-    if args.system_dlc_signing_key is None:
-        raise RuntimeError(
-            "Frozen releases require --system-dlc-signing-key or "
-            "DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH"
-        )
-    system_dlc_manifest = build_system_dlc_release_bundle(
-        python_exe,
-        args.system_dlc_signing_key,
-    )
-
     print("\n[2/4] PyInstaller build")
-    binary = build_pyinstaller(python_exe, system_dlc_manifest)
+    binary = build_pyinstaller(python_exe)
 
     print("\n[3/4] Install to Electron resources")
     dest = install_sidecar(binary)

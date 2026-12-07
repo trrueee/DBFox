@@ -170,12 +170,18 @@ def test_existing_workspace_binding_keeps_its_scope_until_revoked(tmp_path):
     ref = store.list_resources("p")[0].to_scope_ref()
     assert ref.version == service.root_digest
     previous = store.resolve(ref)
+    path = root / "existing.txt"
+    path.write_bytes(b"original")
+    original = previous.read_text_file(path.name)
     assert store.delete_binding("p")
     replacement = store.create_binding("p", str(root))
     assert replacement.root_digest == ref.version and replacement.binding_generation != ref.version
     with pytest.raises(ValueError, match="revoked"):
         with previous.execution_directory(""):
             pytest.fail("A revoked Workspace reference acquired a launch lease")
+    with pytest.raises(service_module.WorkspaceBindingChanged, match="revoked"):
+        previous.write_text_file(path.name, "stale write", expected_sha256=original.sha256)
+    assert path.read_bytes() == b"original"
 
 
 @pytest.mark.parametrize("operation", ["delete", "move"])

@@ -1,4 +1,4 @@
-"""Build the signed first-party capability bundle for a Frozen DBFox release."""
+"""Build a signed historical System DLC bundle for upgrade and SDK verification."""
 
 from __future__ import annotations
 
@@ -22,18 +22,9 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 SYSTEM_DLC_SOURCES = (
     REPOSITORY_ROOT / "dlcs" / "dbfox_data",
     REPOSITORY_ROOT / "dlcs" / "dbfox.workspace",
-    REPOSITORY_ROOT / "dlcs" / "dbfox.music",
     REPOSITORY_ROOT / "dlcs" / "dbfox.visualization",
-    REPOSITORY_ROOT / "dlcs" / "dbfox.story",
 )
 SYSTEM_DLC_BUNDLE_INDEX = "system-dlcs.json"
-SYSTEM_DLC_DEFAULT_ENABLED = {
-    "dbfox.data": True,
-    "dbfox.workspace": True,
-    "dbfox.music": True,
-    "dbfox.visualization": True,
-    "dbfox.story": True,
-}
 _RELEASE_VERSION_PATTERN = re.compile(r"^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$")
 
 
@@ -42,6 +33,7 @@ def build_system_dlc_bundle(
     private_key_path: Path,
     *,
     development: bool = False,
+    source_roots: tuple[Path, ...] = SYSTEM_DLC_SOURCES,
 ) -> Path:
     """Build deterministic signed packages and return the pinned bundle manifest."""
 
@@ -51,7 +43,7 @@ def build_system_dlc_bundle(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     pins: list[SystemDlcPackagePin] = []
-    for source_root in SYSTEM_DLC_SOURCES:
+    for source_root in source_roots:
         manifest_data = read_manifest_template(source_root)
         payload_files = collect_payload_files(source_root)
         if development:
@@ -75,7 +67,6 @@ def build_system_dlc_bundle(
                 version=built.manifest.version,
                 filename=filename,
                 package_digest=built.package_digest,
-                default_enabled=SYSTEM_DLC_DEFAULT_ENABLED[built.manifest.id],
             )
         )
 
@@ -125,12 +116,7 @@ def _development_version(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description=(
-            "Build signed dbfox.data, dbfox.workspace, dbfox.music, and "
-            "dbfox.visualization System DLCs"
-        )
-    )
+    parser = argparse.ArgumentParser(description="Build the signed DBFox System DLC bundle")
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--private-key", type=Path, required=True)
     args = parser.parse_args()

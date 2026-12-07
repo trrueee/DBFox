@@ -243,7 +243,7 @@ def test_ci_actions_are_pinned_to_full_commit_shas() -> None:
             assert re.fullmatch(r"[0-9a-f]{40}", revision), action
 
 
-def test_frozen_builds_bind_system_dlc_packages_to_explicit_signing_keys() -> None:
+def test_frozen_builds_stage_builtin_modules_without_system_dlc_signing() -> None:
     ci = CI_WORKFLOW.read_text(encoding="utf-8")
     release = WINDOWS_SIGNED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
     builder = (ROOT / "build_sidecar.py").read_text(encoding="utf-8")
@@ -251,16 +251,11 @@ def test_frozen_builds_bind_system_dlc_packages_to_explicit_signing_keys() -> No
         encoding="utf-8"
     )
 
-    assert "DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH" in builder
-    assert "Frozen releases require --system-dlc-signing-key" in builder
-    assert "ci.system-dlc-signer" in ci
-    assert "--unencrypted-key" in ci
-    assert "SYSTEM_DLC_SIGNING_KEY_BASE64" in release
-    assert "DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH" in release
-    assert "dbfox.data.dbfox-dlc" in electron_builder
-    assert "dbfox.workspace.dbfox-dlc" in electron_builder
-    assert "dbfox.music.dbfox-dlc" in electron_builder
-    assert "dbfox.visualization.dbfox-dlc" in electron_builder
+    assert "PRODUCT_MODULE_DIRS" in builder
+    assert "system-dlcs" not in electron_builder
+    assert "DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH" not in builder + ci + release
+    assert "SYSTEM_DLC_SIGNING_KEY_BASE64" not in release
+    assert "WINDOWS_CERTIFICATE_BASE64" in release
 
 
 def test_migration_archaeology_uses_a_committed_fixture_not_git_history() -> None:

@@ -22,8 +22,7 @@ export function ProjectWorkbench({ connectorId, projectId }: { connectorId: stri
   const connector = useDlcStore(state => state.contributions.connectors.find(item => item.id === connectorId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  if (!connector) return <EmptyState title="此工作台暂不可用" description="对应扩展尚未启用或不可用。"
-    action={<Button type="button" variant="secondary" onClick={() => useWorkspaceStore.getState().openSettings("dlc")}>管理扩展</Button>} />;
+  if (!connector) return <EmptyState title="此工作台暂不可用" description="当前版本无法打开此资源。" />;
   return <section className="project-workbench" aria-label={`${connector.title}工作台`}>
     <header className="project-workbench__header"><span className="project-workbench__identity">{connector.icon}<span>{connector.title}</span></span>
       {connector.onAdd ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={async () => {

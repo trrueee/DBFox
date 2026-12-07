@@ -19,7 +19,7 @@ from engine.dlc.integrity import (
     build_signed_message_bytes,
     canonical_json_bytes,
 )
-from engine.dlc.manifest import DlcManifest
+from engine.dlc.manifest import CapabilityManifest, DlcManifest
 from engine.dlc.trust import (
     DlcTrustStatus,
     DlcTrustStore,
@@ -306,7 +306,7 @@ def reverify_installed_package(
 
 def load_dlc_backend(
     package_root: Path,
-    manifest: DlcManifest,
+    manifest: CapabilityManifest,
     package_digest: str,
 ) -> Callable[[BackendExtensionHost], None]:
     """Load trusted DLC code into a collision-resistant, non-security namespace.

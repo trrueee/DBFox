@@ -7,17 +7,13 @@ import electronPath from "electron";
 import { createServer } from "vite";
 
 const rendererUrl = "http://127.0.0.1:5173";
-const repositoryRoot = resolve(process.cwd(), "..");
-const pythonCommand = process.env.DBFOX_ELECTRON_ENGINE_COMMAND ?? "python";
 const GRACEFUL_SHUTDOWN_TIMEOUT_MS = 8_000;
 
 export async function runElectronDevelopment(options = {}) {
   const createViteServer = options.createViteServer ?? createServer;
   const spawnElectron = options.spawnElectron ?? ((path, args, spawnOptions) => spawn(path, args, spawnOptions));
-  const prepareSystemDlcs = options.prepareSystemDlcs ?? prepareDevelopmentSystemDlcs;
   const createSmokeRoot = options.createSmokeRoot ?? (() => mkdtemp(join(process.cwd(), ".electron-host-smoke-")));
   const removeSmokeRoot = options.removeSmokeRoot ?? ((path) => rm(path, { recursive: true, force: true }));
-  const preparedSystemDlcs = prepareSystemDlcs(pythonCommand, repositoryRoot);
   const smokeRuntimeRoot = process.env.DBFOX_ELECTRON_SMOKE === "1"
     ? await createSmokeRoot()
     : null;
@@ -50,8 +46,6 @@ export async function runElectronDevelopment(options = {}) {
         ...process.env,
         DBFOX_ELECTRON_DEV_PARENT: "1",
         DBFOX_ELECTRON_RENDERER_URL: rendererUrl,
-        DBFOX_SYSTEM_DLC_DIR: preparedSystemDlcs.package_dir,
-        DBFOX_SYSTEM_DLC_MANIFEST: preparedSystemDlcs.manifest,
         ...(smokeRuntimeRoot === null ? {} : { DBFOX_RUNTIME_DIR: smokeRuntimeRoot }),
       },
       stdio: ["ignore", "inherit", "inherit", "ipc"],
@@ -91,22 +85,6 @@ export async function runElectronDevelopment(options = {}) {
     if (vite !== null) await vite.close();
     if (smokeRuntimeRoot !== null) await removeSmokeRoot(smokeRuntimeRoot);
   }
-}
-
-function prepareDevelopmentSystemDlcs(python, repository) {
-  const result = spawnSync(python, ["-m", "scripts.prepare_dev_system_dlcs"], {
-    cwd: repository,
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.status !== 0) {
-    throw new Error(`Failed to prepare signed development System DLCs: ${result.stderr || result.stdout}`);
-  }
-  const value = JSON.parse(result.stdout.trim());
-  if (typeof value.package_dir !== "string" || typeof value.manifest !== "string") {
-    throw new Error("Development System DLC preparation returned an invalid result");
-  }
-  return value;
 }
 
 export function waitForInstanceOwnership(processHandle, timeoutMs = 15_000) {

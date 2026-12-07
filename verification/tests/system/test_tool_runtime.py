@@ -10,7 +10,6 @@ from typing import Any
 import pytest
 from engine.agent.resource_refs import ProjectResourceDescriptor
 from engine.errors import DBFoxError, ToolInputError
-from engine.models import AgentSession, Project
 from engine.tools.builtin.contracts import ProjectResourceSearchInput
 from engine.tools.builtin.project_resources import ProjectResourceSearchTool
 from engine.tools.runtime.base import (
@@ -329,19 +328,9 @@ def test_product_registry_contains_only_kernel_tools_without_system_dlcs():
 def test_project_resource_search_pages_large_catalog_without_granting_authority(
     db_session,
 ):
-    db_session.add(Project(id="resource-search-project", name="Resource search"))
-    db_session.commit()
-    db_session.add(
-        AgentSession(
-            id="resource-search-session",
-            project_id="resource-search-project",
-            title="Resource search",
-        )
-    )
-    db_session.commit()
-
-    def provider(_db, project_id):
-        assert project_id == "resource-search-project"
+    def discover(db, run_id):
+        assert db is db_session
+        assert run_id == "resource-search-run"
         return tuple(
             ProjectResourceDescriptor(
                 kind="verification.resource",
@@ -352,9 +341,9 @@ def test_project_resource_search_pages_large_catalog_without_granting_authority(
             for index in range(75)
         )
 
-    tool = ProjectResourceSearchTool((provider,))
+    tool = ProjectResourceSearchTool(discover)
     context = ToolRunContext.for_invocation(
-        request=SimpleNamespace(session_id="resource-search-session"),
+        request=SimpleNamespace(run_id="resource-search-run"),
         idempotency_key="resource-search",
         metadata_session=db_session,
     )

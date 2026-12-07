@@ -19,7 +19,7 @@ export function useProductDockBootstrap(activeConversationId: string | null) {
   ));
 
   useEffect(() => {
-    if (activeConversationId && detail?.dock && (detail.dock.surfaces?.length ?? 0) > 0) {
+    if (activeConversationId && detail?.dock) {
       syncSessionDock(activeConversationId, detail.dock, detail.project_id);
     }
   }, [activeConversationId, detail?.dock, detail?.project_id, syncSessionDock]);

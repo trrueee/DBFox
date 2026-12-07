@@ -29,6 +29,18 @@ from engine.dlc.trust import (
 SYSTEM_DLC_BUNDLE_FILENAME = "_system_dlc_bundle.json"
 MAX_SYSTEM_DLC_BUNDLE_BYTES = 64 * 1024
 MAX_SYSTEM_DLC_PACKAGES = 16
+RETIRED_PRODUCT_DLC_IDS = frozenset({
+    "dbfox.animation",
+    "dbfox.comic",
+    "dbfox.game",
+    "dbfox.github",
+    "dbfox.music",
+    "dbfox.pixel",
+    "dbfox.scene",
+    "dbfox.shader",
+    "dbfox.story",
+    "dbfox.voxel",
+})
 _DEVELOPMENT_VERSION_PATTERN = re.compile(
     r"^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)-dev\.[0-9a-f]{12}$"
 )
@@ -238,6 +250,7 @@ def _sha256(path: Path) -> str:
 
 
 __all__ = [
+    "RETIRED_PRODUCT_DLC_IDS",
     "SYSTEM_DLC_BUNDLE_FILENAME",
     "SystemDlcBootstrapResult",
     "SystemDlcBundleManifest",

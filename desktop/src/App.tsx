@@ -252,9 +252,6 @@ export default function App() {
                   onToggleCollapse={toggleSidebarCollapse}
                   onNewProject={() => useWorkspaceStore.getState().openProjectCreate()}
                   onOpenSettings={handleOpenSettings}
-                  onOpenExtensions={() => {
-                    openSettings("dlc");
-                  }}
                 />
               )}
               workspace={

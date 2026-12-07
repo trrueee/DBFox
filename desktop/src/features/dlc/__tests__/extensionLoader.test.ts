@@ -62,6 +62,28 @@ describe("extensionLoader", () => {
     expect(store.contributions.dockViews.length).toBe(1);
   });
 
+  it("registers the compiled product views for built-in Data, Workspace and Visualization", async () => {
+    const dynamicImport = vi.fn(async () => { throw new Error("Unexpected package import"); });
+    const ids = ["dbfox.data", "dbfox.workspace", "dbfox.visualization"];
+    const result = await loadActiveFrontendExtensions({
+      snapshot_id: "snap_product",
+      active_dlcs: ids.map((dlc_id, index) => ({
+        dlc_id,
+        package_version: "1.0.0",
+        package_digest: String(index + 1).repeat(64),
+        frontend_entrypoint: "frontend/index.js",
+        builtin: true,
+      })),
+    }, dynamicImport);
+
+    expect(dynamicImport).not.toHaveBeenCalled();
+    expect(ids.map((id) => result.records[id].status)).toEqual(["loaded", "loaded", "loaded"]);
+    expect(result.contributions.dockViews.map((view) => view.viewType))
+      .toEqual(expect.arrayContaining(["dbfox.data.workbook", "dbfox.workspace.file"]));
+    expect(result.contributions.artifactViews.map((view) => view.id))
+      .toContain("dbfox.visualization.document");
+  });
+
   it("isolates broken DLCs without crashing or contaminating other DLCs", async () => {
     const digest1 = "1111111111111111111111111111111111111111111111111111111111111111";
     const digest2 = "2222222222222222222222222222222222222222222222222222222222222222";

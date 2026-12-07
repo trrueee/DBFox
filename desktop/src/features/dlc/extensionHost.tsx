@@ -21,7 +21,7 @@ import {
 } from "../../lib/desktopHost";
 import { selectActiveWorkbenchScopeId, useWorkspaceStore } from "../../stores/workspaceStore";
 import { useConversationStore } from "../../stores/conversationStore";
-import { openArtifactDock } from "../../stores/artifactDockStore";
+import { openArtifactDock, openWorkbenchDockTab } from "../../stores/artifactDockStore";
 import { getConversation } from "../conversation/conversationRepository";
 import { Tree } from "../../components/ui";
 import { CodeArtifactView } from "../workspace/artifacts/CodeArtifactView";
@@ -64,7 +64,7 @@ interface ExtensionHostServices {
     input: unknown,
     options?: DlcOperationInvokeOptions,
   ): Promise<TOutput>;
-  openDockTab(view: WorkspaceDockTab, activate?: boolean): void;
+  openDockTab(view: WorkspaceDockTab, activate?: boolean): void | Promise<void>;
   pickFolder?(): Promise<string | null>;
   pickFile?(options?: { title?: string; accept?: readonly string[]; maxBytes?: number }): Promise<{
     path: string; name: string; sizeBytes: number; modifiedAtUnix: number;
@@ -142,9 +142,7 @@ async function enrollBoundDlcCredentials(
 
 const DEFAULT_EXTENSION_HOST_SERVICES: ExtensionHostServices = {
   invokeOperation: invokeBoundDlcOperation,
-  openDockTab: (view, activate) => {
-    useWorkspaceStore.getState().openDockTab(view, activate);
-  },
+  openDockTab: openWorkbenchDockTab,
   pickFolder: pickDesktopProjectFolder,
   pickFile: (options) => pickDesktopFile({
     title: options?.title,
@@ -350,13 +348,13 @@ export function createStagedExtensionHost(
         };
         dockViews.push(safeContribution);
       },
-      open(view: WorkspaceDockTab, activate = true): void {
+      open(view: WorkspaceDockTab, activate = true): void | Promise<void> {
         if (!view || !dockViews.some((candidate) => candidate.viewType === view.viewType)) {
           throw new Error(
             `[DLC ${dlcId}] Cannot open unregistered Dock viewType "${view?.viewType ?? ""}"`,
           );
         }
-        services.openDockTab({ ...view }, activate);
+        return services.openDockTab({ ...view }, activate);
       },
     },
     workbench: {

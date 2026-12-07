@@ -41,11 +41,18 @@ function CodeContent({ name, content }: { name: string; content: string }) {
 }
 
 /** Shared read-only file surface. The owning DLC supplies the authorized bytes. */
-export function FileContent({ name, content, onAsk, showIdentity = true, complete = true }: { name: string; content: string; onAsk?: (message?: string) => void; showIdentity?: boolean; complete?: boolean }) {
+export function FileContent({ name, content, onAsk, showIdentity = true, complete = true, htmlSourceByDefault = false }: {
+  name: string;
+  content: string;
+  onAsk?: (message?: string) => void;
+  showIdentity?: boolean;
+  complete?: boolean;
+  htmlSourceByDefault?: boolean;
+}) {
   const markdown = fileKind(name) === "markdown";
   const html = /\.html?$/i.test(name);
   const rendered = markdown || (html && complete);
-  const [mode, setMode] = useState<ViewMode>("preview");
+  const [mode, setMode] = useState<ViewMode>(html && htmlSourceByDefault ? "source" : "preview");
   const showSource = !rendered || mode !== "preview";
   const showPreview = rendered && mode !== "source";
   const tools = <>

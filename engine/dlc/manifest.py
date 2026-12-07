@@ -27,7 +27,7 @@ class DlcEntrypoints(BaseModel):
     frontend: str | None = Field(default=None, max_length=255)
 
 
-class DlcManifest(BaseModel):
+class CapabilityManifest(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
         frozen=True,
@@ -144,6 +144,19 @@ class DlcManifest(BaseModel):
         return v
 
     @model_validator(mode="after")
+    def validate_entrypoints(self) -> "CapabilityManifest":
+        if not self.entrypoints.backend and not self.entrypoints.frontend:
+            raise DlcError(
+                DlcErrorCode.INVALID_MANIFEST,
+                "DLC manifest must declare at least one backend or frontend entrypoint.",
+            )
+        return self
+
+
+class DlcManifest(CapabilityManifest):
+    """Manifest of a separately installed and authenticated archive."""
+
+    @model_validator(mode="after")
     def validate_versioned_contract(self) -> "DlcManifest":
         if self.manifest_schema_version == 2 and self.publisher_key is None:
             raise DlcError(
@@ -154,11 +167,6 @@ class DlcManifest(BaseModel):
             raise DlcError(
                 DlcErrorCode.INVALID_MANIFEST,
                 "manifestSchemaVersion 1 must use the explicit external publisher-key compatibility path",
-            )
-        if not self.entrypoints.backend and not self.entrypoints.frontend:
-            raise DlcError(
-                DlcErrorCode.INVALID_MANIFEST,
-                "DLC manifest must declare at least one backend or frontend entrypoint.",
             )
         return self
 

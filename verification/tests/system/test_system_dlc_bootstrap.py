@@ -12,6 +12,7 @@ from engine.dlc.package_builder import (
     build_dlc_package_from_source,
     collect_payload_files,
     read_manifest_template,
+    write_keypair,
 )
 from engine.dlc.registry import InstalledDlcRegistry
 from engine.dlc.system_bundle import (
@@ -22,6 +23,7 @@ from engine.dlc.system_bundle import (
 from engine.dlc.trust import DlcTrustStore, public_key_to_base64
 from engine.runtime_composition import initialize_runtime_snapshot, set_active_runtime_snapshot
 from scripts.build_system_dlc_bundle import (
+    SYSTEM_DLC_SOURCES,
     _development_version,
     build_system_dlc_bundle,
 )
@@ -76,23 +78,39 @@ def _workspace_bundle(tmp_path: Path) -> tuple[Path, Path]:
     return package_root, manifest_path
 
 
-def _versioned_workspace_bundle(
+def test_product_loads_builtins_without_installed_packages(tmp_path: Path) -> None:
+    storage = tmp_path / "dlcs"
+    try:
+        snapshot = initialize_runtime_snapshot(storage, builtin_modules=True)
+    finally:
+        set_active_runtime_snapshot(None)
+    assert {item.dlc_id for item in snapshot.active_dlcs if item.builtin} == {
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+    }
+    assert not snapshot.activation_failures
+    assert {"sql_validate", "file_read", "visualization_create"} <= {item.tool.name for item in snapshot.tools}
+    assert not (storage / "registry.json").exists()
+    assert not (storage / "packages").exists()
+
+
+def _versioned_single_package_bundle(
     tmp_path: Path,
     private_key: ed25519.Ed25519PrivateKey,
     version: str,
     *,
     development: bool,
+    source_root: Path = WORKSPACE_DLC_SOURCE,
 ) -> tuple[Path, Path, str]:
-    manifest_data = read_manifest_template(WORKSPACE_DLC_SOURCE)
+    manifest_data = read_manifest_template(source_root)
     manifest_data["version"] = version
     built = build_dlc_package(
         manifest_data,
-        collect_payload_files(WORKSPACE_DLC_SOURCE),
+        collect_payload_files(source_root),
         private_key=private_key,
     )
     package_root = tmp_path / "system-dlcs"
     package_root.mkdir(parents=True)
-    filename = "dbfox.workspace.dbfox-dlc"
+    filename = f"{built.manifest.id}.dbfox-dlc"
     (package_root / filename).write_bytes(built.archive_bytes)
     manifest = SystemDlcBundleManifest(
         development=development,
@@ -146,7 +164,7 @@ def test_development_bootstrap_rotates_package_bytes_and_preserves_owned_data(
     tmp_path: Path,
 ) -> None:
     private_key = ed25519.Ed25519PrivateKey.generate()
-    first_root, first_manifest, first_digest = _versioned_workspace_bundle(
+    first_root, first_manifest, first_digest = _versioned_single_package_bundle(
         tmp_path / "first",
         private_key,
         "2.1.0-dev.000000000001",
@@ -160,7 +178,7 @@ def test_development_bootstrap_rotates_package_bytes_and_preserves_owned_data(
     owned_data.parent.mkdir(parents=True)
     owned_data.write_text("preserved", encoding="utf-8")
 
-    second_root, second_manifest, second_digest = _versioned_workspace_bundle(
+    second_root, second_manifest, second_digest = _versioned_single_package_bundle(
         tmp_path / "second",
         private_key,
         "2.1.0-dev.000000000002",
@@ -261,14 +279,22 @@ def test_release_builder_emits_exact_first_party_capability_package_pins(
     assert [item.dlc_id for item in manifest.packages] == [
         "dbfox.data",
         "dbfox.workspace",
-        "dbfox.music",
         "dbfox.visualization",
-        "dbfox.story",
     ]
-    assert [item.default_enabled for item in manifest.packages] == [True, True, True, True, True]
-    assert all((output_dir / item.filename).is_file() for item in manifest.packages)
+    assert all(item.default_enabled for item in manifest.packages)
+    assert {path.name for path in output_dir.glob("*.dbfox-dlc")} == {
+        item.filename for item in manifest.packages
+    }
 
     storage_root = tmp_path / "installed-release-bundle"
+    old_root, old_manifest, old_digest = _versioned_single_package_bundle(
+        tmp_path / "previous-data",
+        private_key,
+        "2.3.1",
+        development=False,
+        source_root=REPOSITORY_ROOT / "dlcs" / "dbfox_data",
+    )
+    bootstrap_system_dlcs(storage_root, old_root, manifest_path=old_manifest)
     try:
         snapshot = initialize_runtime_snapshot(
             storage_root,
@@ -283,20 +309,122 @@ def test_release_builder_emits_exact_first_party_capability_package_pins(
         for item in InstalledDlcRegistry(storage_root).list_installed_dlcs()
     }
     assert installed["dbfox.data"].desired_enabled is True
+    assert installed["dbfox.data"].package_version == "2.3.2"
+    assert installed["dbfox.data"].package_for_digest(old_digest) is not None
+    assert installed["dbfox.data"].selected_digest != old_digest
     assert installed["dbfox.workspace"].desired_enabled is True
-    assert installed["dbfox.music"].desired_enabled is True
     assert installed["dbfox.visualization"].desired_enabled is True
-    assert installed["dbfox.story"].desired_enabled is True
     assert [item.dlc_id for item in snapshot.active_dlcs] == [
         "dbfox.data",
-        "dbfox.music",
-        "dbfox.story",
         "dbfox.visualization",
         "dbfox.workspace",
     ]
     assert snapshot.activation_failures == ()
     assert "sql_validate" in {item.tool.name for item in snapshot.tools}
     assert "file_read" in {item.tool.name for item in snapshot.tools}
-    assert "music_compose_piano" in {item.tool.name for item in snapshot.tools}
     assert "visualization_create" in {item.tool.name for item in snapshot.tools}
-    assert "story_append_chapter" in {item.tool.name for item in snapshot.tools}
+
+
+def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, db_session, client):
+    from engine.agent.repositories.session import SessionRepository
+    from engine.models import AgentArtifactRecord, Project
+
+    key_path = tmp_path / "release-key.pem"
+    write_keypair(key_path, password=None)
+    old_bundle = tmp_path / "old-system-dlcs"
+    retired_source = tmp_path / "legacy-music"
+    (retired_source / "backend").mkdir(parents=True)
+    manifest = read_manifest_template(WORKSPACE_DLC_SOURCE)
+    manifest.update(id="dbfox.music", permissions=[], entrypoints={"backend": "backend/entry.py"})
+    (retired_source / "manifest.template.json").write_text(json.dumps(manifest), encoding="utf-8")
+    (retired_source / "backend" / "entry.py").write_text("def register(host):\n    pass\n", encoding="utf-8")
+    old_manifest = build_system_dlc_bundle(
+        old_bundle,
+        key_path,
+        source_roots=(
+            *SYSTEM_DLC_SOURCES,
+            retired_source,
+        ),
+    )
+    storage_root = tmp_path / "installed"
+    old_snapshot = initialize_runtime_snapshot(
+        storage_root, system_dlc_dir=old_bundle, system_dlc_manifest=old_manifest
+    )
+    assert {"dbfox.music"} <= {item.dlc_id for item in old_snapshot.active_dlcs}
+    registry = InstalledDlcRegistry(storage_root)
+    music_record = registry.get_installed_dlc("dbfox.music")
+    assert music_record is not None and music_record.desired_enabled
+    music_data = storage_root / "data" / "dbfox.music" / "state.sqlite3"
+    music_data.parent.mkdir(parents=True, exist_ok=True)
+    music_data.write_bytes(b"historical private data")
+    original_music_data = music_data.read_bytes()
+    archive = old_bundle / "dbfox.music.dbfox-dlc"
+    release_key = SystemDlcBundleManifest.model_validate_json(old_manifest.read_text(encoding="utf-8"))
+    DlcTrustStore(storage_root=storage_root).add_trusted_key(release_key.publisher_public_key)
+
+    db_session.add(Project(id="old-project", name="Project from old app"))
+    db_session.flush()
+    sessions = SessionRepository(db_session)
+    conversation = sessions.create(project_id="old-project", title="Historical conversation")
+    run = sessions.admit(
+        session_id=conversation.id, resource_refs=(), content="Keep this conversation",
+        idempotency_key="historical-run", llm_credential_id=None, api_base=None,
+        model_name=None, request_payload={},
+    )
+    artifact_type = "dbfox.music.score_revision"
+    db_session.add(AgentArtifactRecord(
+        id="historical-score", run_id=run.run_id, session_id=conversation.id,
+        type=artifact_type, title="Historical score", summary="Saved by the old app",
+        payload_json=json.dumps({
+            "scoreId": "score-1", "revision": 1, "contentHash": "sha256:" + "0" * 64,
+            "title": "Historical score", "tempo": 120, "key": "C", "meter": "4/4", "measureCount": 1,
+        }),
+        presentation_json="{}",
+    ))
+    db_session.commit()
+
+    upgraded = initialize_runtime_snapshot(storage_root, builtin_modules=True)
+    monkeypatch.setattr("engine.api.dlc_lifecycle.private_runtime_dir", lambda _name: storage_root)
+
+    assert {item.dlc_id for item in upgraded.active_dlcs} == {
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+    }
+    assert "dbfox.music" in upgraded.retired_dlc_ids
+    assert upgraded.activation_failures == ()
+    assert not any(item.owner_id in upgraded.retired_dlc_ids for item in upgraded.tools)
+    assert registry.get_installed_dlc("dbfox.music") == music_record
+    assert music_data.read_bytes() == original_music_data
+
+    listed = client.get("/api/v1/dlcs")
+    assert listed.status_code == 410
+    activation = client.get("/api/v1/dlcs/activation")
+    assert activation.status_code == 200
+    assert {item["dlc_id"] for item in activation.json()["active_dlcs"] if item["builtin"]} == {
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+    }
+    assert music_record.selected_digest not in {
+        item["package_digest"] for item in activation.json()["active_dlcs"]
+    }
+    paths = (
+        ("get", "/api/v1/dlcs/dbfox.music", None),
+        ("post", "/api/v1/dlcs/dbfox.music/enable", {}),
+        ("post", "/api/v1/dlcs/packages/inspect", {"archive_path": str(archive)}),
+        ("post", "/api/v1/dlcs/install", {"archive_path": str(archive)}),
+    )
+    for method, path, payload in paths:
+        response = client.request(method, path, json=payload)
+        assert response.status_code == 410, response.text
+
+    detail = client.get(f"/api/v1/conversations/{conversation.id}")
+    assert detail.status_code == 200
+    artifacts = client.get(f"/api/v1/conversations/{conversation.id}/runs/{run.run_id}/artifacts")
+    assert artifacts.status_code == 200
+    assert [(item["type"], item["summary"]) for item in artifacts.json()] == [
+        (artifact_type, "Saved by the old app"),
+    ]
+    views = client.get(
+        "/api/v1/artifacts/historical-score/representations",
+        params={"session_id": conversation.id},
+    )
+    assert views.status_code == 200
+    assert views.json() == []

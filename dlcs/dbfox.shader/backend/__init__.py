@@ -1,1 +1,0 @@
-"""DBFox Shader owner backend."""

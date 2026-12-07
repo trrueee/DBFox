@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openWorkbenchReference } from "../openWorkbenchReference";
 import { captureWorkbenchInput } from "../workbenchInput";
 import { useDlcStore } from "../../dlc/extensionStore";
@@ -14,6 +14,39 @@ describe("exact reference navigation", () => {
   beforeEach(() => {
     useWorkspaceStore.setState({ activeProjectId: "p1", mainSurfaceByProject: {}, workbenchByConversation: {} });
     useDlcStore.getState().setProjectionResult("test", {}, { connectors: [], artifactViews: [], dockViews: [view] });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("opens a project file through the same conversation command from the file tree and a reference", async () => {
+    const store = useWorkspaceStore.getState();
+    store.setProjectActiveConversation("p1", "conversation-1");
+    const staged = createStagedExtensionHost("dbfox.workspace");
+    const viewType = "dbfox.workspace.file";
+    staged.host.dockViews.register({ ...view, viewType, objectKinds: [viewType] });
+    useDlcStore.getState().setProjectionResult("test", {}, staged.getContributions());
+    const object = { kind: viewType, id: "README.md", version: "v1" };
+    const authority = { kind: "dbfox.workspace.root", id: "p1" };
+    const resourceTarget = { object, authority, locator: "README.md" };
+    const requests = vi.fn(async (request: Request) => {
+      expect(new URL(request.url).pathname).toBe("/api/v1/conversations/conversation-1/dock");
+      expect(request.method).toBe("PATCH");
+      expect(await request.json()).toMatchObject({
+        action: "present", kind: "resource", resource_target: resourceTarget,
+      });
+      return Response.json({ cursor: 1, active_surface_key: "resource:readme", surfaces: [{
+        surface_key: "resource:readme", kind: "resource", title: "README.md", resource_target: resourceTarget, is_preview: true,
+      }] });
+    });
+    vi.stubGlobal("fetch", requests);
+
+    await staged.host.dockViews.open({
+      viewKey: "tree-preview", viewType, title: "README.md", projectId: "p1", closeable: true, preview: true,
+      target: { type: "object", ...resourceTarget },
+    });
+    await openWorkbenchReference({ label: "README.md", ...resourceTarget }, "conversation-1");
+
+    expect(requests).toHaveBeenCalledTimes(2);
+    expect(selectActiveDockTabs(useWorkspaceStore.getState()).map((tab) => tab.viewKey)).toEqual(["resource:readme"]);
   });
 
   it("reuses an exact resource tab and keeps it pinned", () => {

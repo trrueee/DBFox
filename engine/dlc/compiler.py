@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sys
 from collections.abc import Callable
@@ -29,7 +30,7 @@ from engine.dlc.loader import (
     purge_dlc_namespace,
     reverify_installed_package,
 )
-from engine.dlc.manifest import DlcManifest
+from engine.dlc.manifest import CapabilityManifest
 from engine.dlc.registry import InstalledDlcRecord, InstalledDlcRegistry
 from engine.dlc.snapshot import (
     ActivatedDlcIdentity,
@@ -49,6 +50,7 @@ from engine.dlc.snapshot import (
     compute_snapshot_id,
 )
 from engine.dlc.trust import DlcTrustStore
+from engine.dlc.integrity import canonical_json_bytes
 from engine.attachments import ATTACHMENT_RESOURCE_KIND
 from engine.tools.runtime import ToolRegistry
 from engine.tools.runtime.base import BaseTool, ToolCapability
@@ -78,7 +80,7 @@ def _owned_resource_kind(owner_id: str, kind: str) -> bool:
     return kind.startswith(f"{owner_id}.")
 
 
-def _check_tool_resource_ownership(manifest: DlcManifest, tool: BaseTool[Any, Any]) -> None:
+def _check_tool_resource_ownership(manifest: CapabilityManifest, tool: BaseTool[Any, Any]) -> None:
     host_inputs = {ATTACHMENT_RESOURCE_KIND} if "filesystem_read" in tool.execution.capabilities else set()
     foreign = tuple(
         requirement.kind
@@ -94,7 +96,7 @@ def _check_tool_resource_ownership(manifest: DlcManifest, tool: BaseTool[Any, An
         )
 
 
-def _check_tool_permissions(manifest: DlcManifest, tool: BaseTool[Any, Any]) -> None:
+def _check_tool_permissions(manifest: CapabilityManifest, tool: BaseTool[Any, Any]) -> None:
     """Validate that tool capabilities are covered by manifest permission scopes."""
     capabilities = set(tool.execution.capabilities)
     supported = (
@@ -123,7 +125,7 @@ def _check_tool_permissions(manifest: DlcManifest, tool: BaseTool[Any, Any]) -> 
             )
 
 
-def _check_operation_permissions(manifest: DlcManifest, spec: DlcOperationSpec) -> None:
+def _check_operation_permissions(manifest: CapabilityManifest, spec: DlcOperationSpec) -> None:
     """Validate that operation capabilities are covered by manifest permission scopes."""
     for cap in spec.capabilities:
         has_permission = False
@@ -191,6 +193,8 @@ class ContributionCompiler:
         self,
         *,
         built_ins: BuiltinContributionSet | None = None,
+        retired_dlc_ids: frozenset[str] = frozenset(),
+        builtin_roots: tuple[Path, ...] = (),
     ) -> RuntimeContributionSnapshot:
         """Execute the full compilation pipeline and return an immutable RuntimeContributionSnapshot."""
         # Installed package trees are immutable integrity roots.  Keep Python from
@@ -200,25 +204,46 @@ class ContributionCompiler:
         activation_failures: list[DlcActivationFailure] = []
 
         # 1. Load registry records
-        try:
-            self.registry.load()
-            records = self.registry.list_installed_dlcs()
-        except Exception as exc:
-            logger.warning(f"Failed to load InstalledDlcRegistry: {exc}; proceeding with built-ins only.")
-            activation_failures.append(
-                DlcActivationFailure(
-                    dlc_id="__registry__",
-                    error_code=DlcErrorCode.REGISTRY_CORRUPT.value,
-                    message=str(exc),
+        records: list[InstalledDlcRecord] = []
+        if not builtin_roots:
+            try:
+                self.registry.load()
+                records = self.registry.list_installed_dlcs()
+            except Exception as exc:
+                logger.warning(f"Failed to load InstalledDlcRegistry: {exc}; proceeding with built-ins only.")
+                activation_failures.append(
+                    DlcActivationFailure(
+                        dlc_id="__registry__",
+                        error_code=DlcErrorCode.REGISTRY_CORRUPT.value,
+                        message=str(exc),
+                    )
                 )
-            )
-            records = []
+
 
         # 2. Filter enabled DLCs and sort canonically by dlc_id
-        enabled_records: list[InstalledDlcRecord] = [
-            r for r in records if r.desired_enabled and r.selected_digest
-        ]
-        enabled_records.sort(key=lambda r: r.dlc_id)
+        retired_installed = sorted(r.dlc_id for r in records if r.dlc_id in retired_dlc_ids)
+        if retired_installed:
+            logger.info("Retired DLCs retained without activation: %s", ", ".join(retired_installed))
+        builtin_modules: dict[str, tuple[CapabilityManifest, Path, str]] = {}
+        for root in builtin_roots:
+            manifest_path = root / "manifest.template.json"
+            manifest = CapabilityManifest.model_validate_json(manifest_path.read_bytes())
+            backend_files = sorted((root / "backend").rglob("*.py"))
+            digest = hashlib.sha256(canonical_json_bytes({
+                "manifest": manifest.model_dump(mode="json"),
+                "backend": {
+                    path.relative_to(root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+                    for path in backend_files
+                },
+            })).hexdigest()
+            if manifest.id in builtin_modules:
+                raise ValueError(f"Duplicate built-in capability '{manifest.id}'")
+            builtin_modules[manifest.id] = (manifest, root, digest)
+        enabled_records: dict[str, InstalledDlcRecord] = {
+            r.dlc_id: r for r in records
+            if r.desired_enabled and r.selected_digest
+            and r.dlc_id not in retired_dlc_ids and r.dlc_id not in builtin_modules
+        }
 
         # 3. Resolve the immutable, owner-bound platform seed.
         seed = built_ins or platform_builtin_contributions()
@@ -270,24 +295,25 @@ class ContributionCompiler:
         all_operations: list[DlcOperationContribution] = []
 
         # 5. Activate each enabled DLC in canonical order with strict transactional isolation
-        for record in enabled_records:
-            dlc_id = record.dlc_id
-            selected_digest = record.selected_digest
-            if not selected_digest:
-                continue
-
+        for dlc_id in sorted(enabled_records.keys() | builtin_modules.keys()):
+            builtin = builtin_modules.get(dlc_id)
+            selected_digest = builtin[2] if builtin is not None else enabled_records[dlc_id].selected_digest
             namespace = derive_dlc_namespace(dlc_id, selected_digest)
             try:
-                # Pre-verification with strict identity binding
-                manifest, package_root, trust_status, key_fingerprint = reverify_installed_package(
-                    dlc_id,
-                    selected_digest,
-                    self.storage_root,
-                    self.trust_store,
-                    expected_version=record.package_version,
-                    expected_publisher_key_id=record.publisher_key_id,
-                    developer_mode=self.developer_mode,
-                )
+                if builtin is not None:
+                    manifest, package_root, _digest = builtin
+                    trust_status, key_fingerprint = None, None
+                else:
+                    record = enabled_records[dlc_id]
+                    manifest, package_root, trust_status, key_fingerprint = reverify_installed_package(
+                        dlc_id,
+                        selected_digest,
+                        self.storage_root,
+                        self.trust_store,
+                        expected_version=record.package_version,
+                        expected_publisher_key_id=record.publisher_key_id,
+                        developer_mode=self.developer_mode,
+                    )
 
                 # Skip backend loading if no backend entrypoint declared
                 if not manifest.entrypoints.backend:
@@ -666,10 +692,14 @@ class ContributionCompiler:
                         trust_status=trust_status,
                         frontend_entrypoint=manifest.entrypoints.frontend,
                         permissions=tuple(sorted(manifest.permissions)),
+                        builtin=builtin is not None,
                     )
                 )
 
             except Exception as exc:
+                if builtin is not None:
+                    purge_dlc_namespace(namespace)
+                    raise RuntimeError(f"Unable to register built-in capability '{dlc_id}'") from exc
                 exc_code = getattr(exc, "code", None)
                 if isinstance(exc_code, DlcErrorCode):
                     err_code = exc_code.value
@@ -711,4 +741,5 @@ class ContributionCompiler:
             operations=tuple(all_operations),
             credential_reference_probes=tuple(all_credential_reference_probes),
             activation_failures=tuple(activation_failures),
+            retired_dlc_ids=retired_dlc_ids,
         )

@@ -205,9 +205,9 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
         }} />}
         references={references}
         onAddAttachment={() => { setPendingSubmission(null); void attachment.add(); }}
-        onOpenReference={(ref) => {
+        onOpenReference={async (ref) => {
           const id = selectActiveWorkbench(useWorkspaceStore.getState()).draftConversationId;
-          try { openWorkbenchReference(ref, id ?? undefined); } catch (error) { setSubmitFailure({ projectId: activeProjectId, scopeId: activeScope, error }); }
+          try { await openWorkbenchReference(ref, id ?? undefined); } catch (error) { setSubmitFailure({ projectId: activeProjectId, scopeId: activeScope, error }); }
         }}
         attachmentBusy={attachment.busy}
         submitting={submitting}

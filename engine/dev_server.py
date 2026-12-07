@@ -9,6 +9,7 @@ import uvicorn
 
 from engine import __version__
 from engine.json_codec import dumps
+from engine.product_modules import PRODUCT_MODULE_DIRS, PRODUCT_MODULE_ROOT
 
 ENGINE_DIR = Path(__file__).resolve().parent
 ENGINE_HOST = "127.0.0.1"
@@ -55,7 +56,7 @@ def _emit_engine_ready(port: int) -> None:
 
 
 def run_engine_server(*, reload: bool | None = None) -> None:
-    """Start the local DBFox engine. Dev mode watches engine/*.py for changes."""
+    """Start the local engine and watch its built-in backend sources in development."""
     # When built with --noconsole (Windows GUI subsystem), sys.stdout / sys.stderr
     # are None and uvicorn's logging layer crashes.  Give them a harmless fallback.
     if sys.stdout is None:
@@ -73,8 +74,11 @@ def run_engine_server(*, reload: bool | None = None) -> None:
             host=ENGINE_HOST,
             port=port,
             reload=True,
-            reload_dirs=[str(ENGINE_DIR)],
-            reload_includes=["*.py"],
+            reload_dirs=[
+                str(ENGINE_DIR),
+                *(str(PRODUCT_MODULE_ROOT / name) for name in PRODUCT_MODULE_DIRS),
+            ],
+            reload_includes=["*.py", "manifest.template.json"],
             reload_excludes=_RELOAD_EXCLUDES,
         )
         return

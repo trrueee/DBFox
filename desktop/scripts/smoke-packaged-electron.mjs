@@ -7,10 +7,7 @@ const execFileAsync = promisify(execFile);
 const runtimeRoot = await mkdtemp(join(process.cwd(), ".electron-packaged-smoke-"));
 const executable = await findExecutable();
 const resultPath = join(runtimeRoot, "electron-smoke-result.json");
-const bundle = JSON.parse(await readFile(join(process.cwd(), "electron-resources", "system-dlcs", "system-dlcs.json"), "utf8"));
-const requiredSystemDlcIds = bundle.packages.filter(item => item.default_enabled).map(item => item.dlc_id);
-if (!requiredSystemDlcIds.length || new Set(requiredSystemDlcIds).size !== requiredSystemDlcIds.length)
-  throw new Error("System DLC smoke expectations require a nonempty unique bundle manifest");
+const requiredSystemDlcIds = ["dbfox.data", "dbfox.ecommerce", "dbfox.visualization", "dbfox.workspace"];
 let capturedOutput = "";
 let child;
 let succeeded = false;
@@ -50,8 +47,9 @@ try {
     || proof.extensionHostVersion !== "1.0.0"
     || !sameValues(proof.activeDlcIds, requiredSystemDlcIds)
     || !sameValues(proof.loadedFrontendDlcIds, requiredSystemDlcIds)
-    || !successfulStatuses(proof.activeDlcAssetStatuses, requiredSystemDlcIds)
-    || !successfulStatuses(proof.stylesheetStatuses, requiredSystemDlcIds)
+    || !sameValues(proof.bundledFrontendDlcIds, requiredSystemDlcIds)
+    || !matchingStatuses(proof.activeDlcAssetStatuses, requiredSystemDlcIds, 403)
+    || !matchingStatuses(proof.stylesheetStatuses, requiredSystemDlcIds, 200)
     || proof.packaged !== true) {
     throw new Error(`Unexpected packaged Electron proof: ${JSON.stringify(proof)}`);
   }
@@ -78,12 +76,12 @@ function sameValues(actual, expected) {
     && JSON.stringify([...actual].sort()) === JSON.stringify([...expected].sort());
 }
 
-function successfulStatuses(value, expectedIds) {
+function matchingStatuses(value, expectedIds, expectedStatus) {
   return value !== null
     && typeof value === "object"
     && !Array.isArray(value)
     && Object.keys(value).length === expectedIds.length
-    && expectedIds.every((id) => value[id] === 200);
+    && expectedIds.every((id) => value[id] === expectedStatus);
 }
 
 async function findExecutable() {

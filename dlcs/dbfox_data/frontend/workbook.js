@@ -90,7 +90,7 @@ export function registerWorkbookPreview(host, React) {
           const [response, vendor] = await Promise.all([
             host.operations.invoke("workbooks.preview", { attachment_id: object.id, source_hash: object.version, sheet },
               { sessionId: view.sessionId, projectId: view.projectId, signal: controller.signal }),
-            import(new URL("./vendor/workbook-runtime.js", import.meta.url).href),
+            import("./vendor/workbook-runtime.js"),
           ]);
           if (response.data.sha256 !== object.version || response.data.attachment_id !== object.id) throw new Error("附件预览与原件版本不一致。");
           if (!controller.signal.aborted) { setRuntime(vendor); setLoaded({ key: previewKey, data: response.data }); }
@@ -147,9 +147,17 @@ export function registerWorkbookPreview(host, React) {
       h("small", { className: "dbfox-workbook-caption" }, "图表、图片及部分高级格式暂不展示。预览选表不改变分析口径。"),
     );
   }
-  for (const file of typeof document === "undefined" ? [] : ["workbook.css", "vendor/workbook-runtime.css"]) {
-    const link = document.createElement("link"); link.rel = "stylesheet"; link.href = new URL(file, import.meta.url).href;
-    link.dataset.dbfoxDlc = host.dlcId; document.head.appendChild(link);
+  if (typeof document !== "undefined") {
+    for (const href of [
+      new URL("./workbook.css", import.meta.url).href,
+      new URL("./vendor/workbook-runtime.css", import.meta.url).href,
+    ]) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.dataset.dbfoxDlc = host.dlcId;
+      document.head.appendChild(link);
+    }
   }
   host.dockViews.register({ viewType: WORKBOOK_VIEW_TYPE, attachmentExtensions: ["xlsx"], preferredWidth: 680,
     icon: () => h(host.ui.ResourceIcon, { name: "workbook.xlsx", kind: "spreadsheet", size: 16 }), resolveTitle: view => view.title,

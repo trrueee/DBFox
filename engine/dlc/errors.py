@@ -46,6 +46,7 @@ class DlcErrorCode(StrEnum):
     OPERATION_NOT_FOUND = "operation_not_found"
     IMPLEMENTATION_MISMATCH = "implementation_mismatch"
     DLC_NOT_INSTALLED = "dlc_not_installed"
+    DLC_RETIRED = "dlc_retired"
     DLC_VERSION_NOT_INSTALLED = "dlc_version_not_installed"
     DLC_VERSION_SELECTED = "dlc_version_selected"
     DLC_VERSION_ACTIVE = "dlc_version_active"

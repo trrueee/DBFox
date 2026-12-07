@@ -8,7 +8,9 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from engine.agent.dock import DockStateProjection, DockSurfaceKind, DockSurfaceProjection
+from engine.agent.dock import (
+    DOCK_RESOURCE_PREFIX, DockResourceTarget, DockStateProjection, DockSurfaceKind, DockSurfaceProjection,
+)
 from engine.agent.events import COMMIT_NOTIFICATIONS, RuntimeEventType
 from engine.agent.repositories.events import EventRepository
 from engine.agent.repositories.write_transaction import begin_agent_write
@@ -37,6 +39,7 @@ def _to_projection(row: SessionDockSurface) -> DockSurfaceProjection:
         title=str(row.title),
         target_id=str(row.target_id) if row.target_id else None,
         target_url=str(row.target_url) if row.target_url else None,
+        resource_target=DockResourceTarget.model_validate_json(str(row.resource_target_json)) if row.resource_target_json else None,
         state=_load_state(str(row.state_json) if row.state_json else None),
         is_pinned=bool(row.is_pinned),
         is_preview=bool(row.is_preview),
@@ -48,6 +51,13 @@ def _to_projection(row: SessionDockSurface) -> DockSurfaceProjection:
 class DockSurfaceRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
+
+    def _lock_session(self, session_id: str) -> AgentSession:
+        begin_agent_write(self.session)
+        aggregate = self.session.get(AgentSession, session_id, populate_existing=True)
+        if aggregate is None or aggregate.deleted_at is not None:
+            raise KeyError(f"Unknown Agent Session: {session_id}")
+        return aggregate
 
     def get_state(self, session_id: str) -> DockStateProjection:
         aggregate = self.session.get(AgentSession, session_id)
@@ -62,7 +72,7 @@ class DockSurfaceRepository:
         active_key = str(aggregate.active_dock_surface_key) if aggregate.active_dock_surface_key else None
         if active_key and not any(s.surface_key == active_key for s in surfaces):
             active_key = surfaces[-1].surface_key if surfaces else None
-        return DockStateProjection(active_surface_key=active_key, surfaces=surfaces)
+        return DockStateProjection(active_surface_key=active_key, surfaces=surfaces, cursor=int(aggregate.event_sequence or 0))
 
     def present_surface(
         self,
@@ -73,9 +83,11 @@ class DockSurfaceRepository:
         title: str,
         target_id: str | None = None,
         target_url: str | None = None,
+        resource_target: DockResourceTarget | None = None,
         state: dict[str, Any] | None = None,
         preview: bool = False,
         focus: bool = True,
+        protect_pinned_focus: bool = True,
         run_id: str | None = None,
         turn_id: str | None = None,
     ) -> tuple[DockStateProjection, bool]:
@@ -84,10 +96,10 @@ class DockSurfaceRepository:
         Returns ``(state, focused)`` where ``focused`` is False when an existing
         pinned surface retained user focus.
         """
-        begin_agent_write(self.session)
-        aggregate = self.session.get(AgentSession, session_id)
-        if aggregate is None or aggregate.deleted_at is not None:
-            raise KeyError(f"Unknown Agent Session: {session_id}")
+        is_resource = kind == "resource"
+        if is_resource != (resource_target is not None) or is_resource != surface_key.startswith(DOCK_RESOURCE_PREFIX):
+            raise KeyError("Resource surfaces require an authorized resource target and resource surface key")
+        aggregate = self._lock_session(session_id)
         now = _utcnow()
         rows = list(self.session.execute(
             select(SessionDockSurface)
@@ -133,6 +145,7 @@ class DockSurfaceRepository:
                     title=title[:500],
                     target_id=target_id,
                     target_url=target_url,
+                    resource_target_json=resource_target.model_dump_json() if resource_target else None,
                     state_json=json_dumps(state or {}),
                     is_pinned=False,
                     is_preview=preview,
@@ -147,7 +160,7 @@ class DockSurfaceRepository:
         if focus:
             active_key = str(aggregate.active_dock_surface_key) if aggregate.active_dock_surface_key else None
             active_row = next((r for r in rows if r.surface_key == active_key), None) if active_key else None
-            if active_row is not None and active_row.is_pinned and active_row.surface_key != surface_key:
+            if protect_pinned_focus and active_row is not None and active_row.is_pinned and active_row.surface_key != surface_key:
                 focused = False
             else:
                 aggregate.active_dock_surface_key = surface_key
@@ -166,10 +179,7 @@ class DockSurfaceRepository:
         run_id: str | None = None,
         turn_id: str | None = None,
     ) -> DockStateProjection:
-        begin_agent_write(self.session)
-        aggregate = self.session.get(AgentSession, session_id)
-        if aggregate is None or aggregate.deleted_at is not None:
-            raise KeyError(f"Unknown Agent Session: {session_id}")
+        aggregate = self._lock_session(session_id)
         target = self.session.execute(
             select(SessionDockSurface).where(
                 SessionDockSurface.session_id == session_id,
@@ -194,10 +204,7 @@ class DockSurfaceRepository:
         run_id: str | None = None,
         turn_id: str | None = None,
     ) -> DockStateProjection:
-        begin_agent_write(self.session)
-        aggregate = self.session.get(AgentSession, session_id)
-        if aggregate is None or aggregate.deleted_at is not None:
-            raise KeyError(f"Unknown Agent Session: {session_id}")
+        aggregate = self._lock_session(session_id)
         target = self.session.execute(
             select(SessionDockSurface).where(
                 SessionDockSurface.session_id == session_id,
@@ -228,10 +235,7 @@ class DockSurfaceRepository:
         surface_key: str,
         pinned: bool,
     ) -> DockStateProjection:
-        begin_agent_write(self.session)
-        aggregate = self.session.get(AgentSession, session_id)
-        if aggregate is None or aggregate.deleted_at is not None:
-            raise KeyError(f"Unknown Agent Session: {session_id}")
+        aggregate = self._lock_session(session_id)
         target = self.session.execute(
             select(SessionDockSurface).where(
                 SessionDockSurface.session_id == session_id,
@@ -258,10 +262,7 @@ class DockSurfaceRepository:
         surface_key: str,
         state: dict[str, Any],
     ) -> DockStateProjection:
-        begin_agent_write(self.session)
-        aggregate = self.session.get(AgentSession, session_id)
-        if aggregate is None or aggregate.deleted_at is not None:
-            raise KeyError(f"Unknown Agent Session: {session_id}")
+        aggregate = self._lock_session(session_id)
         target = self.session.execute(
             select(SessionDockSurface).where(
                 SessionDockSurface.session_id == session_id,
@@ -292,6 +293,7 @@ class DockSurfaceRepository:
         turn_id: str | None,
         now: datetime,
     ) -> None:
+        projection.cursor = int(aggregate.event_sequence or 0) + 1
         EventRepository(self.session).append_locked(
             aggregate,
             RuntimeEventType.DOCK_UPDATED,

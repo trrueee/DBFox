@@ -65,7 +65,7 @@ DBFox 目前处于持续开发阶段。Windows x64、macOS arm64 与 Ubuntu x64 
 | 数据能力（Data DLC） | 管理 MySQL、PostgreSQL、SQLite 和 DuckDB 连接，浏览 schema 与目录，多标签 SQL 工作台（安全校验、只读执行、分页、导出），结果以可追溯 Artifact 呈现。 |
 | 工作区绑定（Workspace DLC） | 将本地目录绑定到项目，提供文件列举与读取能力。 |
 | 更多 DLC | 音乐作曲（Music）、可视化（Visualization）、GitHub 仓库绑定等，按同一扩展合同接入。 |
-| 扩展系统 | DLC SDK 定义资源视图、Dock 视图、工件渲染器、领域操作与凭据租约合同；扩展包签名后由桌面壳按摘要装载。 |
+| 模块与扩展 | Data、Workspace 和 Visualization 随应用交付。其他可用扩展沿用资源视图、Dock、工件、领域操作与凭据租约合同，并按签名摘要装载。 |
 | 桌面运行时（Core） | 由 Electron Main 管理 Python Sidecar 生命周期、运行时令牌、窗口状态和系统能力。 |
 | 安全与诊断（Core） | 使用系统凭据库、SQL 策略、公开错误合同、共享脱敏规则和受控诊断包。 |
 

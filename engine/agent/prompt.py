@@ -7,6 +7,11 @@ from collections.abc import Mapping
 
 from pydantic import BaseModel, ConfigDict
 
+from engine.agent.compaction import (
+    COMPACTION_SOFT_THRESHOLD_RATIO,
+    RECENT_VERBATIM_TURNS,
+    micro_compact_response_batches,
+)
 from engine.agent.context import ContextSnapshot
 from engine.agent.context_budget import (
     ContextBudgetExceeded,
@@ -67,6 +72,16 @@ class PromptAssembler:
             else definition.limits.max_prompt_tokens
         )
         response_batches = list(context.response_batches)
+        if (
+            context.compaction_summary is not None
+            and context.compaction_summary.compacted_through_turn_id
+            and len(response_batches) > 1
+        ):
+            watermark = context.compaction_summary.compacted_through_turn_id
+            for idx, batch in enumerate(response_batches):
+                if batch.turn_id == watermark and idx + 1 < len(response_batches):
+                    response_batches = response_batches[idx + 1 :]
+                    break
         # Runtime instructions are not a new user query. Give trusted admission
         # and completion feedback the System role after the native transcript:
         # this keeps repair instructions current without replacing the user
@@ -136,6 +151,25 @@ class PromptAssembler:
         omitted_turn_ids: set[str] = set()
         omitted_response_items = 0
         omitted_response_batches = 0
+        micro_compacted_items = 0
+        micro_compacted_bytes_saved = 0
+        micro_compacted = False
+        if len(response_batches) > RECENT_VERBATIM_TURNS:
+            raw_tokens = estimate_input_items_tokens(
+                [
+                    _provider_response_item(item, tool_output_overrides or {})
+                    for batch in response_batches
+                    for item in batch.items
+                ]
+            )
+            if raw_tokens + schema_tokens >= int(prompt_limit * COMPACTION_SOFT_THRESHOLD_RATIO):
+                response_batches, micro_compacted_items, micro_compacted_bytes_saved = (
+                    micro_compact_response_batches(
+                        response_batches,
+                        context.observations,
+                    )
+                )
+                micro_compacted = True
         while True:
             response_items = [
                 _provider_response_item(item, tool_output_overrides or {})
@@ -168,6 +202,16 @@ class PromptAssembler:
                     ),
                 )
             except ContextBudgetExceeded:
+                if not micro_compacted and len(response_batches) > RECENT_VERBATIM_TURNS:
+                    response_batches, mc_items, mc_bytes = micro_compact_response_batches(
+                        response_batches,
+                        context.observations,
+                    )
+                    micro_compacted = True
+                    if mc_items > 0:
+                        micro_compacted_items += mc_items
+                        micro_compacted_bytes_saved += mc_bytes
+                        continue
                 if not response_batches:
                     raise
                 if len(response_batches) == 1:
@@ -228,6 +272,25 @@ class PromptAssembler:
                 "evidence_ledger_tokens": ledger_tokens,
                 "omitted_response_items": omitted_response_items,
                 "omitted_response_batches": omitted_response_batches,
+                "micro_compacted_items": micro_compacted_items,
+                "micro_compacted_bytes_saved": micro_compacted_bytes_saved,
+                "compaction_applied": 1 if context.compaction_summary is not None else 0,
+                "compacted_turn_count": (
+                    context.compaction_summary.compacted_turn_count
+                    if context.compaction_summary is not None
+                    else 0
+                ),
+                "needs_macro_compaction": (
+                    1
+                    if (
+                        omitted_response_batches > 0
+                        or (
+                            len(response_batches) > RECENT_VERBATIM_TURNS
+                            and plan.estimated_tokens >= int(prompt_limit * COMPACTION_SOFT_THRESHOLD_RATIO)
+                        )
+                    )
+                    else 0
+                ),
                 "transient_tool_output_count": len(used_transient_outputs),
                 "transient_tool_output_bytes": sum(
                     len(str(item.get("output") or "").encode("utf-8"))

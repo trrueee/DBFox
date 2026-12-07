@@ -64,6 +64,7 @@ class ContextSegmentKind(StrEnum):
     WORKSPACE_CONTEXT = "workspace_context"
     SESSION_MEMORY = "session_memory"
     CONVERSATION_ARCHIVE = "conversation_archive"
+    COMPACTED_CONTEXT = "compacted_context"
     FACTUAL_CONTEXT = "factual_context"
     WORKING_STATE_FRAGMENT = "working_state_fragment"
     RESOURCE_FRAGMENT = "resource_fragment"
@@ -83,6 +84,7 @@ class ContextPriority(IntEnum):
     RESOURCE_FRAGMENT = 815
     EVIDENCE_FRAGMENT = 810
     FACTUAL_CONTEXT = 775
+    COMPACTED_CONTEXT = 765
     CONVERSATION_ARCHIVE = 760
     SESSION_MEMORY = 750
     HISTORY = 100

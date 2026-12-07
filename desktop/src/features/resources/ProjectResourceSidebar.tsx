@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   WarningCircleIcon,
-  PuzzlePieceIcon,
   SidebarSimpleIcon,
   PlusIcon,
   DotsThreeIcon,
@@ -51,7 +50,6 @@ interface ProjectResourceSidebarProps {
   onToggleCollapse: () => void;
   onNewProject: () => void;
   onOpenSettings: () => void;
-  onOpenExtensions: () => void;
 }
 
 export function ProjectResourceSidebar({
@@ -60,7 +58,6 @@ export function ProjectResourceSidebar({
   onToggleCollapse,
   onNewProject,
   onOpenSettings,
-  onOpenExtensions,
 }: ProjectResourceSidebarProps) {
   const activeProjectId = useWorkspaceStore((state) => state.activeProjectId);
   const setActiveProject = useWorkspaceStore((state) => state.setActiveProject);
@@ -154,7 +151,6 @@ export function ProjectResourceSidebar({
             }} /> : null}
         </SidebarHeader>
         <SidebarFooter>
-          <CollapsedAction label="扩展" onClick={onOpenExtensions} icon={<PuzzlePieceIcon />} />
           <CollapsedAction label="设置" onClick={onOpenSettings} icon={<GearIcon />} />
         </SidebarFooter>
       </Sidebar>
@@ -254,7 +250,6 @@ export function ProjectResourceSidebar({
       </SidebarContent>
 
       <SidebarFooter>
-        <SidebarNavRow icon={<PuzzlePieceIcon />} label="扩展" onClick={onOpenExtensions} />
         <SidebarNavRow icon={<GearIcon />} label="设置" onClick={onOpenSettings} />
       </SidebarFooter>
     </Sidebar>

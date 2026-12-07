@@ -6,10 +6,12 @@ import * as z from 'zod';
  * ActiveDlcItem
  */
 export const zActiveDlcItem = z.object({
+    builtin: z.boolean().optional().default(false),
     dlc_id: z.string(),
     frontend_entrypoint: z.string().nullish(),
     package_digest: z.string(),
-    package_version: z.string()
+    package_version: z.string(),
+    system_pinned: z.boolean().optional().default(false)
 });
 
 /**
@@ -536,64 +538,6 @@ export const zDlcVersionRemovalResponse = z.object({
 });
 
 /**
- * DockMutationRequest
- */
-export const zDockMutationRequest = z.object({
-    action: z.enum([
-        'focus',
-        'close',
-        'pin',
-        'unpin',
-        'update_state',
-        'present'
-    ]),
-    focus: z.boolean().optional().default(true),
-    kind: z.enum([
-        'artifacts',
-        'artifact',
-        'browser',
-        'computer',
-        'execution'
-    ]).nullish(),
-    preview: z.boolean().optional().default(false),
-    state: z.record(z.string(), z.unknown()).nullish(),
-    surface_key: z.string().min(1).max(256),
-    target_id: z.string().nullish(),
-    target_url: z.string().nullish(),
-    title: z.string().nullish()
-});
-
-/**
- * DockSurfaceProjection
- */
-export const zDockSurfaceProjection = z.object({
-    is_pinned: z.boolean().optional().default(false),
-    is_preview: z.boolean().optional().default(false),
-    kind: z.enum([
-        'artifacts',
-        'artifact',
-        'browser',
-        'computer',
-        'execution'
-    ]),
-    order_index: z.int().optional().default(0),
-    state: z.record(z.string(), z.unknown()).optional(),
-    surface_key: z.string().min(1).max(256),
-    target_id: z.string().nullish(),
-    target_url: z.string().nullish(),
-    title: z.string().min(1).max(500),
-    version: z.int().optional().default(1)
-});
-
-/**
- * DockStateProjection
- */
-export const zDockStateProjection = z.object({
-    active_surface_key: z.string().nullish(),
-    surfaces: z.array(zDockSurfaceProjection).optional()
-});
-
-/**
  * EvidenceReference
  */
 export const zEvidenceReference = z.object({
@@ -1030,6 +974,78 @@ export const zConversationSessionResponse = z.object({
     resource_intents: z.array(zRequestedResourceRef),
     selected_artifact_id: z.string().nullish(),
     title: z.string()
+});
+
+/**
+ * DockResourceTarget
+ */
+export const zDockResourceTarget = z.object({
+    authority: zRequestedResourceRef,
+    locator: z.string().max(1000).nullish(),
+    object: zReferencedObject
+});
+
+/**
+ * DockMutationRequest
+ */
+export const zDockMutationRequest = z.object({
+    action: z.enum([
+        'focus',
+        'close',
+        'pin',
+        'unpin',
+        'update_state',
+        'present'
+    ]),
+    focus: z.boolean().optional().default(true),
+    kind: z.enum([
+        'artifacts',
+        'artifact',
+        'browser',
+        'computer',
+        'execution',
+        'resource'
+    ]).nullish(),
+    preview: z.boolean().optional().default(false),
+    resource_target: zDockResourceTarget.nullish(),
+    state: z.record(z.string(), z.unknown()).nullish(),
+    surface_key: z.string().min(1).max(256).nullish(),
+    target_id: z.string().nullish(),
+    target_url: z.string().nullish(),
+    title: z.string().nullish()
+});
+
+/**
+ * DockSurfaceProjection
+ */
+export const zDockSurfaceProjection = z.object({
+    is_pinned: z.boolean().optional().default(false),
+    is_preview: z.boolean().optional().default(false),
+    kind: z.enum([
+        'artifacts',
+        'artifact',
+        'browser',
+        'computer',
+        'execution',
+        'resource'
+    ]),
+    order_index: z.int().optional().default(0),
+    resource_target: zDockResourceTarget.nullish(),
+    state: z.record(z.string(), z.unknown()).optional(),
+    surface_key: z.string().min(1).max(256),
+    target_id: z.string().nullish(),
+    target_url: z.string().nullish(),
+    title: z.string().min(1).max(500),
+    version: z.int().optional().default(1)
+});
+
+/**
+ * DockStateProjection
+ */
+export const zDockStateProjection = z.object({
+    active_surface_key: z.string().nullish(),
+    cursor: z.int().optional().default(0),
+    surfaces: z.array(zDockSurfaceProjection).optional()
 });
 
 /**

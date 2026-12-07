@@ -14,6 +14,8 @@ export interface ActiveDlcProjectionItem {
   package_version: string;
   package_digest: string;
   frontend_entrypoint: string | null;
+  system_pinned?: boolean;
+  builtin?: boolean;
 }
 
 export interface RuntimeDlcActivationProjection {
@@ -32,7 +34,7 @@ export class DlcAssetAuthority {
 
   isActive(packageDigest: string): boolean {
     const digest = normalizeDigest(packageDigest);
-    return this.#projection?.active_dlcs.some((item) => item.frontend_entrypoint?.trim()
+    return this.#projection?.active_dlcs.some((item) => !item.builtin && item.frontend_entrypoint?.trim()
       && normalizeDigest(item.package_digest) === digest) ?? false;
   }
 
@@ -143,11 +145,13 @@ function parseProjection(value: unknown): RuntimeDlcActivationProjection {
   const active_dlcs = record.active_dlcs.map((item) => {
     if (item === null || typeof item !== "object") throw new Error("Invalid active DLC item");
     const entry = item as Record<string, unknown>;
-    if (!hasOnlyKeys(entry, ["dlc_id", "package_version", "package_digest", "frontend_entrypoint"])
+    if (!hasOnlyKeys(entry, ["dlc_id", "package_version", "package_digest", "frontend_entrypoint", "system_pinned", "builtin"])
       || typeof entry.dlc_id !== "string" || entry.dlc_id.length === 0 || entry.dlc_id.length > 256
       || typeof entry.package_version !== "string" || entry.package_version.length === 0 || entry.package_version.length > 128
       || typeof entry.package_digest !== "string"
       || !/^[0-9a-f]{64}$/.test(normalizeDigest(entry.package_digest))
+      || (entry.system_pinned !== undefined && typeof entry.system_pinned !== "boolean")
+      || (entry.builtin !== undefined && typeof entry.builtin !== "boolean")
       || !(entry.frontend_entrypoint === null || (typeof entry.frontend_entrypoint === "string"
         && entry.frontend_entrypoint.length <= 2_048))) {
       throw new Error("Invalid active DLC item");
@@ -157,6 +161,8 @@ function parseProjection(value: unknown): RuntimeDlcActivationProjection {
       package_version: entry.package_version,
       package_digest: entry.package_digest,
       frontend_entrypoint: entry.frontend_entrypoint,
+      system_pinned: entry.system_pinned,
+      builtin: entry.builtin,
     };
   });
   return { snapshot_id: record.snapshot_id, active_dlcs };

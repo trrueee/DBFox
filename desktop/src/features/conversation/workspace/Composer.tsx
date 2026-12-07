@@ -83,8 +83,8 @@ export function Composer({
           ariaLabel="继续提问"
           references={references}
           onRemoveReference={(ref) => { attachment.remove(ref, conversationId); onRemoveReference?.(ref); }}
-          onOpenReference={(ref) => {
-              try { openWorkbenchReference(ref, conversationId); setPreviewError(undefined); }
+          onOpenReference={async (ref) => {
+              try { await openWorkbenchReference(ref, conversationId); setPreviewError(undefined); }
               catch (error) { setPreviewError(getUserErrorMessage(error, "文件暂不可预览。")); }
           }}
           onAddAttachment={conversationId ? () => { setPreviewError(undefined); void attachment.add(); } : undefined}

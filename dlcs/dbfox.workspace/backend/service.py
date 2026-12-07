@@ -63,6 +63,10 @@ class WorkspaceConflict(WorkspaceError):
     """A fixed, safe precondition failure; no mutation was committed."""
 
 
+class WorkspaceBindingChanged(WorkspaceError):
+    """The operation's frozen folder binding is no longer current."""
+
+
 @dataclass(frozen=True, slots=True)
 class WorkspaceEntry:
     name: str

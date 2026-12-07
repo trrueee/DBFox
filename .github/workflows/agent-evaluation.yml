@@ -124,7 +124,8 @@ jobs:
           mkdir -p output/agent-evaluation
           python -m pytest \
             verification/tests/integration/test_mysql_contract.py \
-            -q --tb=short \
+            verification/tests/system/test_cross_source_release_review.py \
+            -m integration -q --tb=short \
             --junitxml=output/agent-evaluation/mysql-contract.xml
       - name: Upload MySQL contract evidence
         if: always()

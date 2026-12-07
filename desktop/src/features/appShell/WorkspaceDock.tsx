@@ -49,7 +49,7 @@ import type { DockViewContribution } from "../dock/types";
 import type { WorkbenchReference } from "../../types/workspace";
 import "./WorkspaceDock.css";
 import { openBrowserTab } from "../browser/openBrowserTab";
-import { persistDockMutation } from "../../stores/artifactDockStore";
+import { mutateSessionDock, persistDockMutation } from "../../stores/artifactDockStore";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 
 export interface WorkspaceDockProps {
@@ -127,6 +127,22 @@ export function WorkspaceDock({
   const closeDockTab = useWorkspaceStore((s) => s.closeDockTab);
   const updateDockTab = useWorkspaceStore((s) => s.updateDockTab);
   const activeProjectId = useWorkspaceStore((s) => s.activeProjectId);
+  const restoreFocusAfterCloseRef = useRef(false);
+  const handleResourceAction = useCallback((action: "focus" | "close" | "pin" | "unpin" | "update_state", viewKey: string) => {
+    if (!activeConversationId || !viewKey.startsWith("resource:")) return false;
+    void mutateSessionDock(activeConversationId, { action, surface_key: viewKey }, activeProjectId).catch(() => {
+      if (action === "close") restoreFocusAfterCloseRef.current = false;
+      showToast("无法更新文件页签，请重试。", "error");
+    });
+    return true;
+  }, [activeConversationId, activeProjectId, showToast]);
+  const handleCloseTab = useCallback((viewKey: string) => {
+    restoreFocusAfterCloseRef.current = true;
+    if (handleResourceAction("close", viewKey)) return;
+    closeDockTab(viewKey);
+    persistDockMutation(activeConversationId, { action: "close", surface_key: viewKey });
+    void window.dbfoxDesktop?.browser?.close(viewKey).catch(() => undefined);
+  }, [activeConversationId, closeDockTab, handleResourceAction]);
   const handleAsk = useCallback((reference: WorkbenchReference, message?: string) => {
     const current = useWorkspaceStore.getState();
     if (current.activeProjectId !== activeProjectId || selectActiveWorkbenchScopeId(current) !== workbenchScopeId) return;
@@ -157,7 +173,7 @@ export function WorkspaceDock({
 
   const activeTab = activeDockTab(visibleTabs, activeViewKey);
   useEffect(() => {
-    const close = () => { if (dockOpen && activeTab?.closeable) closeDockTab(activeTab.viewKey); };
+    const close = () => { if (dockOpen && activeTab?.closeable) handleCloseTab(activeTab.viewKey); };
     const unsubscribe = window.dbfoxDesktop?.browser?.onShortcut(request => { if (request.action === "close") close(); });
     const keydown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
@@ -166,7 +182,7 @@ export function WorkspaceDock({
     };
     window.addEventListener("keydown", keydown);
     return () => { unsubscribe?.(); window.removeEventListener("keydown", keydown); };
-  }, [activeTab, closeDockTab, dockOpen, showToast]);
+  }, [activeTab, handleCloseTab, dockOpen, showToast]);
   const preferredWidth = activeTab ? getDockView(activeTab.viewType, registry, dlcDockViews)?.preferredWidth : undefined;
   useLayoutEffect(() => { onPreferredWidthChange?.(preferredWidth); }, [onPreferredWidthChange, preferredWidth]);
 
@@ -176,7 +192,6 @@ export function WorkspaceDock({
   const tabTriggerRefs = useRef(new Map<string, HTMLButtonElement>());
   const overflowTriggerRef = useRef<HTMLButtonElement>(null);
   const collapseButtonRef = useRef<HTMLButtonElement>(null);
-  const restoreFocusAfterCloseRef = useRef(false);
   const [tabWindow, setTabWindow] = useState<DockTabWindow | null>(null);
   const activeTabIndex = Math.max(
     0,
@@ -240,19 +255,14 @@ export function WorkspaceDock({
   }, [activeTab, directTabs, overflowTabs]);
 
   const handleSelectTab = (viewKey: string) => {
+    if (handleResourceAction("focus", viewKey)) return;
     setDockActiveTab(viewKey);
     persistDockMutation(activeConversationId, { action: "focus", surface_key: viewKey });
   };
 
-  const handleCloseTab = (viewKey: string) => {
-    restoreFocusAfterCloseRef.current = true;
-    closeDockTab(viewKey);
-    persistDockMutation(activeConversationId, { action: "close", surface_key: viewKey });
-    void window.dbfoxDesktop?.browser?.close(viewKey).catch(() => undefined);
-  };
-
   const handleTogglePin = (tab: WorkspaceDockTab) => {
     const nextPinned = !tab.pinned;
+    if (handleResourceAction(nextPinned ? "pin" : "unpin", tab.viewKey)) return;
     updateDockTab(tab.viewKey, {
       pinned: nextPinned,
       ...(nextPinned ? { preview: false } : {}),
@@ -340,7 +350,11 @@ export function WorkspaceDock({
                   className="workspace-dock__tab-main"
                   title={tab.title}
                   onClick={() => handleSelectTab(tab.viewKey)}
-                  onDoubleClick={() => updateDockTab(tab.viewKey, { preview: false })}
+                  onDoubleClick={() => {
+                    if (tab.preview && !handleResourceAction("update_state", tab.viewKey)) {
+                      updateDockTab(tab.viewKey, { preview: false });
+                    }
+                  }}
                   aria-keyshortcuts={tab.closeable ? "Delete" : undefined}
                   onKeyDown={(event) => {
                     if (event.key === "Delete" && tab.closeable) {

@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell, type IpcMainInvokeEvent } from "electron";
-import { appendFile, mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, open, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -407,18 +407,12 @@ if (!primaryInstance) {
       const config = supervisor.config();
       const activation = await dlcAssetAuthority.synchronize(config, rendererOrigin);
       const frontendTargets = activation.active_dlcs
-        .filter((item) => item.frontend_entrypoint?.trim())
+        .filter((item) => item.builtin && item.frontend_entrypoint?.trim())
         .map((item) => ({
           dlcId: item.dlc_id,
           assetUrl: `dlc-asset://localhost/${item.package_digest.replace(/^sha256[:-]/i, "")}/frontend/${item.frontend_entrypoint?.replace(/^\/+/, "").replace(/^frontend\//, "")}`,
         }));
-      const smokeBundle = JSON.parse(await readFile(join(process.resourcesPath, "system-dlcs", "system-dlcs.json"), "utf8")) as {
-        packages: Array<{ dlc_id: string; default_enabled: boolean }>;
-      };
-      const requiredSystemDlcs = smokeBundle.packages.filter(item => item.default_enabled).map(item => item.dlc_id);
-      if (!requiredSystemDlcs.length || new Set(requiredSystemDlcs).size !== requiredSystemDlcs.length) {
-        throw new Error("System DLC smoke manifest has no unique expected packages");
-      }
+      const requiredSystemDlcs = ["dbfox.data", "dbfox.ecommerce", "dbfox.visualization", "dbfox.workspace"];
       if (!requiredSystemDlcs.every((dlcId) => frontendTargets.some((item) => item.dlcId === dlcId))) {
         throw new Error("Packaged runtime did not activate every required system DLC frontend");
       }
@@ -453,6 +447,10 @@ if (!primaryInstance) {
             extensionHostVersion: window.__DBFOX_EXTENSION_HOST__?.version,
             activeDlcIds: targets.map((item) => item.dlcId).sort(),
             loadedFrontendDlcIds: [...new Set(loadedLinks.map((link) => link.dataset.dbfoxDlc))].sort(),
+            bundledFrontendDlcIds: [...expectedIds].filter((id) => {
+              const links = loadedLinks.filter((link) => link.dataset.dbfoxDlc === id);
+              return links.length > 0 && links.every((link) => new URL(link.href).protocol === "dbfox-app:");
+            }).sort(),
             activeDlcAssetStatuses,
             stylesheetStatuses
           };
@@ -465,6 +463,7 @@ if (!primaryInstance) {
         extensionHostVersion?: unknown;
         activeDlcIds?: unknown;
         loadedFrontendDlcIds?: unknown;
+        bundledFrontendDlcIds?: unknown;
         activeDlcAssetStatuses?: unknown;
         stylesheetStatuses?: unknown;
       };
@@ -474,8 +473,9 @@ if (!primaryInstance) {
         || rendererProof.extensionHostVersion !== "1.0.0"
         || JSON.stringify(rendererProof.activeDlcIds) !== JSON.stringify(expectedDlcIds)
         || JSON.stringify(rendererProof.loadedFrontendDlcIds) !== JSON.stringify(expectedDlcIds)
-        || !hasOnlySuccessfulStatuses(rendererProof.activeDlcAssetStatuses, expectedDlcIds)
-        || !hasOnlySuccessfulStatuses(rendererProof.stylesheetStatuses, expectedDlcIds)) {
+        || JSON.stringify(rendererProof.bundledFrontendDlcIds) !== JSON.stringify([...requiredSystemDlcs].sort())
+        || !hasOnlyStatuses(rendererProof.activeDlcAssetStatuses, expectedDlcIds, 403)
+        || !hasOnlyStatuses(rendererProof.stylesheetStatuses, expectedDlcIds, 200)) {
         throw new Error("Electron preload/DLC runtime boundary did not expose the expected fail-closed contract");
       }
       const smokeProof = {
@@ -487,6 +487,7 @@ if (!primaryInstance) {
         extensionHostVersion: rendererProof.extensionHostVersion,
         activeDlcIds: rendererProof.activeDlcIds,
         loadedFrontendDlcIds: rendererProof.loadedFrontendDlcIds,
+        bundledFrontendDlcIds: rendererProof.bundledFrontendDlcIds,
         activeDlcAssetStatuses: rendererProof.activeDlcAssetStatuses,
         stylesheetStatuses: rendererProof.stylesheetStatuses,
         packaged: app.isPackaged,
@@ -508,11 +509,11 @@ if (!primaryInstance) {
   });
 }
 
-function hasOnlySuccessfulStatuses(value: unknown, expectedIds: readonly string[]): boolean {
+function hasOnlyStatuses(value: unknown, expectedIds: readonly string[], expectedStatus: number): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const entries = Object.entries(value as Record<string, unknown>);
   return entries.length === expectedIds.length
-    && expectedIds.every((id) => (value as Record<string, unknown>)[id] === 200);
+    && expectedIds.every((id) => (value as Record<string, unknown>)[id] === expectedStatus);
 }
 
 app.on("before-quit", (event) => {

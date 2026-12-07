@@ -1,1 +1,0 @@
-"""Comic visual narration capability."""

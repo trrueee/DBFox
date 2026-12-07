@@ -1,13 +1,8 @@
-"""Bounded read-only discovery of resources available in the current Project."""
+"""Bounded read-only discovery of resources visible to the current Run."""
 
 from __future__ import annotations
 
-from engine.agent.resource_refs import (
-    ProjectResourceProvider,
-    RunResourceDiscovery,
-    discover_resources_from_providers,
-)
-from engine.models import AgentSession
+from engine.agent.resource_refs import RunResourceDiscovery
 from engine.tools.builtin.contracts import (
     ProjectResourceSearchInput,
     ProjectResourceSearchOutput,
@@ -32,16 +27,17 @@ class ProjectResourceSearchTool(
     name = "project_resource_search"
     group = "resources"
     description = (
-        "Search a bounded page of resources that currently exist in this Project. "
-        "Use this only when the supplied Project resource directory is truncated or "
-        "does not identify the exact resource needed. This function is discovery only: "
-        "it does not select, authorize, or mutate a resource. After finding an identity, "
-        "call the actual domain function with that resource id."
+        "Search the resources visible to this run, including connected databases, the bound "
+        "project folder, and files shared in the conversation. Use this when the supplied "
+        "resource directory is truncated or does not identify the resource you need. "
+        "Search returns resource metadata. Use the matching tool to inspect or read a resource "
+        "under its own authorization rules. For local files outside the bound folder, ask "
+        "the user to share them through an available file input."
     )
     input_model = ProjectResourceSearchInput
     output_model = ProjectResourceSearchOutput
     presentation = ToolPresentation(
-        title="查找项目资源",
+        title="查找可用资源",
         category="explore",
         visibility="developer",
     )
@@ -56,8 +52,7 @@ class ProjectResourceSearchTool(
         required_resources=(),
     )
 
-    def __init__(self, providers: tuple[ProjectResourceProvider, ...], discovery: RunResourceDiscovery | None = None) -> None:
-        self._providers = providers
+    def __init__(self, discovery: RunResourceDiscovery) -> None:
         self._discovery = discovery
 
     def run(
@@ -65,12 +60,7 @@ class ProjectResourceSearchTool(
         tool_input: ProjectResourceSearchInput,
         context: ToolRunContext,
     ) -> ProjectResourceSearchOutput:
-        db = context.require_metadata()
-        aggregate = db.get(AgentSession, context.require_request().session_id)
-        project_id = str(aggregate.project_id or "") if aggregate is not None else ""
-        resources = list(
-            self._discovery(db, context.require_request().run_id) if self._discovery else discover_resources_from_providers(db, project_id, self._providers)
-        )
+        resources = list(self._discovery(context.require_metadata(), context.require_request().run_id))
         if tool_input.kinds:
             allowed_kinds = frozenset(tool_input.kinds)
             resources = [item for item in resources if item.kind in allowed_kinds]
@@ -97,7 +87,7 @@ class ProjectResourceSearchTool(
 
     def project_observation(self, *, status, output, artifacts):
         if status != "success":
-            return ToolObservationProjection(summary="项目资源目录检索失败。")
+            return ToolObservationProjection(summary="资源目录检索失败。")
         facts = safe_observation_facts(
             {
                 "returned_count": int(output.get("returned_count") or 0),
@@ -105,7 +95,7 @@ class ProjectResourceSearchTool(
             }
         )
         return ToolObservationProjection(
-            summary=f"找到 {facts['returned_count']} 个项目资源。",
+            summary=f"找到 {facts['returned_count']} 个可用资源。",
             facts=facts,
             provider_payload=output,
         )

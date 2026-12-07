@@ -11,9 +11,8 @@
   "scripts": {
     "build:visualization-vendor": "node scripts/build-visualization-vendor.mjs",
     "dev": "vite",
-    "build": "npm run build:music-vendor && npm run build:visualization-vendor && npm run build:workbook-vendor && tsc -b && node ./scripts/build-electron-host.mjs && node ./scripts/build.mjs && node ./scripts/check-production-token.mjs && node ./scripts/check-bundle-budget.mjs",
+    "build": "npm run build:visualization-vendor && npm run build:workbook-vendor && tsc -b && node ./scripts/build-electron-host.mjs && node ./scripts/build.mjs && node ./scripts/check-production-token.mjs && node ./scripts/check-bundle-budget.mjs",
     "build:workbook-vendor": "node scripts/build-workbook-vendor.mjs",
-    "build:music-vendor": "node ./scripts/build-music-vendor.mjs",
     "build:electron-host": "tsc --project tsconfig.electron.json && node ./scripts/build-electron-host.mjs",
     "electron:dev": "npm run build:electron-host && node ./scripts/run-electron-dev.mjs",
     "electron:package": "npm run build && node ./scripts/prepare-electron-package.mjs && electron-builder --projectDir electron-app --config ../electron-builder.yml --publish never",

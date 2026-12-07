@@ -65,9 +65,7 @@ def _runtime_manifest(version: tuple[int, int, int]) -> dict[str, object]:
         },
         "source_git_commit": "a" * 40,
         "source_git_dirty": False,
-        "engine_source_sha256": build_sidecar._source_tree_sha256(
-            build_sidecar.ENGINE_DIR
-        ),
+        "engine_source_sha256": build_sidecar.application_source_sha256(),
         "sqlite_version": ".".join(map(str, version)),
         "sqlite_version_info": list(version),
         "sqlite_source_id": f"{'.'.join(map(str, version))} source-id",
@@ -346,12 +344,8 @@ def test_frozen_smoke_covers_packaged_dlc_lifecycle_and_emits_evidence() -> None
         "disable_restart_absent",
         "executable_bytes_removed",
         "data_retained",
-        "preparePackagedGithubDlcLifecycle",
-        "verifyPackagedGithubDlcActive",
-        "verifyPackagedGithubDlcInactiveAndUninstall",
-        'dlc_id: "dbfox.github"',
-        "absent_without_package",
-        "packaged_github_dlc",
+        "filter((item) => item.builtin)",
+        '["dbfox.data", "dbfox.workspace", "dbfox.visualization", "dbfox.ecommerce"]',
         "dlc-packaged-e2e-${targetTriplet}.json",
     ):
         assert contract in source
@@ -604,42 +598,22 @@ def test_staged_engine_contains_build_provenance(tmp_path) -> None:
         "engine_source_sha256": "b" * 64,
     }
 
-    system_manifest = tmp_path / "system-dlcs.json"
-    system_manifest.write_text('{"schema_version": 1}', encoding="utf-8")
     staged = build_sidecar.prepare_sidecar_engine_tree(
         tmp_path,
         provenance,
-        system_manifest,
     )
     written = json.loads(
         (staged / build_sidecar.BUILD_PROVENANCE_FILENAME).read_text(encoding="utf-8")
     )
 
     assert written == provenance
-    assert (staged / "dlc" / "_system_dlc_bundle.json").read_text(encoding="utf-8") == (
-        system_manifest.read_text(encoding="utf-8")
-    )
-
-
-def test_system_dlc_release_builder_runs_as_repository_module(monkeypatch, tmp_path) -> None:
-    output_dir = tmp_path / "system-dlcs"
-    private_key = tmp_path / "signing-key.pem"
-    private_key.write_text("private", encoding="utf-8")
-    monkeypatch.setattr(build_sidecar, "SYSTEM_DLCS_DIR", output_dir)
-
-    def fake_run(command, **kwargs):
-        assert command[:3] == ["python", "-m", "scripts.build_system_dlc_bundle"]
-        assert kwargs["cwd"] == str(build_sidecar.ROOT)
-        output_dir.mkdir(parents=True)
-        (output_dir / "system-dlcs.json").write_text("{}", encoding="utf-8")
-        return subprocess.CompletedProcess(command, 0, "", "")
-
-    monkeypatch.setattr(subprocess, "run", fake_run)
-
-    assert build_sidecar.build_system_dlc_release_bundle(
-        "python",
-        private_key,
-    ) == output_dir / "system-dlcs.json"
+    modules = staged.parent / "dlcs"
+    assert {item.name for item in modules.iterdir()} == set(build_sidecar.PRODUCT_MODULE_DIRS)
+    for module in modules.iterdir():
+        assert (module / "manifest.template.json").is_file()
+        assert (module / "backend" / "entry.py").is_file()
+        assert not (module / "frontend").exists()
+    assert not tuple(staged.parent.rglob("*.dbfox-dlc"))
 
 
 def test_release_build_never_writes_frontend_dev_token(monkeypatch, tmp_path) -> None:
@@ -647,19 +621,10 @@ def test_release_build_never_writes_frontend_dev_token(monkeypatch, tmp_path) ->
     binary.write_bytes(b"sidecar")
     monkeypatch.setattr(build_sidecar, "_venv_python", lambda: "python")
     monkeypatch.setattr(build_sidecar, "sync_build_environment", lambda _python: None)
-    signing_key = tmp_path / "signing-key.pem"
-    signing_key.write_text("private", encoding="utf-8")
-    system_manifest = tmp_path / "system-dlcs.json"
-    system_manifest.write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(
-        build_sidecar,
-        "build_system_dlc_release_bundle",
-        lambda _python, _key: system_manifest,
-    )
     monkeypatch.setattr(
         build_sidecar,
         "build_pyinstaller",
-        lambda _python, _manifest: binary,
+        lambda _python: binary,
     )
     monkeypatch.setattr(build_sidecar, "install_sidecar", lambda source: source)
     monkeypatch.setattr(build_sidecar, "probe_sidecar_runtime", lambda _binary: _runtime_manifest((3, 53, 4)))
@@ -672,7 +637,7 @@ def test_release_build_never_writes_frontend_dev_token(monkeypatch, tmp_path) ->
     monkeypatch.setattr(
         sys,
         "argv",
-        ["build_sidecar.py", "--system-dlc-signing-key", str(signing_key)],
+        ["build_sidecar.py"],
     )
 
     builder_source = Path(build_sidecar.__file__).read_text(encoding="utf-8")

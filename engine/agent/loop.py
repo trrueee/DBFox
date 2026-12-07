@@ -22,6 +22,7 @@ from engine.agent.control import (
     UsageCharge,
 )
 from engine.agent.context import ContextAssembler, ContextSnapshot
+from engine.agent.compaction import ContextCompactor, RECENT_VERBATIM_TURNS
 from engine.agent.context_budget import ContextBudgetExceeded
 from engine.agent.context_fragment import ContextContributor
 from engine.agent.resource_refs import (
@@ -211,6 +212,7 @@ class RunLoop:
         self.tool_executor = tool_executor or ToolExecutor()
         self.pricing_resolver = pricing_resolver or (lambda _settings: None)
         self.prompts = PromptAssembler()
+        self.compactor = ContextCompactor()
         self.context_contributors = context_contributors
         self.resource_providers = resource_providers
         self.resource_discovery = resource_discovery
@@ -933,14 +935,78 @@ class RunLoop:
             model_limits = resolve_model_limits(settings.model_name)
             if model_limits is not None:
                 prompt_limit = model_limits.prompt_limit(prompt_limit)
-            prompt = self.prompts.assemble(
-                definition=self.definition,
-                context=context,
-                tool_schemas=tool_schemas,
-                tool_output_overrides=tool_output_overrides,
-                guidance=active_guidance,
-                max_prompt_tokens=prompt_limit,
+            prompt = None
+            budget_exceeded: ContextBudgetExceeded | None = None
+            try:
+                prompt = self.prompts.assemble(
+                    definition=self.definition,
+                    context=context,
+                    tool_schemas=tool_schemas,
+                    tool_output_overrides=tool_output_overrides,
+                    guidance=active_guidance,
+                    max_prompt_tokens=prompt_limit,
+                )
+            except ContextBudgetExceeded as exc:
+                budget_exceeded = exc
+
+            needs_compaction = budget_exceeded is not None or bool(
+                prompt is not None and prompt.budget.get("needs_macro_compaction")
             )
+            can_compact = (
+                len(context.response_batches) > RECENT_VERBATIM_TURNS
+                or len(context.messages) > 4
+                or (budget_exceeded is not None and len(context.response_batches) > 1)
+            )
+            if needs_compaction and can_compact:
+                keep_recent = (
+                    RECENT_VERBATIM_TURNS
+                    if len(context.response_batches) > RECENT_VERBATIM_TURNS
+                    else 1
+                )
+                target_watermark = (
+                    context.response_batches[-keep_recent - 1].turn_id
+                    if len(context.response_batches) > keep_recent
+                    else None
+                )
+                already_compacted = (
+                    context.compaction_summary is not None
+                    and target_watermark is not None
+                    and context.compaction_summary.compacted_through_turn_id == target_watermark
+                )
+                if not already_compacted or budget_exceeded is not None:
+                    compaction_adapter = None
+                    try:
+                        compaction_adapter = self.model_factory(settings)
+                    except Exception:
+                        compaction_adapter = None
+                    summary = self.compactor.compact(
+                        context,
+                        adapter=compaction_adapter,
+                        model_name=str(run.model_name or ""),
+                        keep_recent_turns=keep_recent,
+                    )
+                    RunRepository(db).save_session_compaction(
+                        session_id=str(run.session_id),
+                        compaction=summary.model_dump(mode="json"),
+                    )
+                    context = ContextAssembler(
+                        db,
+                        contributors=self.context_contributors,
+                        resource_providers=self.resource_providers,
+                        resource_discovery=self.resource_discovery,
+                        artifact_representation_describer=self.artifact_representation_describer,
+                    ).build(run_id)
+                    prompt = self.prompts.assemble(
+                        definition=self.definition,
+                        context=context,
+                        tool_schemas=tool_schemas,
+                        tool_output_overrides=tool_output_overrides,
+                        guidance=active_guidance,
+                        max_prompt_tokens=prompt_limit,
+                    )
+            if prompt is None:
+                assert budget_exceeded is not None
+                raise budget_exceeded
             turn = SessionRepository(db).start_turn(
                 lease=lease,
                 run_id=run_id,

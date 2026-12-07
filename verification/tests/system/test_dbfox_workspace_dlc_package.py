@@ -19,7 +19,12 @@ from engine.agent.context_fragment import (
 )
 from engine.dlc import BuiltinContributionSet, ContributionCompiler, DlcPackageService
 from engine.dlc.api import DlcOperationContext, DlcOperationError, ResourceScopeRef
-from engine.runtime_composition import build_product_tool_registry
+from engine.runtime_composition import (
+    active_runtime_snapshot,
+    build_product_tool_registry,
+    initialize_runtime_snapshot,
+    set_active_runtime_snapshot,
+)
 from engine.tools.materialization import current_tool_contract_hash, materialize_tools
 from engine.tools.runtime.attempt import ToolAttemptRequest, ToolInvocationContext
 from engine.tools.runtime.attempt_runner import IsolatedProcessAttemptRunner
@@ -396,14 +401,23 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
         tools=materialize_tools(registry, execution_mode="analysis", available_resource_kinds={scope.kind}),
         registry=registry,
     )
-    assert [(item.owner_id, item.id, item.version) for item in guidance] == [("dbfox.workspace", "workspace_evidence", "2")]
+    assert [(item.owner_id, item.id, item.version) for item in guidance] == [("dbfox.workspace", "workspace_evidence", "3")]
     assert "bound project folder is the root" in guidance[0].prompt_section()
     assert {local for local, _wire in guidance[0].tool_names} == {
         "file_search", "file_read", "file_write", "file_edit", "file_grep", "command_run",
     }
     assert all(registry.require(wire).name == local for local, wire in guidance[0].tool_names)
+
+    # Exercise the product cutover against a directory binding created by the old package.
+    previous = active_runtime_snapshot()
+    try:
+        builtin_snapshot = initialize_runtime_snapshot(service.storage_root, builtin_modules=True)
+    finally:
+        set_active_runtime_snapshot(previous)
+    monkeypatch.setenv("DBFOX_PRODUCT_RUNTIME", "1")
+    registry = build_product_tool_registry(builtin_snapshot)
     write_name = next(
-        item.provider_name for item in snapshot.tools if item.tool.name == "file_write"
+        item.provider_name for item in builtin_snapshot.tools if item.tool.name == "file_write"
     )
     write_tool = registry.require(write_name)
 
@@ -438,7 +452,7 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
         ),
         control=_Control(),
     )
-    assert isolated_result.status == "success"
+    assert isolated_result.status == "success", isolated_result.error
     assert (workspace / "isolated.txt").read_text(encoding="utf-8") == "written through worker"
 
     service.set_desired_enabled("dbfox.workspace", False)

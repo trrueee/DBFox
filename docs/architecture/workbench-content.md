@@ -4,7 +4,7 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-11-23
+> 最后核验：2026-12-07
 
 ## 用户路径
 
@@ -28,6 +28,22 @@ Dock 统一标签、关闭、溢出菜单、调整宽度和全屏；内容内部
 字节读取与完整编辑链。HTML 文本缓冲不自动提供相对路径的项目资源；多文件网页通过实际
 localhost 服务运行，绝对 HTTP(S) 资源可以正常加载。
 
+## 项目文件工作面
+
+文件树和会话引用通过既有 Dock `present` 命令打开项目文件。已建立会话时，Sidecar 按会话所属项目验证目录绑定、绑定版本和规范相对路径，并确认文件存在，再生成稳定的页签标识。Agent 打开的项目文件使用同一标识。同一文件在同一绑定版本下复用一个页签。用户可以切换焦点、固定、保留预览或关闭页签，草稿中的选择仍是本地布局。
+
+SQLite 记录对象标识、目录授权引用和相对路径，对话快照与 `dock.updated` 事件携带同一工作面投影。Renderer 按事件游标接收更新，关闭最后一个文件后也能用空的快照恢复状态。恢复页面时 Workspace 使用目标绑定版本读取当前有界内容。绑定被替换后，旧页签会提示重新选择文件。同一个目标可以用于查看和显式加入对话，打开页签本身不提交输入或生成工件。
+
+实现沿用项目资源目录、Workspace 路径解析与会话 Dock 事件。Alembic 增加可为空的目标字段，旧工作面继续按旧记录恢复。资源目标独立于可变的页签展示状态。此增量采用现有 SQLAlchemy/Alembic 与 Workspace 实现，无新增依赖。[Alembic 字段变更](https://alembic.sqlalchemy.org/en/latest/ops.html#alembic.operations.Operations.add_column) · [恢复与重绑回归](../../verification/tests/system/test_agent_dock.py)
+
+### 编辑项目文件
+
+完整读取的项目 UTF-8 文件可在原页签编辑。进入编辑时保留页签，草稿按工作台、项目和目录绑定版本留在 Renderer 内存。切换页签或会话后回到原文件可继续编辑。重启应用从磁盘恢复最后一次保存的内容。
+
+用户点“保存”或按 `Ctrl/Cmd+S` 时，`files.write` 接收读取时的文件哈希与绑定版本。Workspace 复用现有路径校验、同一把写锁和原子替换。外部修改或 Agent 保存导致的冲突会保留草稿和磁盘内容。用户可刷新查看磁盘版本，手工合并后显式采用它作为保存基准，再次点击保存。绑定变化后原草稿仍可复制。
+
+编辑输入使用浏览器的原生多行文本控件，沿用文件原有的一致换行格式。混合换行文件保留只读预览，工件通过各自的 Representation 查看。编辑与保存使用既有 Workspace 操作和工具合同，无新增依赖。[HTML 文本输入规范](https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element) · [工作面保存与冲突回归](../../verification/tests/system/test_agent_dock.py)
+
 ## 浏览器边界与复用决策
 
 采用 Electron 官方 `WebContentsView`。它是完整网页表面，可打开拒绝 iframe 嵌入的页面。
@@ -50,7 +66,7 @@ Main 与 guest Preload 开启 sandbox、contextIsolation，关闭 Node integrati
 
 ## HTML、反馈和来源
 
-文件仍由 Workspace 绑定和既有文件操作授权。只预览完整 `.html/.htm` 文本，不执行残缺读取。
+文件仍由 Workspace 绑定和既有文件操作授权。项目文件里的 `.html/.htm` 默认呈现源码，用户选择网页或分栏并完成文件读取后才加载原生预览。
 `HtmlPreviewDocuments` 最多保留 8 份、每份不超过 1 MiB 的临时 UTF-8 缓冲，随机 URL 为
 `dbfox-app://preview/<id>/index.html`。没有第二份 Artifact 数据库。
 
@@ -67,7 +83,9 @@ SDK 可选 `FileContent.complete`、`onAsk(message?)`、`ArtifactViewContext.onA
 
 ## Agent 打开内容的合同
 
-继续复用 `WorkbenchPresentationBroker` 的单次 claim/receipt，不增加新的 Agent 状态机：
+项目文件沿用持久化的 Dock，工件和网页继续使用 `WorkbenchPresentationBroker` 的单次 claim/receipt。
+
+- `workbench_open_project_file` 只接收相对于项目目录的文件路径。Tool Runtime 从当前 Run 已授权的资源里绑定 Workspace 根目录及绑定版本，Workspace 复用现有路径解析验证文件。Sidecar 持久化与用户打开时相同的文件页签并发布 `dock.updated`。当前页签已固定时，Agent 将文件打开在后台。工具结果报告已保存的页签和焦点，是否成功显示内容由 Renderer 决定。
 
 - `workbench_open_artifact` 只接受当前 Run 可访问的真实 Artifact ID。
 - `workbench_open_url` 接受不含内嵌凭据的 HTTP(S) URL，包含 localhost；走既有 Tool Runtime
@@ -85,7 +103,7 @@ SDK 可选 `FileContent.complete`、`onAsk(message?)`、`ArtifactViewContext.onA
 
 复用现有树、FileContent、Representation、Artifact 导航、草稿及 Tool Runtime；新代码只负责
 真实 Main/Renderer 浏览器边界和既有展示合同的 URL 扩展。新增的 Globe 图标来自项目已固定版本的
-官方 Phosphor 素材，沿用现有生成与许可证合同。无新增运行依赖、数据迁移或临时兼容层。
+官方 Phosphor 素材，沿用现有生成与许可证合同。浏览器展示使用现有运行依赖和数据结构。
 
 依据：[Codex 浏览器](https://learn.chatgpt.com/docs/browser?surface=app)、
 [Electron WebContentsView](https://www.electronjs.org/docs/latest/api/web-contents-view)、

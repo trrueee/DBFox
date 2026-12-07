@@ -131,6 +131,28 @@ describe("ArtifactViewHost", () => {
     expect(screen.getByLabelText("Orders SQL SQL")).toBeTruthy();
   });
 
+  it("keeps historical metadata visible when the original module has retired", async () => {
+    vi.mocked(agentApi.listArtifactRepresentations).mockResolvedValue([]);
+    render(
+      <ArtifactViewHost
+        artifact={{
+          id: "historical-score",
+          type: "dbfox.music.score_revision",
+          status: "completed",
+          title: "历史乐谱",
+          summary: "旧版本保存的乐谱摘要",
+          payload: {},
+        }}
+        surface="workspace"
+        onToast={vi.fn()}
+      />,
+    );
+
+    expect(await screen.findByText("暂无可用视图。")).toBeTruthy();
+    expect(screen.getByText("历史乐谱")).toBeTruthy();
+    expect(screen.getByText("旧版本保存的乐谱摘要")).toBeTruthy();
+  });
+
   it("opens the same inline Artifact identity in the workspace", async () => {
     const openArtifact = vi.fn();
     render(

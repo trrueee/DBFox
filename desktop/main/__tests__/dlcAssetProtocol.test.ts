@@ -54,6 +54,14 @@ describe("Electron DLC asset protocol", () => {
     expect(await response.text()).toBe("export default 1;");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("cache-control")).toContain("immutable");
+    authority.updateProjection({
+      snapshot_id: "builtin",
+      active_dlcs: [{
+        dlc_id: "dbfox.data", package_version: "2.3.2", package_digest: digest,
+        frontend_entrypoint: "frontend/index.js", builtin: true,
+      }],
+    });
+    expect((await handleDlcAssetRequest(authority, new Request(url), root)).status).toBe(403);
     expect(() => authority.updateProjection({
       snapshot_id: "invalid",
       active_dlcs: [{

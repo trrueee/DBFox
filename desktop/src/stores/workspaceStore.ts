@@ -22,6 +22,7 @@ export interface ConversationWorkbenchState {
   draftConversationId?: string;
   dockWidth?: number;
   draftInput?: string;
+  durableDock?: { cursor: number; keys: ReadonlySet<string> };
 }
 
 interface WorkspaceState {
@@ -281,29 +282,37 @@ export const useWorkspaceStore = create<WorkspaceStore>()(persist((set, get) => 
     })),
 
   syncSessionDock: (conversationId, dock, projectId) =>
-    set((state) => {
-      const surfaces = dock.surfaces ?? [];
-      if (surfaces.length === 0) return state;
-      return updateActiveWorkbench(state, (workbench) => {
-        const mapped = surfaces.map((surface) => dockSurfaceToTab(surface, conversationId, projectId));
-        const mappedKeys = new Set(mapped.map((tab) => tab.viewKey));
-        // Preserve non-backend-managed tabs (such as ad-hoc project workbenches),
-        // while keeping durable backend surfaces in authoritative order.
-        const localOnly = workbench.tabs.filter(
-          (tab) => tab.viewType === "core.project-workbench" && !mappedKeys.has(tab.viewKey),
-        );
-        const tabs = [...mapped, ...localOnly];
-        const activeViewKey = dock.active_surface_key && mappedKeys.has(dock.active_surface_key)
-          ? dock.active_surface_key
-          : workbench.activeViewKey;
-        return {
-          ...workbench,
-          tabs,
-          activeViewKey,
-          open: Boolean(dock.active_surface_key) || workbench.open,
-        };
+    set((state) => updateActiveWorkbench(state, (workbench) => {
+      const cursor = dock.cursor ?? 0;
+      if (workbench.durableDock && cursor <= workbench.durableDock.cursor) return workbench;
+      const mapped = (dock.surfaces ?? []).map((surface) => dockSurfaceToTab(surface, conversationId, projectId));
+      const mappedKeys = new Set(mapped.map((tab) => tab.viewKey));
+      const workspaceFiles = mapped.filter((tab) => tab.viewType === "dbfox.workspace.file");
+      const localOnly = workbench.tabs.filter((tab) => {
+        if (mappedKeys.has(tab.viewKey) || workbench.durableDock?.keys.has(tab.viewKey)) return false;
+        if (tab.viewType !== "dbfox.workspace.file") return true;
+        // A file opened in the draft may still have a local tab after promotion.
+        const target = tab.target;
+        return !workspaceFiles.some((file) => {
+          const current = file.target;
+          return (tab.preview && file.preview) || (target?.type === "object" && current?.type === "object"
+            && target.object.id === current.object.id && target.object.version === current.object.version
+            && target.authority?.id === current.authority?.id);
+        });
       });
-    }),
+      const tabs = [...mapped, ...localOnly];
+      const previousFocus = tabs.some((tab) => tab.viewKey === workbench.activeViewKey) ? workbench.activeViewKey : null;
+      const activeViewKey = dock.active_surface_key && mappedKeys.has(dock.active_surface_key)
+        ? dock.active_surface_key
+        : previousFocus ?? tabs.at(-1)?.viewKey ?? null;
+      return {
+        ...workbench,
+        tabs,
+        activeViewKey,
+        durableDock: { cursor, keys: mappedKeys },
+        open: Boolean(dock.active_surface_key) || workbench.open,
+      };
+    }, conversationId)),
 
   updateDockTab: (viewKey, patch) =>
     set((state) => updateActiveWorkbench(state, (workbench) => {
@@ -447,6 +456,7 @@ const DOCK_KIND_TO_VIEW_TYPE: Record<DockSurfaceProjection["kind"], string> = {
   browser: "core.browser",
   computer: "core.computer",
   execution: "core.local-execution",
+  resource: "dbfox.workspace.file",
 };
 
 function dockSurfaceToTab(
@@ -468,6 +478,10 @@ function dockSurfaceToTab(
   };
   if (surface.kind === "artifacts") {
     return { ...base, target: { type: "conversation", id: conversationId } };
+  }
+  if (surface.kind === "resource" && surface.resource_target) {
+    const { object, authority, locator } = surface.resource_target;
+    return { ...base, target: { type: "object", object, authority, locator: locator ?? undefined } };
   }
   if (surface.kind === "artifact" && surface.target_id) {
     const selectedViewId = typeof surface.state?.selectedViewId === "string" ? surface.state.selectedViewId : undefined;

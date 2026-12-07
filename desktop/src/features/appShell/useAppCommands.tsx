@@ -5,7 +5,6 @@ import {
   FoldersIcon,
   HouseIcon,
   ChatCircleIcon,
-  PuzzlePieceIcon,
   PaletteIcon,
   PlusIcon,
 } from "@/components/icons";
@@ -51,13 +50,6 @@ export function useAppCommands({
         category: "前往",
         icon: <FoldersIcon size={16} />,
         action: () => showProjectOverview(),
-      },
-      {
-        id: "extensions",
-        name: "打开扩展",
-        category: "操作",
-        icon: <PuzzlePieceIcon size={16} />,
-        action: () => openSettings("dlc"),
       },
       {
         id: "appearance-settings",

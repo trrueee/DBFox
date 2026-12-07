@@ -309,8 +309,8 @@ function UserMessage({ item }: { item: UserMessageItem }) {
         <InputReceipt delivery={item.payload.delivery} />
         <div className="conv-message-references">{(item.payload.references ?? []).map((ref, index) => {
           const reference = { label: ref.label, object: ref.object ?? undefined, authority: ref.authority ?? undefined, locator: ref.locator ?? undefined, artifactId: ref.artifact_id ?? undefined };
-          return <ReferenceCard key={ref.object?.id ?? ref.artifact_id ?? index} name={ref.label} kind={referenceKind(reference)} onOpen={() => {
-            try { openWorkbenchReference(reference, item.session_id); setPreviewError(null); }
+          return <ReferenceCard key={ref.object?.id ?? ref.artifact_id ?? index} name={ref.label} kind={referenceKind(reference)} onOpen={async () => {
+            try { await openWorkbenchReference(reference, item.session_id); setPreviewError(null); }
             catch (error) { setPreviewError(getUserErrorMessage(error, "此引用暂不可预览。")); }
           }} />;
         })}</div>

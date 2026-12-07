@@ -19,23 +19,24 @@ const fixturePath = resolve(
 async function renderFileFixture(
   identity: string,
   operation: (name: string, input: unknown) => Promise<unknown>,
+  openDockTab = vi.fn(),
 ) {
   initExtensionHostGlobalSdk();
   vi.stubGlobal("document", undefined);
   const source = await readFile(fixturePath, "utf8");
   const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#${identity}`) as DlcModule;
   const staged = createStagedExtensionHost("dbfox.workspace", {
-    openDockTab: vi.fn(),
+    openDockTab,
     invokeOperation: async <T,>(_owner: string, name: string, input: unknown) => await operation(name, input) as T,
   });
   await module.register?.(staged.host);
   vi.unstubAllGlobals();
-  const renderView = (path: string) => React.createElement(React.Fragment, null, staged.getContributions().dockViews[0].render({
-    viewKey: `${identity}:${path}`, viewType: "dbfox.workspace.file", title: path, projectId: "project-1", closeable: true,
+  const renderView = (path: string, scope = "scope") => React.createElement(React.Fragment, null, staged.getContributions().dockViews[0].render({
+    viewKey: `${identity}:${path}`, viewType: "dbfox.workspace.file", title: path, projectId: "project-1", closeable: true, preview: true,
     target: { type: "object", object: { kind: "dbfox.workspace.file", id: path, version: "digest" }, authority: { kind: "dbfox.workspace.root", id: "root-1" }, locator: path },
-  }, { activeProjectId: "project-1", activeConversationId: null, workbenchScopeId: "scope", showToast: vi.fn(), onAsk: vi.fn() }));
+  }, { activeProjectId: "project-1", activeConversationId: null, workbenchScopeId: scope, showToast: vi.fn(), onAsk: vi.fn() }));
   const rendering = render(renderView("记录.txt"));
-  return (path: string) => rendering.rerender(renderView(path));
+  return (path: string, scope?: string) => rendering.rerender(renderView(path, scope));
 }
 
 afterEach(() => {
@@ -44,6 +45,108 @@ afterEach(() => {
 });
 
 describe("dbfox.workspace System DLC frontend fixture", () => {
+  it("keeps a draft with its workbench and saves the full CRLF file against its original hash", async () => {
+    const originalHash = "a".repeat(64);
+    const savedHash = "b".repeat(64);
+    let content = "第一行\r\n第二行\r\n";
+    let sha = originalHash;
+    const writes = vi.fn((input: { content: string }) => {
+      content = input.content;
+      sha = savedHash;
+      return { sha256: savedHash };
+    });
+    const openTab = vi.fn();
+    const open = await renderFileFixture("edit-crlf", async (name, input) => {
+      if (name === "binding.get") return { binding: { id: "root-1", binding_generation: "digest", root_path: "D:/workspace" } };
+      if (name === "files.list") return { entries: [] };
+      if (name === "files.read") return { content, content_truncated: false, sha256: sha };
+      if (name === "files.write") return writes(input as { content: string });
+      throw new Error(`Unexpected operation: ${name}`);
+    }, openTab);
+
+    fireEvent.click(await screen.findByRole("button", { name: "编辑文件" }));
+    const editor = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "记录.txt" });
+    expect(editor.value).toBe("第一行\n第二行\n");
+    expect(openTab).toHaveBeenCalledWith(expect.objectContaining({ preview: false }), false);
+    fireEvent.change(editor, { target: { value: "第一行\n改好😀\n" } });
+    open("记录.txt", "another-scope");
+    expect(await screen.findByRole("button", { name: "编辑文件" })).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    open("记录.txt");
+    const restored = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "记录.txt" });
+    expect(restored.value).toBe("第一行\n改好😀\n");
+    await waitFor(() => expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.keyDown(restored, { key: "s", ctrlKey: true });
+    expect(await screen.findByText("已保存")).toBeTruthy();
+    expect(writes).toHaveBeenCalledExactlyOnceWith({
+      path: "记录.txt", binding_generation: "digest", expected_sha256: originalHash, content: "第一行\r\n改好😀\r\n",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "返回预览" }));
+    expect(await screen.findByText("改好😀")).toBeTruthy();
+  });
+
+  it("retains the draft on conflict and requires an explicit review of the current disk version before retrying", async () => {
+    let content = "原始内容";
+    let sha = "a".repeat(64);
+    const write = vi.fn((input: { expected_sha256: string; content: string }) => {
+      if (input.expected_sha256 !== sha) throw new Error("文件已变更，本次修改未执行。");
+      content = input.content;
+      sha = "c".repeat(64);
+      return { sha256: sha };
+    });
+    await renderFileFixture("edit-conflict", async (name, input) => {
+      if (name === "binding.get") return { binding: { id: "root-1", binding_generation: "digest", root_path: "D:/workspace" } };
+      if (name === "files.list") return { entries: [] };
+      if (name === "files.read") return { content, content_truncated: false, sha256: sha };
+      if (name === "files.write") return write(input as { expected_sha256: string; content: string });
+      throw new Error(`Unexpected operation: ${name}`);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "编辑文件" }));
+    const editor = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "记录.txt" });
+    fireEvent.change(editor, { target: { value: "我的草稿" } });
+    content = "外部修改";
+    sha = "b".repeat(64);
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("文件已变更");
+    fireEvent.click(screen.getByRole("button", { name: "刷新磁盘版本" }));
+    fireEvent.click(await screen.findByText("磁盘文件已变化，查看当前内容"));
+    expect(screen.getByText("外部修改")).toBeTruthy();
+    expect(editor.value).toBe("我的草稿");
+    expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "保留草稿，以此版本为保存基准" }));
+    expect(write).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(await screen.findByText("已保存")).toBeTruthy();
+    expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ expected_sha256: "b".repeat(64), content: "我的草稿" }));
+  });
+
+  it("keeps an unsaved draft accessible when the folder is unbound", async () => {
+    let bound = true;
+    await renderFileFixture("edit-unbound", async (name) => {
+      if (name === "binding.get") return { binding: bound ? { id: "root-1", binding_generation: "digest", root_path: "D:/workspace" } : null };
+      if (name === "files.list") return { entries: [] };
+      if (name === "files.read") return { content: "原始内容", content_truncated: false, sha256: "a".repeat(64) };
+      throw new Error(`Unexpected operation: ${name}`);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "编辑文件" }));
+    fireEvent.change(await screen.findByRole("textbox"), { target: { value: "保留的草稿" } });
+    bound = false;
+    fireEvent.click(screen.getByRole("button", { name: "刷新文件" }));
+    expect(await screen.findByText(/草稿可复制/)).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("保留的草稿");
+    expect((screen.getByRole("button", { name: "保存" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("keeps mixed line endings read-only to preserve their original bytes", async () => {
+    await renderFileFixture("edit-mixed-lines", async (name) => {
+      if (name === "binding.get") return { binding: { id: "root-1", binding_generation: "digest", root_path: "D:/workspace" } };
+      if (name === "files.list") return { entries: [] };
+      if (name === "files.read") return { content: "第一行\r\n第二行\n", content_truncated: false, sha256: "a".repeat(64) };
+      throw new Error(`Unexpected operation: ${name}`);
+    });
+    expect((await screen.findByRole<HTMLButtonElement>("button", { name: "编辑文件" })).disabled).toBe(true);
+    expect(screen.getByText("此文件的换行格式仅支持预览。")).toBeTruthy();
+  });
   it("retries an unreadable binding without treating it as an unbound folder", async () => {
     let attempts = 0;
     await renderFileFixture("binding-retry", async (name) => {
@@ -58,7 +161,7 @@ describe("dbfox.workspace System DLC frontend fixture", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "选择文件夹" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    expect(await screen.findByText("已恢复读取")).toBeTruthy();
+    expect(await screen.findByText("已恢复读取", undefined, { timeout: 5_000 })).toBeTruthy();
     expect(attempts).toBe(2);
   });
 
@@ -101,7 +204,9 @@ describe("dbfox.workspace System DLC frontend fixture", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("文件已变更");
     expect(screen.getByText("旧版😀")).toBeTruthy();
     expect(screen.queryByText(/禁止拼接的新版本/)).toBeNull();
-    expect(reads).toEqual([{ path: "记录.txt" }, { path: "记录.txt", offset: 3 }]);
+    expect(reads).toEqual([
+      { path: "记录.txt", binding_generation: "digest" }, { path: "记录.txt", binding_generation: "digest", offset: 3 },
+    ]);
     fresh = true;
     fireEvent.click(screen.getByRole("button", { name: "刷新文件" }));
     expect(await screen.findByText("重新读取后的内容")).toBeTruthy();
@@ -202,7 +307,9 @@ describe("dbfox.workspace System DLC frontend fixture", () => {
       target: { type: "object", object: { kind: "dbfox.workspace.file", id: "记录.txt", version: "digest" }, authority: { kind: "dbfox.workspace.root", id: "root-1" }, locator: "记录.txt" },
     }, { activeProjectId: "project-1", activeConversationId: null, workbenchScopeId: "scope", showToast: vi.fn(), onAsk })));
     fireEvent.click(await screen.findByRole("button", { name: "继续读取" }));
-    await waitFor(() => expect(reads).toEqual([{ path: "记录.txt" }, { path: "记录.txt", offset: 3 }]));
+    await waitFor(() => expect(reads).toEqual([
+      { path: "记录.txt", binding_generation: "digest" }, { path: "记录.txt", binding_generation: "digest", offset: 3 },
+    ]));
     expect(await screen.findByText("记录😀已完成")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "加入对话" }));
     expect(onAsk).toHaveBeenCalledWith({ label: "记录.txt", authority: { kind: "dbfox.workspace.root", id: "root-1" }, object: { kind: "dbfox.workspace.file", id: "记录.txt", version: "digest" }, locator: "记录.txt" }, undefined);

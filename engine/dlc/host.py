@@ -28,7 +28,7 @@ from engine.dlc.api import (
     ExtensionToolsHost as IExtensionToolsHost,
 )
 from engine.dlc.errors import DlcError, DlcErrorCode
-from engine.dlc.manifest import DlcManifest
+from engine.dlc.manifest import CapabilityManifest
 from engine.representation import (
     REPRESENTATION_TYPE_PATTERN,
     ArtifactRepresentationProvider,
@@ -47,7 +47,7 @@ class StagedDlcContributions:
 
     dlc_id: str
     package_digest: str
-    manifest: DlcManifest
+    manifest: CapabilityManifest
     runtime_info: DlcRuntimeInfo
     tools: list[BaseTool[Any, Any]] = field(default_factory=list)
     resource_providers: list[ExtensionProjectResourceProvider] = field(default_factory=list)

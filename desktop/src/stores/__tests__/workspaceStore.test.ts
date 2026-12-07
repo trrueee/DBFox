@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { DockStateProjection } from "../../lib/api/generated/types.gen";
+import { workspaceSnapshot } from "../workspacePersistence";
 import {
   selectActiveDockOpen,
   selectActiveDockTabs,
@@ -24,6 +26,34 @@ function reset() {
 
 describe("workspaceStore — Shell", () => {
   beforeEach(reset);
+
+  it("restores a file in its owning conversation and ignores a snapshot older than its close", () => {
+    const state = useWorkspaceStore.getState();
+    state.setActiveProject("project-1");
+    state.setProjectActiveConversation("project-1", "conversation-2");
+    state.openDockTab({ viewKey: "project", viewType: "core.project-workbench", title: "项目", closeable: true });
+    const surfaceKey = "resource:file";
+    const object = { kind: "dbfox.workspace.file", id: "README.md", version: "v1" };
+    const authority = { kind: "dbfox.workspace.root", id: "project-1" };
+    const dock: DockStateProjection = { cursor: 4, active_surface_key: surfaceKey, surfaces: [{
+      surface_key: surfaceKey, kind: "resource", title: "README.md", is_pinned: true,
+      resource_target: { object, authority, locator: "README.md" },
+    }] };
+    state.syncSessionDock("conversation-1", dock, "project-1");
+    expect(selectActiveDockTabs(useWorkspaceStore.getState()).map((tab) => tab.viewKey)).toEqual(["project"]);
+
+    state.setProjectActiveConversation("project-1", "conversation-1");
+    expect(selectActiveDockViewKey(useWorkspaceStore.getState())).toBe(surfaceKey);
+    expect(selectActiveDockTabs(useWorkspaceStore.getState())).toEqual([expect.objectContaining({
+      sessionId: "conversation-1", projectId: "project-1", pinned: true,
+      target: { type: "object", object, authority, locator: "README.md" },
+    })]);
+    expect(workspaceSnapshot(useWorkspaceStore.getState()).workbenchByConversation["conversation-1"].tabs).toEqual([]);
+
+    state.syncSessionDock("conversation-1", { cursor: 5, surfaces: [] }, "project-1");
+    state.syncSessionDock("conversation-1", dock, "project-1");
+    expect(selectActiveDockTabs(useWorkspaceStore.getState())).toEqual([]);
+  });
 
   it("replaces only the unpinned preview of the same viewer", () => {
     const store = useWorkspaceStore.getState();

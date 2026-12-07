@@ -191,6 +191,7 @@ _CONFLICT_CODES = frozenset(
         DlcErrorCode.DLC_VERSION_SELECTED,
         DlcErrorCode.DLC_VERSION_ACTIVE,
         DlcErrorCode.DLC_VERSION_LIMIT_REACHED,
+        DlcErrorCode.DLC_RETIRED,
     }
 )
 _STORAGE_CODES = frozenset(
@@ -213,6 +214,7 @@ _PUBLIC_ERROR_DETAILS = {
     DlcErrorCode.DLC_VERSION_ACTIVE: "Restart DBFox on a different package version before removing this one.",
     DlcErrorCode.DLC_VERSION_LIMIT_REACHED: "Remove an old package version before installing another one.",
     DlcErrorCode.DLC_DISABLE_REQUIRED: "Disable this DLC before uninstalling it.",
+    DlcErrorCode.DLC_RETIRED: "This DLC package is no longer installable in this version of DBFox.",
     DlcErrorCode.DLC_ACTIVE: "Restart DBFox after disabling this DLC before uninstalling it.",
     DlcErrorCode.PACKAGE_TAMPERED: "The package changed after it was inspected.",
     DlcErrorCode.PUBLISHER_KEY_MISMATCH: "The package publisher does not match the inspected publisher.",
@@ -252,9 +254,20 @@ def _raise_dlc_problem(exc: DlcError) -> NoReturn:
     ) from exc
 
 
-def get_dlc_lifecycle_service() -> DlcPackageService:
+def get_dlc_runtime_snapshot() -> RuntimeContributionSnapshot:
+    return get_active_runtime_snapshot()
+
+
+def get_dlc_lifecycle_service(
+    snapshot: Annotated[RuntimeContributionSnapshot, Depends(get_dlc_runtime_snapshot)],
+) -> DlcPackageService:
+    if any(item.builtin for item in snapshot.active_dlcs):
+        raise HTTPException(status_code=410, detail="Product modules are delivered with DBFox.")
     try:
-        return DlcPackageService(private_runtime_dir("dlcs"))
+        return DlcPackageService(
+            private_runtime_dir("dlcs"),
+            retired_dlc_ids=snapshot.retired_dlc_ids,
+        )
     except DlcError as exc:
         _raise_dlc_problem(exc)
     except OSError as exc:
@@ -265,10 +278,6 @@ def get_dlc_lifecycle_service() -> DlcPackageService:
                 "message": "The private DLC storage root is unavailable.",
             },
         ) from exc
-
-
-def get_dlc_runtime_snapshot() -> RuntimeContributionSnapshot:
-    return get_active_runtime_snapshot()
 
 
 def _inspect_response(service: DlcPackageService, archive_path: str) -> DlcPackageInspection:
@@ -475,6 +484,7 @@ async def list_dlcs(
         items = [
             await run_in_threadpool(_lifecycle_item, service, snapshot, record)
             for record in sorted(records, key=lambda item: item.dlc_id)
+            if record.dlc_id not in service.retired_dlc_ids
         ]
         return DlcListResponse(snapshot_id=snapshot.snapshot_id, dlcs=items)
     except DlcError as exc:
@@ -493,6 +503,7 @@ async def get_dlc(
     snapshot: SnapshotDependency,
 ) -> DlcLifecycleItem:
     try:
+        service.require_supported(dlc_id)
         record = await run_in_threadpool(service.registry.get_installed_dlc, dlc_id)
         if record is None:
             raise DlcError(

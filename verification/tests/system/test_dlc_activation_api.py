@@ -101,6 +101,7 @@ def test_dlc_activation_endpoint_with_active_dlcs(tmp_path: Path) -> None:
     assert active["package_version"] == "1.2.0"
     assert active["package_digest"] == install_result.package_digest
     assert active["frontend_entrypoint"] == "frontend/index.js"
+    assert active["system_pinned"] is False
 
 
 def test_dlc_activation_endpoint_rejects_missing_or_invalid_token() -> None:

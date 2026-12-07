@@ -9,6 +9,10 @@ export type ClientOptions = {
  */
 export type ActiveDlcItem = {
     /**
+     * Builtin
+     */
+    builtin?: boolean;
+    /**
      * Dlc Id
      */
     dlc_id: string;
@@ -24,6 +28,10 @@ export type ActiveDlcItem = {
      * Package Version
      */
     package_version: string;
+    /**
+     * System Pinned
+     */
+    system_pinned?: boolean;
 };
 
 /**
@@ -1383,11 +1391,12 @@ export type DockMutationRequest = {
     /**
      * Kind
      */
-    kind?: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution' | null;
+    kind?: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution' | 'resource' | null;
     /**
      * Preview
      */
     preview?: boolean;
+    resource_target?: DockResourceTarget | null;
     /**
      * State
      */
@@ -1397,7 +1406,7 @@ export type DockMutationRequest = {
     /**
      * Surface Key
      */
-    surface_key: string;
+    surface_key?: string | null;
     /**
      * Target Id
      */
@@ -1413,6 +1422,18 @@ export type DockMutationRequest = {
 };
 
 /**
+ * DockResourceTarget
+ */
+export type DockResourceTarget = {
+    authority: RequestedResourceRef;
+    /**
+     * Locator
+     */
+    locator?: string | null;
+    object: ReferencedObject;
+};
+
+/**
  * DockStateProjection
  */
 export type DockStateProjection = {
@@ -1420,6 +1441,10 @@ export type DockStateProjection = {
      * Active Surface Key
      */
     active_surface_key?: string | null;
+    /**
+     * Cursor
+     */
+    cursor?: number;
     /**
      * Surfaces
      */
@@ -1441,11 +1466,12 @@ export type DockSurfaceProjection = {
     /**
      * Kind
      */
-    kind: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution';
+    kind: 'artifacts' | 'artifact' | 'browser' | 'computer' | 'execution' | 'resource';
     /**
      * Order Index
      */
     order_index?: number;
+    resource_target?: DockResourceTarget | null;
     /**
      * State
      */

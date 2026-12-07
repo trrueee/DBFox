@@ -125,7 +125,7 @@ flowchart LR
 - 统一输入框采用无常驻底色、边框或阴影的加号，保留悬停和键盘焦点反馈；发送/停止共用圆形主按钮，向上箭头代表发送、方形代表停止。按钮随现有密度变化，不改变上传期间的输入能力、发送保护、IME 或 Enter/Shift+Enter 合同。
 - 树继续使用现有 [Zag Tree View](https://zagjs.com/components/react/tree-view) 与 TanStack Virtual。默认展开的 lazy ancestors 通过官方 `api.expand()` 逐级加载，I/O、取消和错误仍归原树状态机。
 - 只读代码以现有 CodeMirror / Lezer 加官方 [`@codemirror/language-data`](https://codemirror.net/docs/ref/#language-data) 6.5.2（MIT）提供语法树和高亮；语言包按需加载，Host `FileContent` 自身也 lazy import。不引入完整 Monaco 编辑器，不手写语法解析器；语言包无法加载时仍展示可读源码。新增成本是语言 chunks 与依赖维护，受锁文件、许可证治理和生产 bundle 预算检查约束。
-- Markdown 复用现有 sanitized `MarkdownContent`，默认渲染，可切换源码或分栏；窄 Dock 上分栏纵向排列。HTML 代码按文本呈现，不执行。此组件只读，未实现代码编辑/保存。
+- Markdown 复用现有净化过的 `MarkdownContent`，默认渲染，可切换源码或分栏。窄 Dock 上分栏纵向排列。项目 HTML 默认显示源码，用户选择网页后进入原生预览。`FileContent` 负责只读展示，编辑在 [Workspace 文件页签](./workbench-content.md#编辑项目文件) 内进行。
 - 当前文件树读取沿用 Workspace 的有界 UTF-8 operation；二进制、非 UTF-8 和过大文件保留明确错误。Excel 附件仍由 Data 已有 workbook viewer 处理，未另建跨 DLC 文件解析链；统一图标不表示所有文件类型已能预览。
 
 这些增量扩展 Host UI 与注册合同，不引入兼容 mapper、镜像资源 Store、第二套权限或 SQL 执行链。源码与验证索引见 [implementation-map](./implementation-map.md#42-app-shell-与-workspace)。
@@ -270,6 +270,7 @@ DataFrame Representation 的页面响应同时携带 `originalObservedAt` 与 `r
   不代理执行。不得把它扩成 UniversalResource DTO、资源 store 或动作代理。
 - Frontend contribution ID 必须等于 DLC owner ID 或使用 `owner_id.*` 命名空间；Core 的 Dock/Artifact View ID 在 admission 前预留。重复、本地重注册和越权命名均使该 DLC 的整批贡献失败关闭。
 - Activation projection 以单调 epoch/generation 提交；旧 fetch 或动态 import 完成后不得覆盖新 snapshot。DLC 可实现 `deactivate()` 清理 listener、缓存、样式和重资源，Host 同步移除失去 owner 的 Dock Tab。
+- 由 Sidecar 报告的内置 Data、Workspace 与 Visualization 使用桌面构建内的模块。三项能力继续经过同一套前端贡献注册和代际检查。工作簿与图表运行时在使用时加载，样式由桌面应用协议提供。其他扩展继续由 `dlc-asset:` 协议从已激活的签名包加载。
 
 ## 9. 视觉系统与交互语义
 
@@ -316,7 +317,7 @@ Approval/Question 属于阻塞性交互：待处理卡靠近 Composer，并且�
 - 动态虚拟位置写入 nonce CSSOM，不违反 CSP；
 - SSE event 先批处理再进入 reducer，避免 token 级全树重渲染；
 - streaming text 使用平滑展示，但 committed Message 到达后立即归并；
-- DLC Artifact renderer 和其 vendored 重型运行时随 DLC 延迟加载，不进入 Core 初始 bundle；
+- Data、Workspace 与 Visualization 的前端入口随桌面构建，工作簿和图表引擎延迟加载。其他 DLC 的渲染器随对应包按需加载；
 - Result 新请求取消旧请求，过期 response 通过 sequence 丢弃；
 - bundle budget 分别约束 initial entry 和 deferred chart chunk。
 

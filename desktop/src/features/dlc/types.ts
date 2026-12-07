@@ -19,6 +19,8 @@ export interface ActiveDlcItem {
   package_version: string;
   package_digest: string;
   frontend_entrypoint?: string | null;
+  system_pinned?: boolean;
+  builtin?: boolean;
 }
 
 export interface RuntimeDlcActivationProjection {

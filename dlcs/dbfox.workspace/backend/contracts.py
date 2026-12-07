@@ -49,6 +49,10 @@ class FileReadInput(Contract):
     limit: int = Field(default=12_000, ge=1, le=12_000, description="Maximum Unicode characters to read, not lines. Omit for small files; content_truncated means more characters remain.")
 
 
+class ProjectFileReadInput(FileReadInput):
+    binding_generation: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class FileEntry(Contract):
     name: str
     path: str
@@ -92,6 +96,10 @@ class FileWriteInput(Contract):
         default=None, min_length=64, max_length=64,
         description="Omit only to create a new file; replacing an existing file requires its current sha256 from file_read.",
     )
+
+
+class ProjectFileWriteInput(FileWriteInput):
+    binding_generation: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class FileEditInput(Contract):

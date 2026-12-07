@@ -36,6 +36,7 @@ from engine.agent.resource_refs import (
 from engine.db import SessionLocal
 from engine.dlc.compiler import ContributionCompiler, platform_builtin_contributions
 from engine.dlc.system_bundle import (
+    RETIRED_PRODUCT_DLC_IDS,
     bootstrap_system_dlcs,
     embedded_system_dlc_manifest_path,
     load_system_dlc_bundle_manifest,
@@ -51,6 +52,7 @@ from engine.dlc.snapshot import (
     compute_snapshot_id,
 )
 from engine.dlc.trust import DlcTrustStore
+from engine.product_modules import PRODUCT_MODULE_DIRS, PRODUCT_MODULE_ROOT
 from engine.representation import ArtifactRepresentationDescriptor
 from engine.resource import ResourceScopeRef
 from engine.runtime_paths import private_runtime_dir
@@ -96,12 +98,15 @@ def initialize_runtime_snapshot(
     developer_mode: bool = False,
     system_dlc_dir: Path | None = None,
     system_dlc_manifest: Path | None = None,
+    builtin_modules: bool | None = None,
 ) -> RuntimeContributionSnapshot:
     """Build the frozen RuntimeContributionSnapshot from built-in contributions and enabled DLCs."""
     if storage_root is None:
         try:
             resolved_storage = private_runtime_dir("dlcs")
         except Exception as exc:
+            if builtin_modules or (builtin_modules is None and os.environ.get("DBFOX_PRODUCT_RUNTIME") == "1"):
+                raise RuntimeError("Product module storage unavailable") from exc
             logger.error("Failed to establish private runtime directory for DLCs: %s", exc)
             # Fail closed without scanning CWD
             empty_path = Path(tempfile.gettempdir()) / "dbfox_empty_dlc_storage"
@@ -116,8 +121,13 @@ def initialize_runtime_snapshot(
     else:
         resolved_storage = storage_root
 
+    if builtin_modules is None:
+        builtin_modules = os.environ.get("DBFOX_PRODUCT_RUNTIME") == "1" and system_dlc_dir is None
+    if builtin_modules and system_dlc_dir is not None:
+        raise ValueError("Built-in modules and an explicit legacy bundle are mutually exclusive")
+
     resolved_system_dlc_dir = system_dlc_dir
-    if resolved_system_dlc_dir is None:
+    if resolved_system_dlc_dir is None and not builtin_modules:
         configured_system_dlc_dir = os.environ.get("DBFOX_SYSTEM_DLC_DIR", "").strip()
         if configured_system_dlc_dir:
             resolved_system_dlc_dir = Path(configured_system_dlc_dir)
@@ -153,12 +163,22 @@ def initialize_runtime_snapshot(
         trust_store=compiler_trust_store,
         developer_mode=developer_mode,
     )
-    if resolved_system_dlc_dir is None:
+    if resolved_system_dlc_dir is None and not builtin_modules:
         logger.warning(
             "System DLC bundle is unavailable; starting with the capability-neutral "
             "Kernel only"
         )
-    snapshot = compiler.compile(built_ins=platform_builtin_contributions())
+    # The verified build pins remain authoritative for historical bundles used in isolation.
+    retired_dlc_ids = (
+        RETIRED_PRODUCT_DLC_IDS.difference(system_pins)
+        if resolved_system_dlc_dir is not None or builtin_modules
+        else frozenset()
+    )
+    snapshot = compiler.compile(
+        built_ins=platform_builtin_contributions(),
+        retired_dlc_ids=retired_dlc_ids,
+        builtin_roots=tuple(PRODUCT_MODULE_ROOT / name for name in PRODUCT_MODULE_DIRS) if builtin_modules else (),
+    )
     snapshot = replace(snapshot, active_dlcs=tuple(
         replace(item, system_pinned=True) if (
             item.package_digest == system_pins.get(item.dlc_id) and item.publisher_key_id == system_publisher
@@ -192,7 +212,7 @@ def build_product_tool_registry(
     from engine.tools.builtin.project_resources import ProjectResourceSearchTool
     from engine.tools.builtin.registry import register_artifact_read, register_workbench_open
 
-    resource_search = ProjectResourceSearchTool(snap.resource_providers, lambda db, run_id: discover_run_resources(db, run_id, snap))
+    resource_search = ProjectResourceSearchTool(partial(discover_run_resources, snapshot=snap))
     registry.register(
         resource_search,
         owner="dbfox.core",
@@ -218,7 +238,10 @@ def compose_local_execution(
     from engine.tools.builtin.registry import local_execution_contributions
 
     owner = "dbfox.workspace"
-    workspace = next((item for item in snapshot.active_dlcs if item.dlc_id == owner and item.system_pinned), None)
+    workspace = next(
+        (item for item in snapshot.active_dlcs if item.dlc_id == owner and (item.builtin or item.system_pinned)),
+        None,
+    )
     if not supported() or workspace is None:
         return snapshot, None
     legacy = next(item for item in snapshot.tools if item.owner_id == owner and item.tool.name == "command_run")

@@ -684,6 +684,7 @@ class SessionDockSurface(Base):  # type: ignore[misc,valid-type]
     title = Column(String, nullable=False)
     target_id = Column(String, nullable=True)
     target_url = Column(String, nullable=True)
+    resource_target_json = Column(Text, nullable=True)
     state_json = Column(Text, nullable=True)
     is_pinned = Column(Boolean, nullable=False, default=False)
     is_preview = Column(Boolean, nullable=False, default=False)

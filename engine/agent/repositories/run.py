@@ -861,6 +861,7 @@ class RunRepository:
             for key, value in delta.items()
             if key not in {"verified_claims", "evidence_references"}
         }
+        previous_compaction = previous.get("compaction")
         memory = {
             "version": 3,
             "working_set": {
@@ -877,6 +878,54 @@ class RunRepository:
                 **stable_delta,
                 "evidence_references": list(evidence_by_key.values())[-32:],
             },
+            **(
+                {"compaction": previous_compaction}
+                if isinstance(previous_compaction, dict)
+                else {}
+            ),
+        }
+        if row is None:
+            self.session.add(
+                AgentSessionMemory(
+                    session_id=str(aggregate.id),
+                    memory_json=_json(memory),
+                )
+            )
+        else:
+            row.memory_json = _json(memory)
+            row.updated_at = _utcnow()
+        aggregate.context_epoch = int(aggregate.context_epoch or 0) + 1
+        self.session.flush()
+
+    def save_session_compaction(
+        self,
+        *,
+        session_id: str,
+        compaction: dict[str, Any],
+    ) -> None:
+        """Persist durable compaction summary in AgentSessionMemory."""
+        aggregate = self.session.execute(
+            select(AgentSession).where(AgentSession.id == session_id)
+        ).scalar_one_or_none()
+        if aggregate is None:
+            return
+        row = self.session.execute(
+            select(AgentSessionMemory).where(
+                AgentSessionMemory.session_id == aggregate.id
+            )
+        ).scalar_one_or_none()
+        previous: dict[str, Any] = {}
+        if row is not None:
+            try:
+                loaded = loads(str(row.memory_json or "{}"))
+                previous = loaded if isinstance(loaded, dict) else {}
+            except JsonCodecError:
+                previous = {}
+        memory = {
+            "version": int(previous.get("version") or 3),
+            "working_set": previous.get("working_set") if isinstance(previous.get("working_set"), dict) else {},
+            "stable_context": previous.get("stable_context") if isinstance(previous.get("stable_context"), dict) else {},
+            "compaction": compaction,
         }
         if row is None:
             self.session.add(

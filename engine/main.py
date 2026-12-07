@@ -29,6 +29,7 @@ load_runtime_env()
 if __name__ == "__main__" and sys.argv[1:] == ["--tool-worker"]:
     from engine.tools.worker import main as run_tool_worker
 
+    os.environ["DBFOX_PRODUCT_RUNTIME"] = "1"
     raise SystemExit(run_tool_worker())
 
 from fastapi import FastAPI, Request
@@ -513,7 +514,7 @@ if __name__ == "__main__":
         "--reload",
         action=argparse.BooleanOptionalAction,
         default=default_reload_enabled(),
-        help="Watch engine/*.py and auto-restart on save (default: on in dev)",
+        help="Restart on engine or built-in backend changes (default: on in dev)",
     )
     parser.add_argument(
         "--runtime-manifest",
@@ -539,6 +540,8 @@ if __name__ == "__main__":
             flush=True,
         )
         raise SystemExit(0)
+    # Source and frozen tool workers inherit the same composition selection.
+    os.environ["DBFOX_PRODUCT_RUNTIME"] = "1"
     run_engine_server(reload=args.reload)
 
 

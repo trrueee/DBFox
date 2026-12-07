@@ -48,12 +48,11 @@ electron-builder 签 Host/NSIS、生成 `latest.yml` 和未公开 Draft Release�
 绑定解释器/锁/源码/SQLite provenance、target triplet、release contracts、固定 filename 和最终
 SHA-256。签名改变二进制后必须显式 refresh，builder 不允许二次修改 Sidecar。
 
-正式 Frozen 构建还必须通过 `--system-dlc-signing-key` 或父进程注入的
-`DBFOX_SYSTEM_DLC_SIGNING_KEY_PATH` 提供 Ed25519 私钥文件路径。私钥不进入仓库、日志、Sidecar
-或 Electron Resources；构建器只把公钥、DLC identity、版本和 exact package SHA-256 写入
-Sidecar 内的 `_system_dlc_bundle.json`。外部 `system-dlcs/` 同目录清单不是信任根：Sidecar
-启动时按内嵌 pins 校验包字节，再复用标准 package verifier、content-addressed store、registry
-selection 与 Runtime snapshot。缺少密钥、包、内嵌 pin 或 digest 不一致均阻断正式构建/启动。
+正式 Frozen 构建把 Data、Workspace 和 Visualization 的后端源码随 Sidecar 封装。构建来源摘要覆盖这些模块。主进程和隔离 Worker 从固定产品清单重建同一构建身份，配置和私有数据继续从既有位置读取。正式平台签名仍验证 Sidecar 与桌面安装包。
+
+装配时保留旧安装登记、旧包字节和私有数据。内置能力由应用装配，退役模块不参与运行时装配。内置和退役模块的旧包退出 DLC 设置列表及独立安装、启用入口。历史工件通过已保存的元数据读取，对应的内容视图由现有 Representation 提供。归档评测可以在独立环境显式装配旧版签名包。 [安装与升级回归](../../verification/tests/system/test_system_dlc_bootstrap.py)
+
+打包 Electron smoke 验证三项内置能力的样式由 `dbfox-app:` 提供，同时验证 `dlc-asset:` 拒绝内置身份和未激活包的访问。
 
 Frozen smoke 必须验证鉴权、Schema、只读查询、Result Artifact、durable run、restart reload，并通过
 真实 lifecycle API 驱动签名的 `acme.echo`：tampered 拒绝、安装不执行、disabled、enable/restart

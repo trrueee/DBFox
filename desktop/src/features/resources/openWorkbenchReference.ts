@@ -1,13 +1,13 @@
 import type { WorkbenchReference } from "../../types/workspace";
 import { selectActiveConversationId, selectActiveWorkbench, useWorkspaceStore } from "../../stores/workspaceStore";
 import { useConversationStore } from "../../stores/conversationStore";
-import { openArtifactDock } from "../../stores/artifactDockStore";
+import { openArtifactDock, openWorkbenchDockTab } from "../../stores/artifactDockStore";
 import { useDlcStore } from "../dlc/extensionStore";
 import { openAttachmentDock } from "../conversation/attachmentDock";
 import { getDockView, visibleDockTabs } from "../dock/dockViewComposition";
 
 /** Navigate an exact reference. Viewing never adds or changes execution authority. */
-export function openWorkbenchReference(reference: WorkbenchReference, sessionId?: string): void {
+export function openWorkbenchReference(reference: WorkbenchReference, sessionId?: string): void | Promise<void> {
   if (reference.object?.kind === "dbfox.core.attachment") {
     if (!sessionId) throw new Error("请在原会话打开附件。");
     openAttachmentDock(reference, sessionId);
@@ -39,6 +39,7 @@ export function openWorkbenchReference(reference: WorkbenchReference, sessionId?
   });
   if (existing.length > 1) throw new Error("该对象对应多个页签，请在工作区选择。");
   if (existing.length === 1) {
+    if (activeConversationId && existing[0].viewType === "dbfox.workspace.file") return openWorkbenchDockTab(existing[0]);
     state.setDockActiveTab(existing[0].viewKey);
     return;
   }
@@ -47,7 +48,7 @@ export function openWorkbenchReference(reference: WorkbenchReference, sessionId?
   if (views.length !== 1) throw new Error(views.length ? "多个扩展提供此资源的预览，请检查扩展设置。" : "请从项目工作区打开，或启用支持此对象的扩展。");
   const scope = state.ensureActiveWorkbenchScope();
   const identity = JSON.stringify([scope, object.kind, object.id, object.version ?? null, authority?.kind, authority?.id, locator]);
-  state.openDockTab({ viewKey: `reference:${identity}`,
+  return openWorkbenchDockTab({ viewKey: `reference:${identity}`,
     viewType: views[0].viewType, title: reference.label, closeable: true, preview: true, projectId: state.activeProjectId,
     target: { type: "object", object, authority, locator },
     stateKey: identity,

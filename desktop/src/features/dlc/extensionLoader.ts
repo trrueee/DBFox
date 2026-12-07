@@ -13,6 +13,20 @@ import { CORE_ARTIFACT_VIEW_IDS, CORE_DOCK_VIEW_TYPES } from "./coreContribution
 const CORE_DOCK_TYPES = Object.freeze(Object.values(CORE_DOCK_VIEW_TYPES));
 const CORE_ARTIFACT_IDS = Object.freeze(Object.values(CORE_ARTIFACT_VIEW_IDS));
 
+// These import paths are resolved by Vite when building the desktop application.
+const compiledFrontend = import.meta.glob<DlcModule>([
+  "../../../../dlcs/dbfox_data/frontend/index.js",
+  "../../../../dlcs/dbfox.workspace/frontend/index.js",
+  "../../../../dlcs/dbfox.visualization/frontend/index.js",
+  "../../../../dlcs/dbfox.ecommerce/frontend/index.js",
+]);
+const productFrontend = new Map([
+  ["dbfox.ecommerce", () => compiledFrontend["../../../../dlcs/dbfox.ecommerce/frontend/index.js"]()],
+  ["dbfox.data", () => compiledFrontend["../../../../dlcs/dbfox_data/frontend/index.js"]()],
+  ["dbfox.workspace", () => compiledFrontend["../../../../dlcs/dbfox.workspace/frontend/index.js"]()],
+  ["dbfox.visualization", () => compiledFrontend["../../../../dlcs/dbfox.visualization/frontend/index.js"]()],
+]);
+
 export function normalizePackageDigest(digest: string): string {
   if (digest.startsWith("sha256:")) {
     return digest.slice(7).toLowerCase();
@@ -108,11 +122,13 @@ async function loadFrontendProjection(
   initExtensionHostGlobalSdk();
   // Imports may overlap without allowing an older registration to overwrite
   // the module-global Host retained by a newer registration of the same ESM.
-  const imports = await Promise.allSettled(projection.active_dlcs.map(async (dlc) => (
-    dlc.frontend_entrypoint
-      ? dynamicImport(buildDlcAssetUrl(dlc.package_digest, dlc.frontend_entrypoint))
-      : null
-  )));
+  const imports = await Promise.allSettled(projection.active_dlcs.map(async (dlc) => {
+    if (!dlc.frontend_entrypoint) return null;
+    const loadProductFrontend = dlc.builtin || dlc.system_pinned ? productFrontend.get(dlc.dlc_id) : undefined;
+    if (loadProductFrontend) return loadProductFrontend();
+    if (dlc.builtin) throw new Error(`Built-in frontend "${dlc.dlc_id}" is missing from the desktop build.`);
+    return dynamicImport(buildDlcAssetUrl(dlc.package_digest, dlc.frontend_entrypoint));
+  }));
   const loading = lifecycleBarrier.then(() => applyFrontendProjection(projection, imports, epoch));
   lifecycleBarrier = loading.then(() => undefined, () => undefined);
   return loading;

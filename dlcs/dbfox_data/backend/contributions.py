@@ -173,8 +173,14 @@ def register(host: BackendExtensionHost) -> None:
     ))
     host.agent_guidance.register(CapabilityGuidanceSpec(
         id="analytical_work",
-        version="1",
+        version="2",
         instructions=(
+            "Let the user goal and source availability drive the plan. When useful, look for business context "
+            "in authorized project notes, conversation inputs, or other shared material and use database catalog, "
+            "schema, and observations to find and verify the data. Revise the approach as new evidence appears. "
+            "Ordinary business descriptions are usable without a preconfigured metric. If available sources "
+            "disagree on a choice that materially changes the result, surface the conflict and clarify only what "
+            "is needed. State assumptions for useful provisional findings and cite the sources actually used. "
             "State what each cited query measured. A count over filtered input counts only matching "
             "rows. Use the scope of the executed SQL for every value from that result. "
             "Describe preview rows as samples. "
