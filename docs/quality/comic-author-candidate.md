@@ -10,7 +10,7 @@
 
 ## 验证范围
 
-在 `D:/Project/DBFox-worktrees/creative-comic`（基线 `dffeb603`）实现完整 `dbfox.comic`。原有用户 dirty baseline 未修改。生产新增依赖为零；没有 Core/SDK 修改。实现、公共界面和 25 问合同见 [架构](../architecture/comic-dlc.md)，操作说明见 [README](../../dlcs/dbfox.comic/README.md)。
+在 `D:/Project/DBFox-worktrees/creative-comic`（基线 `dffeb603`）实现完整 `dbfox.comic`。原有用户 dirty baseline 未修改。生产新增依赖为零；没有 Core/SDK 修改。实现、公共界面和 25 问合同见 [架构](../architecture/comic-dlc.md)，操作说明见 [README](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.comic/README.md)。
 
 | 门禁 | 作者结果与限制 |
 | --- | --- |

@@ -84,6 +84,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # v5.6.0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
@@ -99,6 +100,17 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements-dev.lock
           python -m pip check
+
+      - name: Validate roadmap contracts
+        env:
+          DBFOX_ROADMAP_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$DBFOX_ROADMAP_BASE_SHA" ]; then
+            python scripts/check_roadmap.py --compare-ref "$DBFOX_ROADMAP_BASE_SHA"
+          else
+            python scripts/check_roadmap.py
+          fi
+          python -m pytest verification/tests/governance/test_check_roadmap.py -q --tb=short
 
       - name: Compile all Python runtime modules
         run: |
@@ -666,7 +678,7 @@ jobs:
           path: |
             reports/host-tuple.txt
             reports/release-artifact-verification.json
-            reports/dlc-packaged-e2e-*.json
+            reports/product-sidecar-smoke-*.json
             desktop/electron-resources/sidecar/dbfox-engine-runtime-manifest.json
             desktop/release-electron/**
           if-no-files-found: error

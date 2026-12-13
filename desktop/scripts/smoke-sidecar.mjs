@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn, spawnSync } from "node:child_process";
@@ -36,8 +36,10 @@ if (sourceDatabase) {
   await copyFile(sourceDatabase, join(dataDir, "dbfox_local.db"));
 }
 const smokeSourcePath = join(runtimeDir, "smoke-source.sqlite");
+const workspacePath = join(runtimeDir, "project");
+await mkdir(workspacePath);
+await writeFile(join(workspacePath, "notes.txt"), "Frozen workspace smoke", "utf8");
 createSmokeSourceDatabase(smokeSourcePath);
-const dlcFixture = buildPackagedDlcFixture(join(runtimeDir, "fixture-packages"));
 verifyFrozenWorkerEntrypoint();
 const port = await reservePort();
 let token = randomBytes(32).toString("hex");
@@ -51,32 +53,26 @@ try {
     new Promise((_, reject) => child.once("error", reject)),
   ]);
   assertControlProtocol(stdout, port);
-  for (const path of ["/", "/api/v1/health", "/api/v1/conversations"]) {
+  for (const path of ["/", "/api/v1/health", "/api/v1/conversations", "/api/v1/dlcs"]) {
     await expectRejectedToken(path);
     await expectRejectedToken(path, "wrong-token");
   }
 
-  for (const resource of ["projects", "conversations", "dlcs"]) {
-    const authenticated = await fetch(`http://127.0.0.1:${port}/api/v1/${resource}`, {
-      headers: {
-        "X-Local-Token": token,
-        Origin: rendererOrigin,
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!authenticated.ok) {
-      const body = await authenticated.text();
-      throw new Error(
-        `Authenticated ${resource} API returned HTTP ${authenticated.status}: ${body.slice(0, 500)}`,
-      );
-    }
-  }
-
+  await apiJson("/api/v1/projects");
+  await apiJson("/api/v1/conversations");
   await verifyBuiltinModulesActive();
   const frozenContract = await verifyFrozenDataContract(smokeSourcePath);
-  const dlcContract = await preparePackagedDlcLifecycle(dlcFixture);
+  await verifyTabularAttachment(frozenContract.sessionId);
+  await verifyRetiredInstaller();
+  const workspace = await apiJson(
+    `/api/v1/dlcs/dbfox.workspace/operations/binding.create?project_id=${encodeURIComponent(frozenContract.projectId)}`,
+    { method: "POST", body: { root_path: workspacePath } },
+  );
+  await verifyWorkspaceFile(frozenContract.projectId, workspace.binding_generation);
 
   await restartFrozenSidecar();
+  await verifyBuiltinModulesActive();
+  await verifyWorkspaceFile(frozenContract.projectId, workspace.binding_generation);
   const reloadedProfiles = await apiJson(
     `/api/v1/dlcs/dbfox.data/operations/profiles.list?project_id=${encodeURIComponent(frozenContract.projectId)}`,
     { method: "POST", body: {} },
@@ -90,41 +86,6 @@ try {
   if (!Array.isArray(reloadedConversation.runs) || reloadedConversation.runs.length < 2) {
     throw new Error("Frozen sidecar restart did not reload the durable multi-turn run history");
   }
-  await verifyPackagedDlcActive(dlcContract);
-  await preparePackagedDlcUpdate(dlcContract);
-
-  await restartFrozenSidecar();
-  await verifyPackagedDlcActiveVersion(
-    dlcContract,
-    dlcContract.update_package_digest,
-    "2.0.0",
-  );
-  const rollback = await apiJson(
-    `/api/v1/dlcs/acme.echo/versions/${dlcContract.package_digest}/select`,
-    { method: "POST" },
-  );
-  if (rollback.state !== "enable_pending_restart"
-    || rollback.selected_digest !== dlcContract.package_digest
-    || rollback.active_digest !== dlcContract.update_package_digest) {
-    throw new Error(`Packaged DLC rollback selection was not restart-bound: ${JSON.stringify(rollback)}`);
-  }
-
-  await restartFrozenSidecar();
-  await verifyPackagedDlcActive(dlcContract);
-  const reselectedUpdate = await apiJson(
-    `/api/v1/dlcs/acme.echo/versions/${dlcContract.update_package_digest}/select`,
-    { method: "POST" },
-  );
-  if (reselectedUpdate.state !== "enable_pending_restart"
-    || reselectedUpdate.active_digest !== dlcContract.package_digest) {
-    throw new Error(`Packaged DLC update reselection lost active truth: ${JSON.stringify(reselectedUpdate)}`);
-  }
-  const disabled = await apiJson("/api/v1/dlcs/acme.echo/disable", { method: "POST" });
-  if (disabled.state !== "disable_pending_restart" || !disabled.active) {
-    throw new Error(`DLC disable did not preserve active truth until restart: ${JSON.stringify(disabled)}`);
-  }
-  await restartFrozenSidecar();
-  const dlcEvidence = await verifyPackagedDlcInactiveAndUninstall(dlcContract);
 
   const evidence = {
     status: "ok",
@@ -134,18 +95,22 @@ try {
     authenticated_api: "ok",
     stale_token_rejected: true,
     schema_sync: "ok",
+    catalog_capabilities: "ok",
     readonly_query: "ok",
     result_artifact: "ok",
+    tabular_attachment_preview: "ok",
     durable_turns: reloadedConversation.runs.length,
     restart_reload: "ok",
     isolated_worker_protocol: "ok",
-    packaged_dlc: dlcEvidence,
+    builtin_activation: "exact",
+    workspace_file_reload: "ok",
+    legacy_installer_rejected: true,
     target_triplet: targetTriplet,
   };
   const reportsDir = join(repositoryRoot, "reports");
   await mkdir(reportsDir, { recursive: true });
   await writeFile(
-    join(reportsDir, `dlc-packaged-e2e-${targetTriplet}.json`),
+    join(reportsDir, `product-sidecar-smoke-${targetTriplet}.json`),
     `${JSON.stringify(evidence, null, 2)}\n`,
     "utf8",
   );
@@ -279,37 +244,6 @@ function createSmokeSourceDatabase(databasePath) {
   }
 }
 
-function buildPackagedDlcFixture(outputDir) {
-  const result = spawnSync(resolveSmokePython(), [
-    "-m",
-    "verification.testkit.build_dlc_e2e_fixture",
-    "--output-dir",
-    outputDir,
-  ], {
-    cwd: repositoryRoot,
-    env: { ...process.env, DBFOX_RUNTIME_DIR: runtimeDir },
-    encoding: "utf8",
-    windowsHide: true,
-  });
-  if (result.error || result.status !== 0) {
-    const detail = result.error?.message || result.stderr?.trim() || `exit ${result.status}`;
-    throw new Error(`Unable to build packaged DLC fixture: ${detail}`);
-  }
-  const outputLine = result.stdout.trim().split(/\r?\n/).at(-1);
-  let fixture;
-  try {
-    fixture = JSON.parse(outputLine || "");
-  } catch (error) {
-    throw new Error(`Packaged DLC fixture builder emitted invalid JSON: ${error}`);
-  }
-  if (!existsSync(fixture.valid_archive)
-    || !existsSync(fixture.update_archive)
-    || !existsSync(fixture.tampered_archive)) {
-    throw new Error(`Packaged DLC fixture builder omitted its archives: ${JSON.stringify(fixture)}`);
-  }
-  return fixture;
-}
-
 function resolveSmokePython() {
   const configured = process.env.SIDECAR_PYTHON || process.env.DBFOX_SMOKE_PYTHON;
   if (!configured) return "python";
@@ -320,258 +254,62 @@ function resolveSmokePython() {
   return configured;
 }
 
-async function preparePackagedDlcLifecycle(fixture) {
-  const initialList = await apiJson("/api/v1/dlcs");
-  if (initialList.dlcs.some((item) => item.dlc_id === "acme.echo")) {
-    throw new Error("Packaged DLC fixture was unexpectedly installed before the test");
-  }
-  const systemData = initialList.dlcs.find((item) => item.dlc_id === "dbfox.data");
-  const systemWorkspace = initialList.dlcs.find((item) => item.dlc_id === "dbfox.workspace");
-  if (!systemData || !systemData.desired_enabled || !systemData.active) {
-    throw new Error(`dbfox.data System DLC is inactive: ${JSON.stringify(systemData)}`);
-  }
-  if (!systemWorkspace || !systemWorkspace.desired_enabled || !systemWorkspace.active) {
-    throw new Error(`dbfox.workspace System DLC is inactive: ${JSON.stringify(systemWorkspace)}`);
-  }
-
-  for (const endpoint of ["/api/v1/dlcs/packages/inspect", "/api/v1/dlcs/install"]) {
-    await expectApiProblem(endpoint, {
-      method: "POST",
-      body: { archive_path: fixture.tampered_archive },
-      expectedStatus: 400,
-      expectedCode: "HASH_MISMATCH",
+async function verifyRetiredInstaller() {
+  const disabled = { expectedStatus: 410, expectedCode: "HTTP_ERROR" };
+  const archive = { archive_path: join(runtimeDir, "unavailable.dbfox-dlc") };
+  await expectApiProblem("/api/v1/dlcs", disabled);
+  await expectApiProblem("/api/v1/dlcs/packages/inspect", {
+    ...disabled, method: "POST", body: archive,
+  });
+  await expectApiProblem("/api/v1/dlcs/install", {
+    ...disabled, method: "POST", body: archive,
+  });
+  for (const action of ["enable", "disable"]) {
+    await expectApiProblem(`/api/v1/dlcs/dbfox.ecommerce/${action}`, {
+      ...disabled, method: "POST",
     });
   }
-  const afterTamper = await apiJson("/api/v1/dlcs");
-  if (afterTamper.dlcs.some((item) => item.dlc_id === "acme.echo")) {
-    throw new Error("Tampered DLC package entered the installed registry");
-  }
+}
 
-  const inspection = await apiJson("/api/v1/dlcs/packages/inspect", {
-    method: "POST",
-    body: { archive_path: fixture.valid_archive },
-  });
-  if (inspection.package_digest !== fixture.package_digest
-    || inspection.publisher_fingerprint !== fixture.publisher_fingerprint
-    || inspection.trust_required !== true
-    || inspection.backend_entrypoint_present !== true
-    || inspection.frontend_entrypoint_present !== true) {
-    throw new Error(`Packaged DLC inspection returned an invalid contract: ${JSON.stringify(inspection)}`);
-  }
-  await expectApiProblem("/api/v1/dlcs/install", {
-    method: "POST",
-    body: { archive_path: fixture.valid_archive },
-    expectedStatus: 409,
-    expectedCode: "TRUST_REQUIRED",
-  });
-
-  const trust = await apiJson("/api/v1/dlcs/publishers/trust", {
-    method: "POST",
-    body: {
-      archive_path: fixture.valid_archive,
-      package_digest: fixture.package_digest,
-      publisher_fingerprint: fixture.publisher_fingerprint,
+async function verifyWorkspaceFile(projectId, bindingGeneration) {
+  const file = await apiJson(
+    `/api/v1/dlcs/dbfox.workspace/operations/files.read?project_id=${encodeURIComponent(projectId)}`,
+    {
+      method: "POST",
+      body: { path: "notes.txt", binding_generation: bindingGeneration },
     },
-  });
-  if (!trust.trusted || trust.publisher_fingerprint !== fixture.publisher_fingerprint) {
-    throw new Error(`Packaged DLC publisher trust failed: ${JSON.stringify(trust)}`);
-  }
-
-  const installed = await apiJson("/api/v1/dlcs/install", {
-    method: "POST",
-    body: { archive_path: fixture.valid_archive },
-  });
-  if (installed.state !== "installed_disabled"
-    || installed.desired_enabled
-    || installed.active
-    || installed.selected_digest !== fixture.package_digest) {
-    throw new Error(`Packaged DLC did not install disabled: ${JSON.stringify(installed)}`);
-  }
-
-  const markerPath = join(runtimeDir, "dlcs", "data", "acme.echo", "activation-marker.txt");
-  if (existsSync(markerPath)) {
-    throw new Error("Packaged DLC backend executed during inspect, trust, or install");
-  }
-  await expectApiProblem("/api/v1/dlcs/acme.echo/operations/echo", {
-    method: "POST",
-    body: { message: "must not execute before restart" },
-    expectedStatus: 404,
-    expectedCode: "DLC_NOT_ACTIVE",
-  });
-
-  const enabled = await apiJson("/api/v1/dlcs/acme.echo/enable", { method: "POST" });
-  if (enabled.state !== "enable_pending_restart" || !enabled.desired_enabled || enabled.active) {
-    throw new Error(`Packaged DLC enable did not require restart: ${JSON.stringify(enabled)}`);
-  }
-  if (existsSync(markerPath)) {
-    throw new Error("Packaged DLC backend executed before the controlled restart");
-  }
-
-  return {
-    ...fixture,
-    markerPath,
-    packageDir: join(runtimeDir, "dlcs", "packages", `sha256-${fixture.package_digest}`),
-    updatePackageDir: join(
-      runtimeDir,
-      "dlcs",
-      "packages",
-      `sha256-${fixture.update_package_digest}`,
-    ),
-  };
-}
-
-async function preparePackagedDlcUpdate(contract) {
-  const markerBeforeInstall = await readFile(contract.markerPath, "utf8");
-  const inspection = await apiJson("/api/v1/dlcs/packages/inspect", {
-    method: "POST",
-    body: { archive_path: contract.update_archive },
-  });
-  if (inspection.version !== "2.0.0"
-    || inspection.package_digest !== contract.update_package_digest
-    || inspection.trust_required) {
-    throw new Error(`Packaged DLC update inspection was invalid: ${JSON.stringify(inspection)}`);
-  }
-  const installed = await apiJson("/api/v1/dlcs/install", {
-    method: "POST",
-    body: { archive_path: contract.update_archive },
-  });
-  if (installed.selected_digest !== contract.package_digest
-    || installed.active_digest !== contract.package_digest
-    || installed.installed_versions.length !== 2
-    || !existsSync(contract.packageDir)
-    || !existsSync(contract.updatePackageDir)
-    || (await readFile(contract.markerPath, "utf8")) !== markerBeforeInstall) {
-    throw new Error(`Installing an update changed selection, execution, or old bytes: ${JSON.stringify(installed)}`);
-  }
-
-  const selected = await apiJson(
-    `/api/v1/dlcs/acme.echo/versions/${contract.update_package_digest}/select`,
-    { method: "POST" },
   );
-  if (selected.state !== "enable_pending_restart"
-    || selected.selected_digest !== contract.update_package_digest
-    || selected.active_digest !== contract.package_digest
-    || (await readFile(contract.markerPath, "utf8")) !== markerBeforeInstall) {
-    throw new Error(`Selecting an update mutated active runtime truth: ${JSON.stringify(selected)}`);
-  }
-  await expectApiProblem(
-    `/api/v1/dlcs/acme.echo/versions/${contract.update_package_digest}`,
-    { method: "DELETE", expectedStatus: 409, expectedCode: "DLC_VERSION_SELECTED" },
-  );
-  await expectApiProblem(
-    `/api/v1/dlcs/acme.echo/versions/${contract.package_digest}`,
-    { method: "DELETE", expectedStatus: 409, expectedCode: "DLC_VERSION_ACTIVE" },
-  );
-}
-
-async function verifyPackagedDlcActive(contract) {
-  await verifyPackagedDlcActiveVersion(contract, contract.package_digest, "1.0.0");
-}
-
-async function verifyPackagedDlcActiveVersion(contract, expectedDigest, expectedVersion) {
-  const lifecycle = await apiJson("/api/v1/dlcs/acme.echo");
-  if (lifecycle.state !== "active"
-    || !lifecycle.active
-    || lifecycle.version !== expectedVersion
-    || lifecycle.active_digest !== expectedDigest
-    || lifecycle.selected_digest !== expectedDigest) {
-    throw new Error(`Packaged DLC did not activate its exact digest: ${JSON.stringify(lifecycle)}`);
-  }
-  const activation = await apiJson("/api/v1/dlcs/activation");
-  const activeIdentity = activation.active_dlcs.find((item) => item.dlc_id === "acme.echo");
-  if (activeIdentity?.package_digest !== expectedDigest
-    || activeIdentity.frontend_entrypoint !== "frontend/index.js") {
-    throw new Error(`Activation projection omitted the packaged DLC identity: ${JSON.stringify(activation)}`);
-  }
-  if (!existsSync(contract.markerPath)
-    || (await readFile(contract.markerPath, "utf8")) !== expectedDigest) {
-    throw new Error("Packaged DLC activation marker omitted the exact active digest");
-  }
-
-  const echo = await apiJson("/api/v1/dlcs/acme.echo/operations/echo", {
-    method: "POST",
-    body: { message: "hello packaged DLC" },
-  });
-  if (echo.message !== "hello packaged DLC" || echo.package_digest !== expectedDigest) {
-    throw new Error(`Packaged DLC backend operation returned invalid output: ${JSON.stringify(echo)}`);
-  }
-
-  const packageDir = expectedDigest === contract.package_digest
-    ? contract.packageDir
-    : contract.updatePackageDir;
-  const installedFrontend = await readFile(join(packageDir, "frontend", "index.js"), "utf8");
-  if (!installedFrontend.includes("acme.echo.dock")
-    || !installedFrontend.includes("acme.echo.message")) {
-    throw new Error("Installed packaged DLC omitted its visible Dock or Artifact contribution");
+  if (file.content !== "Frozen workspace smoke") {
+    throw new Error("Frozen workspace did not read the file from the bound project directory");
   }
 }
 
-async function verifyPackagedDlcInactiveAndUninstall(contract) {
-  const lifecycle = await apiJson("/api/v1/dlcs/acme.echo");
-  if (lifecycle.state !== "installed_disabled" || lifecycle.active || lifecycle.desired_enabled) {
-    throw new Error(`Packaged DLC remained active after disable and restart: ${JSON.stringify(lifecycle)}`);
-  }
-  const activation = await apiJson("/api/v1/dlcs/activation");
-  if (activation.active_dlcs.some((item) => item.dlc_id === "acme.echo")) {
-    throw new Error("Restarted activation projection retained the disabled packaged DLC");
-  }
-  await expectApiProblem("/api/v1/dlcs/acme.echo/operations/echo", {
+async function verifyTabularAttachment(sessionId) {
+  const uploaded = await fetch(`http://127.0.0.1:${port}/api/v1/conversations/${sessionId}/attachments`, {
     method: "POST",
-    body: { message: "must not execute after restart" },
-    expectedStatus: 404,
-    expectedCode: "DLC_NOT_ACTIVE",
+    headers: {
+      "X-Local-Token": token,
+      Origin: rendererOrigin,
+      "X-File-Name": "orders.jsonl",
+      "X-Upload-Key": `smoke-upload-${randomBytes(8).toString("hex")}`,
+      "Content-Type": "application/octet-stream",
+    },
+    body: '{"sku":"0007","quantity":2}\n{"sku":"0008","quantity":1}\n',
+    signal: AbortSignal.timeout(15_000),
   });
-
-  const removeOld = await apiJson(
-    `/api/v1/dlcs/acme.echo/versions/${contract.package_digest}`,
-    { method: "DELETE" },
+  if (uploaded.status !== 201) {
+    throw new Error(`Frozen attachment upload returned HTTP ${uploaded.status}`);
+  }
+  const attachment = await uploaded.json();
+  const preview = await apiJson(
+    `/api/v1/dlcs/dbfox.data/operations/tabular_files.preview?session_id=${encodeURIComponent(sessionId)}`,
+    { method: "POST", body: { attachment_id: attachment.id, source_hash: attachment.content_sha256 } },
   );
-  if (!removeOld.executable_bytes_removed
-    || existsSync(contract.packageDir)
-    || !existsSync(contract.updatePackageDir)) {
-    throw new Error(`Explicit old-version removal was incomplete: ${JSON.stringify(removeOld)}`);
+  if (preview.source?.content_sha256 !== attachment.content_sha256
+    || preview.sample_rows?.[0]?.sku !== "0007"
+    || preview.columns?.find((column) => column.name === "quantity")?.type !== "BIGINT") {
+    throw new Error("Frozen Sidecar could not read the versioned JSONL preview");
   }
-  const remaining = await apiJson("/api/v1/dlcs/acme.echo");
-  if (remaining.installed_versions.length !== 1
-    || remaining.selected_digest !== contract.update_package_digest) {
-    throw new Error(`Old-version removal changed the selected package: ${JSON.stringify(remaining)}`);
-  }
-
-  const uninstall = await apiJson("/api/v1/dlcs/acme.echo", { method: "DELETE" });
-  if (!uninstall.executable_bytes_removed || !uninstall.data_retained) {
-    throw new Error(`Packaged DLC uninstall returned invalid retention truth: ${JSON.stringify(uninstall)}`);
-  }
-  if (existsSync(contract.packageDir) || existsSync(contract.updatePackageDir)) {
-    throw new Error("Inactive packaged DLC executable bytes remained after uninstall");
-  }
-  if (!existsSync(contract.markerPath)
-    || (await readFile(contract.markerPath, "utf8")) !== contract.package_digest) {
-    throw new Error("Packaged DLC-owned data was not retained after uninstall");
-  }
-  const finalList = await apiJson("/api/v1/dlcs");
-  if (finalList.dlcs.some((item) => item.dlc_id === "acme.echo")) {
-    throw new Error("Uninstalled packaged DLC remained in the lifecycle projection");
-  }
-
-  return {
-    dlc_id: "acme.echo",
-    package_digest: contract.package_digest,
-    publisher_fingerprint: contract.publisher_fingerprint,
-    tampered_rejected: true,
-    install_execution_blocked: true,
-    install_disabled: true,
-    enable_restart_active_exact_digest: true,
-    side_by_side_install_preserved_selection: true,
-    update_restart_active_exact_digest: true,
-    rollback_restart_active_exact_digest: true,
-    selected_and_active_delete_blocked: true,
-    old_version_removed_explicitly: true,
-    backend_operation: "ok",
-    frontend_dock_and_artifact: "ok",
-    disable_restart_absent: true,
-    executable_bytes_removed: true,
-    data_retained: true,
-  };
 }
 
 async function apiJson(path, { method = "GET", body } = {}) {
@@ -653,6 +391,15 @@ async function verifyFrozenDataContract(databasePath) {
   if (sync.status !== "ready" || !Number.isInteger(sync.table_count) || sync.table_count < 1) {
     throw new Error(`Frozen schema sync returned an invalid result: ${JSON.stringify(sync)}`);
   }
+  const overview = await apiJson(
+    `/api/v1/dlcs/dbfox.data/operations/catalog.overview?project_id=${encodeURIComponent(project.id)}`,
+    { method: "POST", body: { database_id: database.id } },
+  );
+  if (!overview.resource_version
+    || !overview.capabilities?.includes("sql_queryable")
+    || overview.capabilities.includes("writable")) {
+    throw new Error("Frozen catalog did not declare the versioned read-only SQL source contract");
+  }
   const tables = await apiJson(
     `/api/v1/dlcs/dbfox.data/operations/catalog.tables?project_id=${encodeURIComponent(project.id)}`,
     { method: "POST", body: { database_id: database.id, limit: 50 } },
@@ -714,15 +461,14 @@ async function verifyFrozenDataContract(databasePath) {
 
 async function verifyBuiltinModulesActive() {
   const activation = await apiJson("/api/v1/dlcs/activation");
-  const activeIds = new Set(
-    (activation.active_dlcs ?? []).filter((item) => item.builtin).map((item) => item.dlc_id),
-  );
-  const missing = ["dbfox.data", "dbfox.workspace", "dbfox.visualization", "dbfox.ecommerce"].filter(
-    (dlcId) => !activeIds.has(dlcId),
-  );
-  if (missing.length > 0) {
+  const expected = ["dbfox.data", "dbfox.visualization", "dbfox.workspace"];
+  const active = activation.active_dlcs ?? [];
+  const activeIds = active.map((item) => item.dlc_id).sort();
+  if (active.some((item) => !item.builtin)
+    || activeIds.length !== expected.length
+    || activeIds.some((id, index) => id !== expected[index])) {
     throw new Error(
-      `Frozen built-in activation omitted ${missing.join(", ")}: ${JSON.stringify(activation)}\n${stderr}`,
+      `Frozen activation does not match the three product modules: ${JSON.stringify(activation)}\n${stderr}`,
     );
   }
 }

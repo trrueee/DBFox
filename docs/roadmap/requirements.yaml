@@ -1,0 +1,1733 @@
+# DBFox 需求、任务状态与里程碑退出的权威台账。
+schema_version: 1
+baseline:
+  commit: "1397a18083af389a33fc1673e164503dec3d3a63"
+  roadmap: docs/roadmap/data-workspace-technical-roadmap-v2.md
+  roadmap_sha256: "0571e1050fe124b9e5ecb72a7ea2a6b567a2dfce4adaeacdb4a77af49edcbef6"
+  governance: docs/roadmap/ai-development-governance.md
+  governance_sha256: "836e6d0de8ea387bfc5c9855acc86d91d85826366f2d02e7095e77c2ab873279"
+scope_approvals:
+  - subjects: [INT-01]
+    review_ref: docs/roadmap/evidence/int-01.md
+  - subjects: [GOV-02, INT-001, INT-002, INT-003, INT-004, INT-02, INT-03, QA-02]
+    review_ref: docs/roadmap/evidence/int-02.md
+  - subjects: [QA-003, QA-004, DATA-01]
+    review_ref: docs/roadmap/evidence/int-03.md
+  - subjects: [DATA-02]
+    review_ref: docs/roadmap/evidence/data-01.md
+  - subjects: [DATA-005, DATA-03]
+    review_ref: docs/roadmap/evidence/data-02.md
+  - subjects: [DATA-005, DATA-006, DATA-03, TOOL-02, FS-02]
+    review_ref: docs/roadmap/evidence/data-03.md
+  - subjects: [TOOL-01]
+    review_ref: docs/roadmap/evidence/tool-01.md
+  - subjects: [QA-01, GOV-03, TOOL-03, UI-01, UI-04, VIZ-01, WS-03, DOC-01, DOC-02]
+    review_ref: docs/roadmap/implementation-reuse-audit.md
+  - subjects: [EVD-01]
+    review_ref: docs/roadmap/evidence/evd-01.md
+milestones:
+  - id: M00
+    title: "治理与工程基线"
+    depends_on: []
+    exit: "完整覆盖与审批、必要 CI、依赖审计、旧版迁移和回滚证据齐备。"
+    closed: false
+    evidence_refs: []
+  - id: M01
+    title: "内化与架构收敛"
+    depends_on: ["M00"]
+    exit: "空外部目录和真实安装仍可使用 Data/Workspace/Visualization，历史成果、身份和安全边界通过。"
+    closed: false
+    evidence_refs: []
+  - id: M02
+    title: "统一数据与原子工具"
+    depends_on: ["M01"]
+    exit: "真实数据库和结构化文件经授权进入同一分析与 Dataset 链，Python 计算和取消可验。"
+    closed: false
+    evidence_refs: []
+  - id: M03
+    title: "Rich Response 与智能 UI"
+    depends_on: ["M00","M01","M02"]
+    exit: "自然混排文本、布局、SVG、SQL、专业图表和可信证据，流式、重启和负向安全通过。"
+    closed: false
+    evidence_refs: []
+  - id: M04
+    title: "通用 Workspace"
+    depends_on: ["M01","M02","M03"]
+    exit: "Agent 与用户共同操作授权资源，文件/数据/图表/对话联动及历史状态恢复通过。"
+    closed: false
+    evidence_refs: []
+  - id: M05
+    title: "飞书集成"
+    depends_on: ["M00","M02","M03","M04"]
+    exit: "授权读取业务知识与数据，结合本地数据库并完成报告交付，P1/P2 按需。"
+    closed: false
+    evidence_refs: []
+  - id: M06
+    title: "系统验收与毕业设计"
+    depends_on: ["M04","M05"]
+    exit: "真实 11 步业务任务、必要 CI/测试、安全、性能、迁移/打包、证据与研究交付通过。"
+    closed: false
+    evidence_refs: []
+requirements:
+  - id: GOV-001
+    title: "定义专业 AI Data Workspace 的六个目标、维持需求驱动"
+    task: GOV-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "M00 本次建立，执行结果见证据记录。"
+    source: [{section: "32", start: 557, end: 569}, {section: "33", start: 571, end: 573}, {section: "37", start: 642, end: 657}, {section: "01", start: 9, end: 22}, {section: "conclusion", start: 663, end: 673}]
+    implementation_refs: ["docs/roadmap/requirements.yaml","docs/roadmap/goals.md","docs/roadmap/roadmap.md","docs/roadmap/status.md"]
+    acceptance:
+      - id: GOV-001-A1
+        result: passed
+        criterion: "用 GOALS、阶段退出条件和场景评测关联内化、通用、专业、智能、可信、协作，并按真实业务决定后续专业能力。"
+        evidence_refs: ["docs/roadmap/evidence/m00.md"]
+  - id: GOV-002
+    title: "版本化原文并审计 01–38 与结论，将现状、目标、可选能力分别处置"
+    task: GOV-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "M00 本次建立，执行结果见证据记录。"
+    source: [{section: "32", start: 557, end: 569}, {section: "02", start: 40, end: 40}, {section: "conclusion", start: 671, end: 673}]
+    implementation_refs: ["docs/roadmap/requirements.yaml","docs/roadmap/goals.md","docs/roadmap/roadmap.md","docs/roadmap/status.md"]
+    acceptance:
+      - id: GOV-002-A1
+        result: passed
+        criterion: "核对每章原文、需求 ID、源码/缺口、任务和验收，有争议和延期项可追溯，原文哈希可重算。"
+        evidence_refs: ["docs/roadmap/evidence/m00.md"]
+  - id: GOV-003
+    title: "建立检查覆盖、依赖、状态、证据和范围变更的台账门禁"
+    task: GOV-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "M00 本次建立，执行结果见证据记录。"
+    source: [{section: "31", start: 538, end: 553}, {section: "32", start: 557, end: 562}]
+    implementation_refs: ["scripts/check_roadmap.py",".github/workflows/ci.yml"]
+    acceptance:
+      - id: GOV-003-A1
+        result: passed
+        criterion: "正常台账通过，删除覆盖、引入循环、非法状态跳转、缺证据或未经批准变更触发失败，现有 CI 汇总包含该门禁。"
+        evidence_refs: ["docs/roadmap/evidence/m00.md"]
+  - id: QA-001
+    title: "恢复 Python 类型、Runtime、Vitest、Electron 和 Sidecar 基线"
+    task: QA-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "远端必要 CI 在基线失败。已在本地恢复全量生产 Python 类型检查并复跑压缩、工具注册与治理回归，见 QA-01 证据。"
+    source: [{section: "31", start: 536, end: 553}, {section: "32", start: 557, end: 562}]
+    implementation_refs: ["scripts/dependency_governance.py","build_sidecar.py"]
+    acceptance:
+      - id: QA-001-A1
+        result: failed
+        criterion: "原失败项逐项复验并记录 Windows 和 CI 命令、SHA、结果与日志，必要门禁保持原强度。"
+        evidence_refs: ["docs/roadmap/evidence/qa-01.md"]
+  - id: QA-002
+    title: "依赖锁、许可证、供应链、生成客户端和构建门禁"
+    task: QA-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "现有锁、审计及生成校验配置；远端前端锁审计失败，未通过发布验收。"
+    source: [{section: "31", start: 538, end: 553}, {section: "32", start: 561, end: 561}]
+    implementation_refs: ["scripts/dependency_governance.py","build_sidecar.py"]
+    acceptance:
+      - id: QA-002-A1
+        result: failed
+        criterion: "哈希安装、pip check、依赖审计和清单、OpenAPI 重生零差异、构建及产物门禁均有结果。"
+        evidence_refs: ["docs/roadmap/evidence/qa-01.md"]
+  - id: QA-003
+    title: "旧版本归档和迁移兼容基线"
+    task: QA-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有 Alembic 和迁移测试；旧版本真实用户会话/工件升级与回滚尚待取证。"
+    source: [{section: "31", start: 538, end: 542}, {section: "31", start: 553, end: 553}, {section: "32", start: 561, end: 561}, {section: "03", start: 96, end: 96}]
+    implementation_refs: ["engine/migrations/versions","engine/product_modules.py"]
+    acceptance:
+      - id: QA-003-A1
+        result: blocked
+        criterion: "新库与已发布版本升级通过 Alembic 单 head 和一致性检查，旧资源、工件和工作面身份可恢复，旧版归档可定位。"
+        evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+      - id: QA-003-A2
+        result: passed
+        criterion: "隔离的旧 Windows Sidecar 构建生成真实项目、查询和结果，升级及从原备份恢复后均可读，SQLite 完整性和单 Alembic head 验证通过。"
+        evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+  - id: GOV-004
+    title: "项目负责人批准基线，按依赖和垂直任务验收推进"
+    task: GOV-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "31", start: 553, end: 553}, {section: "32", start: 557, end: 569}, {section: "37", start: 642, end: 657}, {section: "02", start: 40, end: 40}, {section: "conclusion", start: 673, end: 673}]
+    implementation_refs: []
+    acceptance:
+      - id: GOV-004-A1
+        criterion: "独立审查复点章节与任务证据，记录负责人决定及门禁结果，前置门未通过时下阶段保持不可执行。"
+        evidence_refs: []
+  - id: ARC-001
+    title: "延续 Electron、React/TS、FastAPI/Python、SQLite/SQLAlchemy 和本地模块化单体"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "产品 Host、FastAPI 和 RunLoop 路径存在，进程、队列和发布门禁需重新验证。"
+    source: [{section: "35", start: 595, end: 606}, {section: "37", start: 646, end: 649}, {section: "02", start: 24, end: 40}]
+    implementation_refs: ["desktop/main/engine.ts","engine/main.py","engine/agent/loop.py"]
+    acceptance:
+      - id: ARC-001-A1
+        criterion: "隔离环境保留真实启动、HTTP/SSE、单一 Harness 和 Pydantic Tool Runtime，生成客户端和构建通过。"
+        evidence_refs: []
+  - id: ARC-002
+    title: "Core 保持领域无关，以单一装配根注入 Resource、Tool、Representation 与 Adapter 合同"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "贡献注册的 owner 边界存在，装配仍通过 DLC compiler/activation 合同。"
+    source: [{section: "37", start: 647, end: 649}, {section: "37", start: 653, end: 655}, {section: "02", start: 28, end: 37}, {section: "03", start: 57, end: 60}, {section: "03", start: 96, end: 96}]
+    implementation_refs: ["engine/product_modules.py","engine/runtime_composition.py","desktop/src/features/dlc/extensionLoader.ts"]
+    acceptance:
+      - id: ARC-002-A1
+        criterion: "检查依赖图和装配测试，Core 不导入 Data、Visualization 或 Documents 私有实现，双工作面复用权限和注册。"
+        evidence_refs: []
+  - id: INT-001
+    title: "Data、Workspace、Visualization 静态随产品装配，保留三者功能"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "源码已有三项内置能力；产品运行时、Frozen 构建和桌面前端现在共用内置模块清单。"
+    source: [{section: "31", start: 542, end: 542}, {section: "32", start: 562, end: 562}, {section: "35", start: 611, end: 611}, {section: "37", start: 648, end: 648}, {section: "03", start: 44, end: 51}, {section: "03", start: 54, end: 54}, {section: "03", start: 60, end: 96}, {section: "conclusion", start: 669, end: 669}]
+    implementation_refs: ["engine/product_modules.json","engine/product_modules.py","engine/runtime_composition.py","desktop/vite.config.ts","desktop/src/features/dlc/extensionLoader.ts"]
+    acceptance:
+      - id: INT-001-A1
+        result: blocked
+        criterion: "空外部扩展目录的干净安装可用，源码和 Frozen 的注册、解析、Dock 与历史成果一致。"
+        evidence_refs: ["docs/roadmap/evidence/int-01.md"]
+      - id: INT-001-A2
+        result: passed
+        criterion: "源码与 Windows Frozen 在无外部扩展包时激活三内置模块，项目文件、只读 SQL、成果读取和重启可用，桌面三类视图通过本地注册测试。"
+        evidence_refs: ["docs/roadmap/evidence/int-01.md"]
+  - id: INT-002
+    title: "退役 Ecommerce 与无关领域，保留必要知识为普通文档"
+    task: INT-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "Creative 和 Ecommerce 均退出产品装配。Ecommerce 历史报告保留原 ID 和只读视图，经营对比口径已写入普通文档。"
+    source: [{section: "32", start: 562, end: 562}, {section: "35", start: 623, end: 623}, {section: "37", start: 648, end: 648}, {section: "03", start: 44, end: 55}]
+    implementation_refs: ["engine/product_modules.json","engine/dlc/system_bundle.py","desktop/src/features/workspace/artifacts/hostArtifactViews.tsx","docs/architecture/ecommerce-workspace.md"]
+    acceptance:
+      - id: INT-002-A1
+        result: blocked
+        criterion: "安装后无独立 Ecommerce 工具或页面，必要知识可读，确认旧成果处置并用升级夹具验证。"
+        evidence_refs: ["docs/roadmap/evidence/int-02.md","docs/roadmap/evidence/int-03.md"]
+      - id: INT-002-A2
+        result: passed
+        criterion: "签名旧版夹具生成真实 SQLite 与 XLSX 来源报告后，新产品不激活旧工具，保留安装记录、报告标识、内容和来源；前端能以只读模式打开，普通文档可查。"
+        evidence_refs: ["docs/roadmap/evidence/int-02.md"]
+  - id: INT-003
+    title: "清除市场、安装器和不必要的动态加载产品入口"
+    task: INT-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "产品无旧管理入口，Frozen 实测旧列表、检查、安装和启停 API 均返回 410。独立签名包留在隔离 SDK 兼容验证。"
+    source: [{section: "32", start: 562, end: 562}, {section: "35", start: 623, end: 623}, {section: "37", start: 648, end: 648}, {section: "38", start: 661, end: 661}, {section: "03", start: 52, end: 56}]
+    implementation_refs: ["desktop/src/features/dlc/extensionLoader.ts","engine/api/dlc_lifecycle.py","desktop/scripts/smoke-sidecar.mjs"]
+    acceptance:
+      - id: INT-003-A1
+        result: blocked
+        criterion: "应用不提供插件市场、动态安装、启停入口，打包和 API 边界均通过；已安装旧数据按迁移合同处理。"
+        evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+      - id: INT-003-A2
+        result: passed
+        criterion: "Windows Frozen 在空扩展目录只激活三项内置模块，拒绝旧生命周期入口，SQL、文件和重启恢复通过。"
+        evidence_refs: ["docs/roadmap/evidence/int-02.md"]
+  - id: INT-004
+    title: "收敛 SDK 和注册贡献，保留必要内部合同、Policy、Approval、Artifact、Evidence 和进程监督"
+    task: INT-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "产品继续使用现有贡献、Worker 和历史成果合同。旧签名路径只供显式装配的兼容环境使用。"
+    source: [{section: "37", start: 648, end: 648}, {section: "37", start: 654, end: 655}, {section: "03", start: 55, end: 60}, {section: "03", start: 96, end: 96}]
+    implementation_refs: ["desktop/src/features/dlc/extensionLoader.ts","engine/runtime_composition.py","engine/dlc/system_bundle.py","dlcs/dbfox.ecommerce/frontend/report-view.js"]
+    acceptance:
+      - id: INT-004-A1
+        result: passed
+        criterion: "对照增删的合同及调用路径，稳定 Tool ID、Artifact Type、Resource ID、Representation ID、迁移历史和审批语义；目录调整有依赖依据。"
+        evidence_refs: ["docs/roadmap/evidence/int-02.md","docs/roadmap/evidence/int-03.md"]
+      - id: INT-004-A2
+        result: passed
+        criterion: "签名兼容环境仍可运行旧工具，退役后通过同一成果 API 打开同一报告及来源；新 Frozen 保留 SQL 唯一链、DataFrame 和隔离 Worker。"
+        evidence_refs: ["docs/roadmap/evidence/int-02.md"]
+  - id: QA-004
+    title: "验收无外部 Bundle 的开发及 Frozen 安装、旧版迁移和回滚"
+    task: INT-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "当前 Windows Frozen 和本地旧构建的副本升级、历史打开及回滚已验证，打包 Electron 启动与正式安装仍待验证。"
+    source: [{section: "31", start: 542, end: 542}, {section: "31", start: 553, end: 553}, {section: "32", start: 562, end: 562}, {section: "02", start: 40, end: 40}, {section: "03", start: 96, end: 96}, {section: "conclusion", start: 673, end: 673}]
+    implementation_refs: ["desktop/scripts/smoke-sidecar.mjs","docs/quality/release-validation-matrix.md"]
+    acceptance:
+      - id: QA-004-A1
+        result: blocked
+        criterion: "三内置模块可用并通过新装、升级、历史打开和可回滚验证，证明包和版本身份，发布范围明确。"
+        evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+      - id: QA-004-A2
+        result: passed
+        criterion: "同一当前 Frozen 构建通过空扩展启动和旧版副本升级；项目绑定、数据库结果与 Run 保持可读，验证从备份回到旧二进制。"
+        evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+  - id: UI-001
+    title: "验证 A2UI 和成熟结构化流方案"
+    task: UI-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "35", start: 605, end: 608}, {section: "36", start: 625, end: 628}, {section: "04", start: 100, end: 113}]
+    implementation_refs: []
+    acceptance:
+      - id: UI-001-A1
+        criterion: "用 React、FastAPI、现有 SSE、CSP 原型记录 A2UI 目录/绑定/动作/同步能力、适配成本及选择；参考 Vercel 流思想。"
+        evidence_refs: []
+  - id: UI-002
+    title: "定义唯一版本化 Rich Response 合同"
+    task: UI-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "ResponseComposer 现有正文、嵌入和引用；Visualization 文档合同限于其 Artifact，未形成回答块。"
+    source: [{section: "35", start: 605, end: 607}, {section: "37", start: 650, end: 650}, {section: "06", start: 125, end: 182}, {section: "08", start: 200, end: 200}]
+    implementation_refs: ["engine/agent/response.py","engine/agent/terminalizer.py","desktop/src/features/conversation/conversationStreamRuntime.ts"]
+    acceptance:
+      - id: UI-002-A1
+        criterion: "Pydantic 和 TS 判别联合 round trip 保留 Markdown、布局、图、统计可视化、控件、Artifact、Evidence；同源组件 Schema 拒绝非法树。"
+        evidence_refs: []
+  - id: UI-003
+    title: "可信 React 组件在同一回答呈现布局、内容、视觉与数据块"
+    task: UI-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "37", start: 650, end: 650}, {section: "05", start: 115, end: 123}, {section: "06", start: 172, end: 182}, {section: "09", start: 214, end: 214}]
+    implementation_refs: []
+    acceptance:
+      - id: UI-003-A1
+        criterion: "响应式示例能自然混排行/列/网格/分区、卡片、标题/文字/代码、图标/徽标/分隔/进度、指标/表/图，按首版组件清单分期。"
+        evidence_refs: []
+  - id: UI-004
+    title: "受限 SVG 表达架构、流程、关系和算法图"
+    task: UI-04
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "35", start: 609, end: 610}, {section: "04", start: 106, end: 108}, {section: "05", start: 119, end: 123}, {section: "06", start: 178, end: 178}, {section: "09", start: 206, end: 217}]
+    implementation_refs: []
+    acceptance:
+      - id: UI-004-A1
+        criterion: "圆、矩形、线、文本及连接组成响应式图；主题对照、流式和重启恢复；普通解释无独立工件。"
+        evidence_refs: []
+  - id: UI-005
+    title: "声明式控件和动作"
+    task: UI-05
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "10", start: 223, end: 230}, {section: "29", start: 504, end: 515}, {section: "04", start: 104, end: 104}, {section: "04", start: 113, end: 113}, {section: "06", start: 137, end: 137}, {section: "06", start: 179, end: 179}, {section: "07", start: 196, end: 196}]
+    implementation_refs: []
+    acceptance:
+      - id: UI-005-A1
+        criterion: "示例按钮、选择、滑块、输入变更可触发声明动作；本地状态即时更新，需后端授权的动作走唯一网关并审计。"
+        evidence_refs: []
+  - id: UI-006
+    title: "复用 RunItem、SSE、Snapshot 渐进渲染和持久恢复"
+    task: UI-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "既有逐步流和 snapshot 回放，不覆盖版本化任意回答块。"
+    source: [{section: "31", start: 543, end: 544}, {section: "35", start: 605, end: 607}, {section: "36", start: 628, end: 628}, {section: "07", start: 184, end: 196}]
+    implementation_refs: ["engine/agent/response.py","engine/agent/terminalizer.py","desktop/src/features/conversation/conversationStreamRuntime.ts"]
+    acceptance:
+      - id: UI-006-A1
+        criterion: "逐 Token 文本和可验证块稳定 ID，断线/重启去重，单块失败隔离；ResponseComposer 最终校验引用，持久文档无需 DOM 或第二份完整回答。"
+        evidence_refs: []
+  - id: UI-007
+    title: "按需使用 Mermaid 标准流程、时序和 ER 图"
+    task: UI-04
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "受限 SVG 先承担自由图形；出现标准图编排缺口复评。"
+    source: [{section: "35", start: 610, end: 610}, {section: "04", start: 108, end: 108}, {section: "09", start: 210, end: 211}]
+    implementation_refs: []
+    acceptance:
+      - id: UI-007-A1
+        criterion: "已有 SVG 仍不足且真实场景成立时比较成熟 Mermaid 能力、CSP/预算和导出后记录取舍。"
+        evidence_refs: []
+  - id: VIZ-001
+    title: "复用内置 Vega-Lite 和受限 Vega 展示专业统计图"
+    task: VIZ-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "源码已有对应实现，整体验收按任务取证。"
+    source: [{section: "35", start: 611, end: 612}, {section: "36", start: 629, end: 630}, {section: "37", start: 651, end: 651}, {section: "08", start: 200, end: 204}, {section: "09", start: 206, end: 217}]
+    implementation_refs: ["dlcs/dbfox.visualization/backend/contracts.py","dlcs/dbfox.visualization/frontend/index.js"]
+    acceptance:
+      - id: VIZ-001-A1
+        criterion: "DataFrame、内联 SVG、Workspace Canvas、提示、PNG/SVG 导出和受限选区通过回归；高级图用受限 Vega，数据网格处理专业表格。"
+        evidence_refs: []
+  - id: VIZ-002
+    title: "仅在 Vega 缺口经证实时评估 ECharts/Plotly"
+    task: VIZ-01
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "Vega 出现实测缺口时复评。"
+    source: [{section: "35", start: 611, end: 611}, {section: "36", start: 629, end: 630}, {section: "09", start: 206, end: 217}]
+    implementation_refs: []
+    acceptance:
+      - id: VIZ-002-A1
+        criterion: "记录可复现的 Vega 缺口并比较维护成本，原则上保留一个专业统计图引擎。"
+        evidence_refs: []
+  - id: VIZ-003
+    title: "增强专业图表点、范围、图例和轴绑定，提供配置编辑与本地交互"
+    task: VIZ-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "VegaChart 已有限的选区、Tooltip 和交互回执，编辑、统计联动待验。"
+    source: [{section: "10", start: 219, end: 230}, {section: "36", start: 630, end: 630}, {section: "08", start: 202, end: 204}]
+    implementation_refs: ["dlcs/dbfox.visualization/frontend/index.js","dlcs/dbfox.visualization/backend/tool.py"]
+    acceptance:
+      - id: VIZ-003-A1
+        criterion: "点选多选、区间及图例/轴绑定可重复；地区用例未选择显示 62 万元，选择显示合计和占比且可重置；本地排序缩放筛选无需模型。"
+        evidence_refs: []
+  - id: VIZ-004
+    title: "让数据点、范围、维度和选区跨图、结果与对话联动"
+    task: VIZ-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "存在选区合同；跨图、数据与对话的完整语义未通过生产验收。"
+    source: [{section: "10", start: 221, end: 230}, {section: "25", start: 464, end: 464}, {section: "32", start: 565, end: 565}, {section: "08", start: 204, end: 204}]
+    implementation_refs: ["dlcs/dbfox.visualization/frontend/index.js","desktop/src/features/resources/openWorkbenchReference.ts"]
+    acceptance:
+      - id: VIZ-004-A1
+        criterion: "Signal 产生带来源、版本和条件的有界引用，修改筛选联动至少两个视图；重查走后端执行，追加分析走 Agent Run。"
+        evidence_refs: []
+  - id: VIZ-005
+    title: "图表披露来源、取数和统计范围"
+    task: VIZ-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "数据源为 artifact/user/model，有 500 行硬上限；单位、取样/全量、缺失与区间的系统显示待验。"
+    source: [{section: "11", start: 232, end: 236}, {section: "31", start: 545, end: 545}, {section: "37", start: 651, end: 652}]
+    implementation_refs: ["dlcs/dbfox.visualization/backend/validation.py","dlcs/dbfox.visualization/frontend/index.js"]
+    acceptance:
+      - id: VIZ-005-A1
+        criterion: "区分真实、用户和演示数据，以及全量、采样、实时变化；展示时间、字段类型、单位、空值和筛选；500 行页不能冒充整体，已验聚合由 SQL/Python 执行。"
+        evidence_refs: []
+  - id: EVD-001
+    title: "维护 Message、UI Block、Resource、Artifact、Evidence、Representation、Surface 的职责"
+    task: EVD-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "后端 Artifact/Memory 及聚合证据存在；普通 Rich UI 无工件、文档与执行引用仍有差距。"
+    source: [{section: "12", start: 240, end: 262}, {section: "35", start: 618, end: 620}, {section: "37", start: 652, end: 652}]
+    implementation_refs: ["engine/agent/evidence.py","desktop/src/features/resources/openWorkbenchReference.ts"]
+    acceptance:
+      - id: EVD-001-A1
+        criterion: "已验证业务 SQL、查询结果、复用图、代码修改和重要执行成果有持久记录；普通答复、概念图、示范卡/SQL和纯打开可无工件；报告可作为可追溯成果。"
+        evidence_refs: []
+  - id: EVD-002
+    title: "SQL 对话卡、展开详情和 Workspace 编辑分层"
+    task: EVD-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有 Artifact Dock SQL 展示和格式化；三级及 Explain、编辑、验证、导出的完整交互待证。"
+    source: [{section: "13", start: 264, end: 279}, {section: "32", start: 564, end: 564}, {section: "37", start: 651, end: 651}]
+    implementation_refs: ["dlcs/dbfox_data/backend/sql_admission.py","desktop/src/features/workspace/artifacts/sqlDisplayFormatter.ts"]
+    acceptance:
+      - id: EVD-002-A1
+        criterion: "卡片有名称、状态、来源、耗时和行数；展开支持高亮复制引用和验证状态；完整编辑器覆盖验证、Explain、执行/取消、表、元数据、证据、导出。"
+        evidence_refs: []
+  - id: EVD-003
+    title: "只读验证链与不可变历史 SQL"
+    task: EVD-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "既有验证和只读执行链；历史编辑使用新持久身份需要端到端验收。"
+    source: [{section: "13", start: 279, end: 279}, {section: "31", start: 547, end: 547}, {section: "37", start: 655, end: 655}]
+    implementation_refs: ["dlcs/dbfox_data/backend/sql_admission.py","desktop/src/features/workspace/artifacts/sqlDisplayFormatter.ts"]
+    acceptance:
+      - id: EVD-003-A1
+        criterion: "模型先验证后只读执行且拒绝原始 SQL；取消无迟到覆盖；历史编辑生成新草稿/验证/执行记录，既有 Artifact 可重开。"
+        evidence_refs: []
+  - id: EVD-004
+    title: "统一资源、成果、证据引用和 Locator"
+    task: EVD-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "对话成果引用已覆盖会话归属与状态，并可打开经绑定版本和文件哈希核验的准确行范围。Sheet range、表列、查询单元、文档块与图选区继续实施。"
+    source: [{section: "14", start: 281, end: 296}, {section: "31", start: 550, end: 550}, {section: "37", start: 652, end: 655}]
+    implementation_refs: ["engine/agent/evidence.py","desktop/src/features/resources/openWorkbenchReference.ts","dlcs/dbfox.workspace/backend/representation.py","dlcs/dbfox.workspace/frontend/index.js"]
+    acceptance:
+      - id: EVD-004-A1
+        criterion: "同一导航识别文件行、Sheet range、表列、查询单元、文档块、图选区，悬浮摘要与点击来源有效，越权和陈旧版本失败。"
+        evidence_refs: ["docs/roadmap/evidence/evd-01.md"]
+  - id: EVD-005
+    title: "业务口径和计算证据共同支撑重要结论"
+    task: EVD-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有观察时间、快照和重查合同；飞书段落版本和支持关系的业务 E2E 未建立。"
+    source: [{section: "15", start: 298, end: 309}, {section: "31", start: 550, end: 550}, {section: "37", start: 652, end: 652}, {section: "conclusion", start: 663, end: 669}]
+    implementation_refs: ["engine/agent/evidence.py","dlcs/dbfox_data/backend/result_view.py"]
+    acceptance:
+      - id: EVD-005-A1
+        criterion: "受控 SQL/Python 的结果与版本化飞书文档段落可追溯；核对数值复算和支持关系，原始观察、快照与实时重查分别显示。"
+        evidence_refs: []
+  - id: DATA-001
+    title: "复用连接、Catalog、Workbook、安全 SQL、Result Representation、SQLAlchemy/sqlglot/Pydantic/DuckDB"
+    task: DATA-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "复用现行 DataConnectionBoundary、Workbook、SQL 和 Representation；本轮实测 SQLite、MySQL、PostgreSQL、XLSX 与 DuckDB。"
+    source: [{section: "16", start: 313, end: 338}, {section: "31", start: 546, end: 546}, {section: "32", start: 563, end: 563}, {section: "35", start: 615, end: 617}]
+    implementation_refs: ["dlcs/dbfox_data/backend/connection.py","dlcs/dbfox_data/backend/workbench.py"]
+    acceptance:
+      - id: DATA-001-A1
+        result: passed
+        criterion: "现有 MySQL、PostgreSQL、SQLite、DuckDB 和 Excel 在同一查询与展示合同工作；出错和取消复用边界。"
+        evidence_refs: ["docs/roadmap/evidence/data-01.md"]
+  - id: DATA-002
+    title: "统一数据源身份、元数据、权限、连接代次和能力声明"
+    task: DATA-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "共享 Catalog 概览返回授权资源代次和能力，原始 Excel 通过附件授权声明 Range 与准备数据集。"
+    source: [{section: "17", start: 340, end: 354}, {section: "31", start: 546, end: 546}, {section: "32", start: 563, end: 563}]
+    implementation_refs: ["dlcs/dbfox_data/backend/contracts.py","dlcs/dbfox_data/backend/workbench.py","dlcs/dbfox_data/backend/workbook_tools.py"]
+    acceptance:
+      - id: DATA-002-A1
+        result: passed
+        criterion: "SQL、Schema、表格、Range、物化、导出、写能力按源公开；Excel 原生读取范围且准备后才查询；无授权/不支持能力明确失败。"
+        evidence_refs: ["docs/roadmap/evidence/data-01.md"]
+  - id: DATA-003
+    title: "扩展结构化文件分析，复用 DuckDB CSV/JSON/Parquet 和工作簿"
+    task: DATA-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "CSV、JSON、JSONL、Parquet 沿用授权附件、会话数据集和只读 SQL 链。保留 Excel 工作表流程。"
+    source: [{section: "16", start: 318, end: 338}, {section: "32", start: 563, end: 563}, {section: "35", start: 615, end: 619}, {section: "36", start: 631, end: 632}]
+    implementation_refs: ["dlcs/dbfox_data/backend/workbook.py","dlcs/dbfox_data/backend/workbook_query.py","dlcs/dbfox_data/backend/tabular_file.py","dlcs/dbfox_data/backend/tabular_tools.py","dlcs/dbfox_data/frontend/tabular-file.js"]
+    acceptance:
+      - id: DATA-003-A1
+        result: passed
+        criterion: "代表性 CSV、JSON、Parquet 和 Excel 经授权走 Inspect、Query、Profile、Transform、Export；空/坏/大文件和字段类型真实验证。"
+        evidence_refs: ["docs/roadmap/evidence/data-02.md"]
+  - id: DATA-004
+    title: "按真实需求增加 ClickHouse 和通用 API 适配"
+    task: DATA-02
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "有 ClickHouse 或通用 API 的真实连接需求时复评。"
+    source: [{section: "16", start: 320, end: 336}, {section: "31", start: 546, end: 546}]
+    implementation_refs: []
+    acceptance:
+      - id: DATA-004-A1
+        criterion: "用真实来源提出能力差异和维护预算，具有授权、取消、分页和只读证据后纳入支持。"
+        evidence_refs: []
+  - id: DATA-005
+    title: "统一物化数据库、结构化文件和飞书输入为 CSV/Parquet/本地 DuckDB"
+    task: DATA-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "已通过受控本地物化、保留和跨工具读取验收。真实飞书来源待获授权空间。"
+    source: [{section: "16", start: 331, end: 338}, {section: "18", start: 356, end: 362}, {section: "31", start: 548, end: 548}, {section: "35", start: 618, end: 618}, {section: "36", start: 631, end: 632}]
+    implementation_refs: ["dlcs/dbfox_data/backend/dataset_materialization.py","dlcs/dbfox_data/backend/result_view.py","dlcs/dbfox_data/backend/store.py","dlcs/dbfox_data/backend/tabular_file.py"]
+    acceptance:
+      - id: DATA-005-A1
+        result: passed
+        criterion: "本地数据库、Excel/CSV 物化输出可由 SQL、Python 与图表读取；保存 dataset_id、schema、来源、查询、observe 时间、hash、行字节数、存储引用、保留期；校验篡改、发布失败与清理。"
+        evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+      - id: DATA-005-A2
+        result: passed
+        criterion: "真实 SQLite 提交失败后，首次发布的会话数据集索引未落地且输出已清理，允许对同一附件重试并核对摘要。"
+        evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+      - id: DATA-005-A3
+        result: blocked
+        criterion: "在真实授权飞书空间读取表格或多维表的受控样本，经相同 Dataset 管线物化并导出，核对来源、版本、值、权限撤销与保留。"
+        evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+  - id: DATA-006
+    title: "约束 Dataset/ DuckDB 文件、网络、扩展和进程权限"
+    task: DATA-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "复用现有 DuckDB 只读边界并验证私有文件、外部访问禁止、精确导出路径和会话隔离。"
+    source: [{section: "18", start: 362, end: 362}, {section: "29", start: 515, end: 517}, {section: "30", start: 528, end: 534}, {section: "31", start: 548, end: 548}, {section: "36", start: 631, end: 631}]
+    implementation_refs: ["dlcs/dbfox_data/backend/result_view.py","dlcs/dbfox_data/backend/workbook_query.py","engine/runtime_composition.py","dlcs/dbfox.visualization/backend/authored_dataset.py"]
+    acceptance:
+      - id: DATA-006-A1
+        result: passed
+        criterion: "数据只驻受控文件；超路径、网络、扩展按策略拒绝；权限证明覆盖只读 SQL 的 I/O 边界。"
+        evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+  - id: DATA-007
+    title: "按需采用 Arrow 列式交换"
+    task: DATA-03
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "跨引擎列式交换有实测收益时复评。"
+    source: [{section: "16", start: 331, end: 338}, {section: "35", start: 618, end: 618}, {section: "36", start: 632, end: 632}]
+    implementation_refs: []
+    acceptance:
+      - id: DATA-007-A1
+        criterion: "用代表性互操作和内存负载证明价值，第一阶段无需全量转换且使用成熟实现。"
+        evidence_refs: []
+  - id: TOOL-001
+    title: "原子 Resource 工具支持 list、search、inspect"
+    task: TOOL-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "正式 RunLoop 已验证资源发现、Workspace 检视、跨项目拒绝和冻结代次。"
+    source: [{section: "19", start: 366, end: 368}, {section: "20", start: 370, end: 386}, {section: "37", start: 646, end: 649}, {section: "conclusion", start: 665, end: 665}]
+    implementation_refs: ["engine/tools/builtin/project_resources.py","dlcs/dbfox.workspace/backend"]
+    acceptance:
+      - id: TOOL-001-A1
+        result: passed
+        criterion: "Agent 用授权目录自主发现检视，越权或世代失效失败，调用无场景特定编排。"
+        evidence_refs: ["docs/roadmap/evidence/tool-01.md"]
+  - id: TOOL-002
+    title: "原子文件 read、write、edit、move、grep"
+    task: TOOL-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "真实 Worker 完成读写编辑检索和审批移动；目标冲突保留原件，非法目标在目录或文件变动前拒绝。"
+    source: [{section: "20", start: 374, end: 376}, {section: "20", start: 386, end: 386}, {section: "37", start: 655, end: 655}]
+    implementation_refs: ["engine/tools/builtin/project_resources.py","dlcs/dbfox.workspace/backend"]
+    acceptance:
+      - id: TOOL-002-A1
+        result: passed
+        criterion: "测试路径限制、版本冲突、审计及移动失败，无重复重命名工具链。"
+        evidence_refs: ["docs/roadmap/evidence/tool-01.md"]
+  - id: TOOL-003
+    title: "Workbook inspect/prepare/range、SQL validate/execute、Result inspect/profile、Dataset materialize/export"
+    task: TOOL-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "Workbook 范围、SQL 准入、Result 检视和画像、Dataset 物化和导出已通过同一生产工具链验证。"
+    source: [{section: "20", start: 376, end: 379}, {section: "20", start: 386, end: 386}, {section: "21", start: 390, end: 396}, {section: "31", start: 547, end: 548}]
+    implementation_refs: ["dlcs/dbfox_data/backend/workbook_tools.py","dlcs/dbfox_data/backend/result_tool.py","dlcs/dbfox_data/backend/sql_admission.py"]
+    acceptance:
+      - id: TOOL-003-A1
+        result: passed
+        criterion: "一次数据库和一次工作簿任务走生产原子工具链，工具对调用权限、输入、输出和错误分类有自动测试。"
+        evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+  - id: TOOL-004
+    title: "执行 start/inspect/stdin/stop/result；SQL 聚合、SQL/Python 清洗、Python 高阶统计"
+    task: TOOL-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "生产 RunLoop 已验证独立锁定 Pandas 环境、逐次审批、复算报告、命令证据及进程日志预算。"
+    source: [{section: "20", start: 380, end: 380}, {section: "20", start: 386, end: 386}, {section: "21", start: 392, end: 396}, {section: "35", start: 619, end: 619}, {section: "37", start: 655, end: 655}]
+    implementation_refs: ["engine/local_execution/tools.py","engine/local_execution/windows.py","verification/requirements-analysis.lock"]
+    acceptance:
+      - id: TOOL-004-A1
+        result: passed
+        criterion: "同一授权执行上下文跑可复算脚本，验证输入、输出有界、终止和作业回收；Pandas 路径和依赖可复现。"
+        evidence_refs: ["docs/roadmap/evidence/tool-03.md"]
+  - id: TOOL-005
+    title: "允许 Visualization create、inspect、revise"
+    task: VIZ-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有 visualization_create、视图和受控读取；配置修订目标待补。"
+    source: [{section: "20", start: 381, end: 381}, {section: "20", start: 386, end: 386}, {section: "21", start: 396, end: 396}]
+    implementation_refs: ["dlcs/dbfox.visualization/frontend/index.js","dlcs/dbfox.visualization/backend/tool.py"]
+    acceptance:
+      - id: TOOL-005-A1
+        criterion: "读取与修订通过正式引用和权限；已有图不被未批准操作覆盖，保留来源与导出。"
+        evidence_refs: []
+  - id: TOOL-006
+    title: "文档原子 read、search、create、edit"
+    task: DOC-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "20", start: 382, end: 382}, {section: "21", start: 398, end: 398}, {section: "conclusion", start: 665, end: 665}]
+    implementation_refs: []
+    acceptance:
+      - id: TOOL-006-A1
+        criterion: "真实文档可按授权读搜、创建、编辑与引用，失败安全且在同一版本合同记载。"
+        evidence_refs: []
+  - id: TOOL-007
+    title: "Workbench open、reference、focus 复用统一导航"
+    task: WS-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有 workspace/artifact 导航和工作面工具；完整 focus/reference 权限待验。"
+    source: [{section: "20", start: 383, end: 383}, {section: "25", start: 454, end: 469}]
+    implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts"]
+    acceptance:
+      - id: TOOL-007-A1
+        criterion: "Agent/用户共享 target 与权限，每个操作可见、可拒绝，重启重复打开可去重。"
+        evidence_refs: []
+  - id: TOOL-008
+    title: "飞书 search/read/update/send 为受控原子操作"
+    task: FS-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "20", start: 384, end: 384}, {section: "28", start: 494, end: 498}]
+    implementation_refs: []
+    acceptance:
+      - id: TOOL-008-A1
+        criterion: "读取和检索可预算化；更新、发送和回复绑定确切目标、授权、审计及失败状态。"
+        evidence_refs: []
+  - id: TOOL-009
+    title: "按高频易错方法沉淀确定性工具和企业模板自动化"
+    task: EVAL-02
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "真实重复错误和高频流程证据出现后复评。"
+    source: [{section: "19", start: 366, end: 368}, {section: "21", start: 388, end: 401}, {section: "32", start: 567, end: 567}, {section: "37", start: 656, end: 657}]
+    implementation_refs: []
+    acceptance:
+      - id: TOOL-009-A1
+        criterion: "真实使用数据证明重复/错误成本，业务规则先用普通知识，工具粒度具安全边界与可验证结果。"
+        evidence_refs: []
+  - id: TOOL-010
+    title: "按需支持 Polars 的本地分析"
+    task: TOOL-03
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "已有计算能力遇到资源或互操作瓶颈时复评。"
+    source: [{section: "16", start: 333, end: 334}, {section: "35", start: 619, end: 619}]
+    implementation_refs: []
+    acceptance:
+      - id: TOOL-010-A1
+        criterion: "有代表样本的性能/互操作证据、锁和分发方案，并通过进程预算测试。"
+        evidence_refs: []
+  - id: WS-001
+    title: "左侧资源、中央对话、右侧通用工作面"
+    task: WS-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "三栏工作空间与 Dock 已存在；飞书导航、富内容和协作完整链路待建设。"
+    source: [{section: "22", start: 405, end: 409}, {section: "25", start: 434, end: 454}, {section: "32", start: 565, end: 565}, {section: "37", start: 653, end: 653}, {section: "conclusion", start: 665, end: 665}]
+    implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts"]
+    acceptance:
+      - id: WS-001-A1
+        criterion: "项目/任务/数据库/文件/飞书按阶段接入，中央智能回答、进度与证据可打开右侧 SQL、数据表、图、脚本、文档、执行和浏览器目标。"
+        evidence_refs: []
+  - id: WS-002
+    title: "复用 WorkbenchReference / Dock Target 作为资源打开合同"
+    task: WS-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "有 Dock target、会话恢复和已有投影；Preview 复用、pin 焦点和四类目标需综合验收。"
+    source: [{section: "25", start: 434, end: 469}, {section: "31", start: 549, end: 549}, {section: "37", start: 653, end: 653}]
+    implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts"]
+    acceptance:
+      - id: WS-002-A1
+        criterion: "双方统一打开 resource/artifact/execution/browser，稳定 tab ID、目标、renderer、标题、pin/preview；重复打开复用 preview，pin 不抢焦点。"
+        evidence_refs: []
+  - id: WS-003
+    title: "草稿、哈希/版本冲突、切换恢复与资源生命周期"
+    task: WS-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "后端已有 hash 检查，Dock 已持久化；草稿、预览和冲突方案需交互验证。"
+    source: [{section: "25", start: 456, end: 469}, {section: "30", start: 531, end: 532}, {section: "31", start: 549, end: 549}]
+    implementation_refs: ["desktop/src/components/resources/FileContent.tsx","dlcs/dbfox.workspace/backend"]
+    acceptance:
+      - id: WS-003-A1
+        criterion: "切换标签保留草稿，会话重启恢复合法面板，越权关闭或拒绝，关标签不删资源；冲突不覆盖已提交版本。"
+        evidence_refs: []
+  - id: WS-004
+    title: "专业结果网格、数据选择与转交分析"
+    task: WS-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "结果页和打开引用已有；复用数据范围、字段、行身份与 Composer 的完整路径待验。"
+    source: [{section: "22", start: 409, end: 409}, {section: "23", start: 421, end: 426}, {section: "25", start: 462, end: 467}, {section: "32", start: 565, end: 565}, {section: "35", start: 612, end: 612}, {section: "36", start: 634, end: 634}]
+    implementation_refs: ["dlcs/dbfox_data/backend/result_view.py","desktop/src/features/workspace/artifacts"]
+    acceptance:
+      - id: WS-004-A1
+        criterion: "TanStack Table/Virtual 按页排序筛选；代码行、字段、行身份、范围及图选区加入同一 Composer；大文件按需分块。"
+        evidence_refs: []
+  - id: DOC-001
+    title: "TXT/SQL/Python 源码读写、选区、Diff，Markdown 预览/源码/编辑"
+    task: WS-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "文本与 Markdown 工作面已有；完整 CodeMirror 编辑、Diff、选区和草稿需验证。"
+    source: [{section: "23", start: 411, end: 426}, {section: "24", start: 428, end: 432}, {section: "35", start: 613, end: 613}, {section: "36", start: 633, end: 633}]
+    implementation_refs: ["desktop/src/components/resources/FileContent.tsx","dlcs/dbfox.workspace/backend"]
+    acceptance:
+      - id: DOC-001-A1
+        criterion: "优先使用现有真实 CodeMirror 6 和 Markdown 适配；同一文件支撑版本保护、编辑 Diff 和行定位；无成熟缺口时沿用当前依赖。"
+        evidence_refs: []
+  - id: DOC-002
+    title: "表格文件的专业读取"
+    task: DATA-02
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已实测 CSV/JSON 筛选与查询、Parquet 字段类型与读数、Excel 工作表范围及公式和缓存值。"
+    source: [{section: "23", start: 417, end: 419}, {section: "24", start: 428, end: 432}, {section: "35", start: 615, end: 615}, {section: "35", start: 617, end: 618}]
+    implementation_refs: ["dlcs/dbfox_data/backend/workbook.py","dlcs/dbfox_data/backend/workbook_view.py","dlcs/dbfox_data/backend/tabular_file.py","dlcs/dbfox_data/frontend/tabular-file.js"]
+    acceptance:
+      - id: DOC-002-A1
+        result: passed
+        criterion: "CSV/JSON 数据检视、筛选和查询；Excel 读取 Sheet/Range、公式与缓存值、样式；Parquet 暴露 schema/预览/分析。"
+        evidence_refs: ["docs/roadmap/evidence/data-02.md"]
+  - id: DOC-003
+    title: "PDF 预览搜索选段及 DOCX 内容理解"
+    task: DOC-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "23", start: 420, end: 421}, {section: "24", start: 428, end: 432}, {section: "35", start: 614, end: 614}, {section: "36", start: 635, end: 635}]
+    implementation_refs: []
+    acceptance:
+      - id: DOC-003-A1
+        criterion: "比较成熟 PDF.js/python-docx 候选，真实 PDF 页定位和 DOCX 正文表格可读取，密码/畸形/超预算文件受控失败。"
+        evidence_refs: []
+  - id: DOC-004
+    title: "图片缩放引用与 HTML 源码及隔离预览"
+    task: DOC-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "FileContent 与 HtmlPreview 路径已在；原图引用、缩放和相关安全回归需补齐。"
+    source: [{section: "23", start: 422, end: 423}, {section: "24", start: 428, end: 432}]
+    implementation_refs: ["desktop/src/components/resources/FileContent.tsx","desktop/main/security.ts"]
+    acceptance:
+      - id: DOC-004-A1
+        criterion: "原生图片视图提供缩放和可追溯引用；不可信 HTML 隔离运行，源码直接可查验，安全门禁覆盖边界。"
+        evidence_refs: []
+  - id: DOC-005
+    title: "按格式拆分 Reader、Renderer、Editor 职责，保护复杂原件"
+    task: DOC-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "24", start: 428, end: 432}, {section: "31", start: 549, end: 549}]
+    implementation_refs: []
+    acceptance:
+      - id: DOC-005-A1
+        criterion: "只为支持且可验证的格式提供编辑；说明 Excel 公式不重算、高级特性无损限制，另存写成果且原文件 hash 保持。"
+        evidence_refs: []
+  - id: FS-001
+    title: "验证 lark-cli、Extension 和 SDK/Event 的实际版本与覆盖"
+    task: FS-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "26", start: 473, end: 475}, {section: "27", start: 477, end: 490}, {section: "35", start: 621, end: 621}, {section: "36", start: 637, end: 638}]
+    implementation_refs: []
+    acceptance:
+      - id: FS-001-A1
+        criterion: "记录文档、消息、多维表/电子表格、云盘、任务、知识、事件的 API 和作用域，结构化输出、安装版本、身份与凭据审计原型可重跑。"
+        evidence_refs: []
+  - id: FS-002
+    title: "飞书 P0 认证、读取与检索"
+    task: FS-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "27", start: 479, end: 490}, {section: "28", start: 494, end: 494}, {section: "28", start: 498, end: 498}, {section: "31", start: 551, end: 551}]
+    implementation_refs: []
+    acceptance:
+      - id: FS-002-A1
+        criterion: "认证状态、文档、知识搜索、消息/任务内容、电子和多维表格及文件按最小权限读取，用户/应用身份区分且秘密无泄漏。"
+        evidence_refs: []
+  - id: FS-003
+    title: "飞书 P0 报告文档创建/更新与消息发送/回复"
+    task: FS-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "27", start: 479, end: 490}, {section: "28", start: 492, end: 498}, {section: "31", start: 551, end: 551}, {section: "32", start: 566, end: 566}, {section: "34", start: 589, end: 589}]
+    implementation_refs: []
+    acceptance:
+      - id: FS-003-A1
+        criterion: "通过一份业务说明加本地数据库分析写回真实飞书文档，未获外发授权拒绝，发送失败可观察且不会重复副作用。"
+        evidence_refs: []
+  - id: FS-004
+    title: "飞书 P1 长连接监听、自动任务接收、去重和恢复"
+    task: FS-04
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "P0 与真实订阅需求成立后复评。"
+    source: [{section: "27", start: 479, end: 490}, {section: "28", start: 492, end: 496}, {section: "31", start: 551, end: 551}]
+    implementation_refs: []
+    acceptance:
+      - id: FS-004-A1
+        criterion: "确认安装版本的 event consume 和 NDJSON/SDK 语义，独立监督服务重连后载入相同事件身份，重复或断点可用。"
+        evidence_refs: []
+  - id: FS-005
+    title: "飞书 P2 定时业务分析"
+    task: FS-04
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "P1 及可重复定时业务用例成立后复评。"
+    source: [{section: "28", start: 496, end: 498}, {section: "32", start: 567, end: 567}]
+    implementation_refs: []
+    acceptance:
+      - id: FS-005-A1
+        criterion: "P1 和真实场景验证后采用已有成熟调度方案，计划触发、恢复、外发授权均可测试。"
+        evidence_refs: []
+  - id: SEC-001
+    title: "默认禁用模型生成 JS/JSX，对 SVG 元素属性执行白名单"
+    task: UI-04
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "29", start: 502, end: 517}, {section: "31", start: 544, end: 544}, {section: "37", start: 655, end: 655}, {section: "04", start: 107, end: 107}, {section: "04", start: 111, end: 111}]
+    implementation_refs: []
+    acceptance:
+      - id: SEC-001-A1
+        criterion: "结构 Schema 拒绝脚本、事件属性、任意外链和危险元素，有效图稳定显示。"
+        evidence_refs: []
+  - id: SEC-002
+    title: "保持 HTML sanitize/隔离及 Electron Context Isolation、Sandbox、窄 IPC、CSP"
+    task: DOC-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "源码已有对应实现，整体验收按任务取证。"
+    source: [{section: "23", start: 419, end: 423}, {section: "29", start: 508, end: 508}, {section: "29", start: 513, end: 513}, {section: "29", start: 517, end: 517}, {section: "36", start: 636, end: 636}]
+    implementation_refs: ["desktop/main/security.ts","desktop/src/components/resources/FileContent.tsx"]
+    acceptance:
+      - id: SEC-002-A1
+        criterion: "检查实际 preload 和窗口配置，受控预览无法取得 Host 权限，保留安全测试。"
+        evidence_refs: []
+  - id: SEC-003
+    title: "图表 Denied Loader、受控数据绑定和受限表达式"
+    task: VIZ-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "源码已有对应实现，整体验收按任务取证。"
+    source: [{section: "29", start: 509, end: 510}, {section: "29", start: 515, end: 517}, {section: "31", start: 545, end: 545}, {section: "36", start: 630, end: 630}]
+    implementation_refs: ["dlcs/dbfox.visualization/backend/validation.py","dlcs/dbfox.visualization/frontend/index.js"]
+    acceptance:
+      - id: SEC-003-A1
+        criterion: "拒绝远程数据、任意网络和非允许表达式，提供有界资源回归和安全配置证据。"
+        evidence_refs: []
+  - id: SEC-004
+    title: "生成 UI 对数据库或工具动作走后端安全门"
+    task: UI-05
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "29", start: 510, end: 515}, {section: "31", start: 544, end: 544}, {section: "37", start: 655, end: 655}]
+    implementation_refs: []
+    acceptance:
+      - id: SEC-004-A1
+        criterion: "直接执行路径被拒绝；权限、审批、资源版本校验与审计覆盖允许、拒绝和取消。"
+        evidence_refs: []
+  - id: PERF-001
+    title: "回答组件数、深度、体积、表达式预算"
+    task: UI-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "29", start: 514, end: 515}, {section: "30", start: 529, end: 534}, {section: "06", start: 182, end: 182}, {section: "07", start: 184, end: 196}]
+    implementation_refs: []
+    acceptance:
+      - id: PERF-001-A1
+        criterion: "有确定阈值和超限回归，坏块不会使整条回答失效，长流和历史恢复有负载证据。"
+        evidence_refs: []
+  - id: PERF-002
+    title: "分块/分页/按需加载大资源及按需读取结果"
+    task: WS-03
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "已有结果请求分页与文件预算；跨数据源和工作面的负载基线未保存。"
+    source: [{section: "11", start: 234, end: 236}, {section: "23", start: 417, end: 426}, {section: "25", start: 467, end: 467}, {section: "30", start: 528, end: 534}]
+    implementation_refs: ["dlcs/dbfox_data/backend/result_view.py","desktop/src/features/workspace/artifacts"]
+    acceptance:
+      - id: PERF-002-A1
+        criterion: "大文件、大查询和大图测试记录首屏、最大批次、取消、内存与释放；预算先测基线，采样有标签。"
+        evidence_refs: []
+  - id: SEC-005
+    title: "工作目录、只读 SQL、内化与进程监督的安全声明有边界"
+    task: TOOL-03
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "已验证工作区路径、会话和代次授权及 Windows Job 进程监督的边界。"
+    source: [{section: "18", start: 362, end: 362}, {section: "29", start: 517, end: 517}, {section: "37", start: 655, end: 655}]
+    implementation_refs: ["engine/local_execution/windows.py","docs/architecture/local-development-execution.md"]
+    acceptance:
+      - id: SEC-005-A1
+        result: passed
+        criterion: "验证逃逸路径受已声明限制，执行风险和既有 OS 权限写入合同；文档准确说明进程监督的范围。"
+        evidence_refs: ["docs/roadmap/evidence/tool-03.md"]
+  - id: ARC-003
+    title: "单一事实源归属与状态分层"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "源码已有对应实现，整体验收按任务取证。"
+    source: [{section: "30", start: 519, end: 534}, {section: "37", start: 654, end: 654}]
+    implementation_refs: ["engine/agent/terminalizer.py","engine/agent/repositories/evidence.py","desktop/src/stores/workspaceStore.ts"]
+    acceptance:
+      - id: ARC-003-A1
+        criterion: "检查 Message/Run、Artifact/Evidence 后端，数据源、文件系统、飞书服务、Dataset 受控文件、持久 UI、图表临时筛选、编辑草稿、提交修改各有唯一 owner；新增目标在其实现任务复验。"
+        evidence_refs: []
+  - id: QA-005
+    title: "建立覆盖十类能力的整体验收与故障回归"
+    task: EVAL-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "31", start: 536, end: 553}, {section: "32", start: 557, end: 569}, {section: "conclusion", start: 673, end: 673}]
+    implementation_refs: []
+    acceptance:
+      - id: QA-005-A1
+        criterion: "内化、Rich Response、恶意 UI、可视化、源权限、只读/取消、Dataset、Workspace、Evidence、飞书各执行当前合入版本的验收。"
+        evidence_refs: []
+  - id: QA-006
+    title: "架构文档、测试、产物和发布范围证据一致"
+    task: EVAL-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "存在发布矩阵和平台 Job；最近必要 CI 红，真实安装/平台结论以专门证据为准。"
+    source: [{section: "31", start: 536, end: 553}, {section: "32", start: 557, end: 569}, {section: "03", start: 61, end: 96}, {section: "conclusion", start: 671, end: 673}]
+    implementation_refs: [".github/workflows/ci.yml",".github/workflows/windows-signed-release.yml","docs/quality/release-validation-matrix.md"]
+    acceptance:
+      - id: QA-006-A1
+        criterion: "重要安全/迁移/Windows 安装烟测有可复跑证据和提交；未验证平台明确标注；目标与当前文档状态一致。"
+        evidence_refs: []
+  - id: EVAL-001
+    title: "毕业设计真实跨源销售变化分析"
+    task: EVAL-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "32", start: 557, end: 569}, {section: "34", start: 575, end: 591}, {section: "37", start: 652, end: 657}, {section: "conclusion", start: 663, end: 669}]
+    implementation_refs: []
+    acceptance:
+      - id: EVAL-001-A1
+        criterion: "真实读取飞书说明、发现数据库和 Excel、核对结构口径、验证并执行 SQL、必要时执行 Python、复算数据质量、生成交互图、富回答与 SQL/文件/文档/Evidence，再用 Workspace 续查并授权发报告。"
+        evidence_refs: []
+  - id: GOV-005
+    title: "资源投入保持六领域覆盖及 Data 与表达同等重要"
+    task: GOV-03
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "在基线审计范围内未确认目标合同。"
+    source: [{section: "33", start: 571, end: 573}, {section: "37", start: 646, end: 657}, {section: "conclusion", start: 667, end: 669}]
+    implementation_refs: []
+    acceptance:
+      - id: GOV-005-A1
+        criterion: "负责人 review 20/25/25/20/10 为计划参考，在阶段评审实际调整并记录原因，进度由验收计算。"
+        evidence_refs: []
+  - id: EVAL-002
+    title: "真实业务的指标体系、完整语义层、治理、行业知识和分析方法"
+    task: EVAL-02
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "真实工作与评测出现指标或领域沉淀需求时复评。"
+    source: [{section: "21", start: 399, end: 401}, {section: "32", start: 567, end: 567}, {section: "35", start: 622, end: 622}, {section: "37", start: 656, end: 657}, {section: "38", start: 659, end: 661}, {section: "01", start: 22, end: 22}, {section: "conclusion", start: 667, end: 667}]
+    implementation_refs: []
+    acceptance:
+      - id: EVAL-002-A1
+        criterion: "先累积实务结果和失败模式，记录重新进入路线的证据与批准，毕业场景无需这些平台。"
+        evidence_refs: []
+  - id: NOGO-001
+    title: "排除行业专用 DLC、通用插件市场及多 Agent 平台"
+    task: GOV-03
+    priority: optional
+    disposition: rejected
+    baseline: decision
+    observation: "当前产品目标排除这些平台；保留第 38 节复评条件。"
+    source: [{section: "19", start: 366, end: 368}, {section: "37", start: 648, end: 649}, {section: "38", start: 661, end: 661}, {section: "01", start: 11, end: 11}, {section: "01", start: 22, end: 22}]
+    implementation_refs: []
+    acceptance:
+      - id: NOGO-001-A1
+        criterion: "审计中将这些范围保留为处置记录；实质变化须以需求证据和负责人决定重新纳入。"
+        evidence_refs: []
+  - id: NOGO-002
+    title: "推迟自研数仓、自研 BI、万能低代码和完整 IDE"
+    task: GOV-03
+    priority: optional
+    disposition: deferred
+    baseline: decision
+    observation: "真实场景无法由已有成熟组件解决时复评。"
+    source: [{section: "16", start: 338, end: 338}, {section: "23", start: 426, end: 426}, {section: "38", start: 661, end: 661}, {section: "01", start: 22, end: 22}, {section: "09", start: 217, end: 217}]
+    implementation_refs: []
+    acceptance:
+      - id: NOGO-002-A1
+        criterion: "以可复用成熟能力承担当前范围，后续基于经批准的业务约束重评。"
+        evidence_refs: []
+  - id: ARC-004
+    title: "Session、Run、Turn 和事件的持久一致性"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "基线有明确源码或验证入口，尚待同一提交的整体验收。"
+    source: [{section: "02", start: 32, end: 40}, {section: "30", start: 519, end: 534}, {section: "37", start: 654, end: 655}]
+    implementation_refs: ["engine/agent/loop.py","engine/agent/terminalizer.py"]
+    acceptance:
+      - id: ARC-004-A1
+        criterion: "同会话 FIFO/lease 串行、跨会话并行、工具结算和终态原子提交，断线与重启通过持久 cursor/snapshot，取消或未知副作用无法重放。"
+        evidence_refs: []
+  - id: SEC-006
+    title: "保留短期令牌和凭据库边界"
+    task: INT-01
+    priority: required
+    disposition: active
+    baseline: existing
+    observation: "基线有明确源码或验证入口，尚待同一提交的整体验收。"
+    source: [{section: "03", start: 55, end: 60}, {section: "29", start: 510, end: 517}, {section: "37", start: 654, end: 655}]
+    implementation_refs: ["desktop/main/engine.ts","engine/security/credential_vault.py","engine/security/credential_lease.py"]
+    acceptance:
+      - id: SEC-006-A1
+        criterion: "验证 loopback 与短期 Token 权威，API Key、密码和完整 DSN 仅经凭据租约使用，不在业务状态、日志、公开错误和前端持久存储中出现。"
+        evidence_refs: []
+  - id: PERF-003
+    title: "跨工作负载的性能与资源预算"
+    task: EVAL-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "已有若干局部预算，缺少跨链路可比证据。"
+    source: [{section: "07", start: 186, end: 196}, {section: "11", start: 234, end: 236}, {section: "25", start: 456, end: 468}, {section: "29", start: 514, end: 517}, {section: "31", start: 536, end: 553}]
+    implementation_refs: []
+    acceptance:
+      - id: PERF-003-A1
+        criterion: "记录低/高吞吐下流的恢复、大结果首屏/内存和释放、Vega 表达式预算、工具时间/字节、取消回收；从实测基线确定阈值，并在验收提交复测。"
+        evidence_refs: []
+  - id: QA-007
+    title: "保留 CI、签名发布和论文实验可复现证据"
+    task: EVAL-01
+    priority: required
+    disposition: active
+    baseline: partial
+    observation: "基线有明确源码或验证入口，尚待同一提交的整体验收。"
+    source: [{section: "31", start: 536, end: 553}, {section: "32", start: 557, end: 569}, {section: "34", start: 575, end: 591}, {section: "conclusion", start: 671, end: 673}]
+    implementation_refs: [".github/workflows/windows-signed-release.yml",".github/workflows/agent-evaluation.yml","verification/bench/composition"]
+    acceptance:
+      - id: QA-007-A1
+        criterion: "记录隔离实验的输入版本、运行命令、指标、允许的数据和重复结果；必要 CI、签名与校验产物和旧数据升级录入同一验收记录。"
+        evidence_refs: []
+tasks:
+  - id: GOV-01
+    milestone: M00
+    title: "审计全文并建立执行台账"
+    depends_on: []
+    read: ["docs/roadmap/data-workspace-technical-roadmap-v2.md","docs/roadmap/ai-development-governance.md","docs/architecture/implementation-map.md"]
+    scope: "docs/roadmap、文档导航、贡献与 Agent 指南"
+    non_goals: "不修改业务行为、迁移和上游原文"
+    constraints: "逐章逐条对照源码、测试、CI，既有实现单列"
+    verification: "复查源区间、ID 双向链接、依赖、冲突和长文覆盖"
+    completion_evidence: "逐章复核记录和代码调研证据"
+    test_refs: ["docs/roadmap/evidence/m00.md"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/m00.md"]
+    review_refs: []
+    merge_refs: []
+  - id: GOV-02
+    milestone: M00
+    title: "将确定性治理检查接入现有 CI"
+    depends_on: []
+    read: ["scripts/ci_changed_paths.py",".github/workflows/ci.yml",".github/pull_request_template.md"]
+    scope: "校验脚本、回归、CI 路由与现有 PR 模板"
+    non_goals: "不另建项目管理系统，不切换 CI 或修改远端规则集"
+    constraints: "沿用锁定 YAML/Pydantic 和现有汇总；源变更保留审批引用"
+    verification: "本地校验与失败样例，PR 只改治理文件也进入必要检查"
+    completion_evidence: "脚本测试结果、分类输出、PR 比对结果"
+    test_refs: ["verification/tests/governance/test_check_roadmap.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/m00.md"]
+    review_refs: []
+    merge_refs: []
+  - id: QA-01
+    milestone: M00
+    title: "恢复现有保留功能的必要工程门禁"
+    depends_on: []
+    read: [".github/workflows/ci.yml",".github/workflows/agent-evaluation.yml","docs/quality/engineering-gates.md","desktop/package.json"]
+    scope: "从失败命令和 SHA 入手，按独立根因拆 PR，修当前权威实现和锁"
+    non_goals: "不引入新业务能力、跳过失败或放宽门禁"
+    constraints: "保留鉴权、SQL、依赖哈希、SDK 和发布安全合同，遇真实 provider/签名环境隔离记录"
+    verification: "执行原 Job 命令，补失败根因回归，复跑必要 CI、Windows、Frozen 检查；新增或升级制品核对锁、许可证、依赖漏洞和实际分发证据"
+    completion_evidence: "记录每个失败 job、修复提交和重跑链接"
+    test_refs: ["verification/tests/system/test_engineering_contracts.py","verification/tests/system/test_dependency_governance.py"]
+    history: ["planned","ready","in_progress"]
+    evidence_refs: ["docs/roadmap/evidence/qa-01.md"]
+    review_refs: []
+    merge_refs: []
+  - id: QA-02
+    milestone: M00
+    title: "用旧版数据建立兼容与回滚基线"
+    depends_on: ["GOV-01","GOV-02"]
+    local_gates: {GOV-01: [GOV-001-A1, GOV-002-A1], GOV-02: [GOV-003-A1]}
+    read: ["docs/quality/release-validation-matrix.md","docs/architecture/implementation-map.md","engine/migrations/versions","engine/product_modules.py"]
+    scope: "发布归档索引、迁移与旧会话/工件夹具和验证"
+    non_goals: "不迁移用户真实数据，不删历史 Bundle 或私有目录"
+    constraints: "基线用隔离副本与明确的旧版本，校验身份、所有权和完整性"
+    verification: "新库/旧库 upgrade、alembic check 和历史打开；错误时原数据可恢复"
+    completion_evidence: "旧版身份、夹具来源、升级前后结果和回滚记录"
+    test_refs: ["verification/tests/system/test_workspace_data_migration.py","verification/tests/system/test_data_dlc_state_migration.py"]
+    history: ["planned","ready","in_progress"]
+    evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+    review_refs: []
+    merge_refs: []
+  - id: GOV-03
+    milestone: M00
+    title: "独立审查并决定治理基线是否退出"
+    depends_on: ["QA-01","QA-02"]
+    read: ["docs/roadmap/requirements.yaml","docs/roadmap/status.md","docs/roadmap/evidence/m00.md"]
+    scope: "核对全文、基线缺口和负责人决定"
+    non_goals: "不启动 M01 产品实现"
+    constraints: "记录尚未达成的门禁、暂缓项和批复，确认 Git 合入证据"
+    verification: "第三方按原文抽样、复算指标、确认 CI 和回滚记录及阶段顺序；抽查复用选型证据，Runtime 整体替换另按现有 ADR 和解冻流程审查"
+    completion_evidence: "独立审查结论、负责人批复和合入 SHA"
+    test_refs: ["docs/roadmap/evidence/m00.md"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: INT-01
+    milestone: M01
+    title: "验证并收敛三内置模块装配"
+    depends_on: []
+    read: ["engine/product_modules.py","engine/runtime_composition.py","desktop/src/features/dlc/extensionLoader.ts","docs/architecture/core-kernel-constitution.md"]
+    scope: "三模块装配、现有贡献注册和边界测试"
+    non_goals: "不改 Agent Loop，不移动目录求整齐"
+    constraints: "保留 stable contribution identity、领域隔离、owner 和事务"
+    verification: "产品在空扩展存储运行；依赖图、真实运行与注册测试"
+    completion_evidence: "启动与三模块调用记录、依赖图、回归结果"
+    test_refs: ["verification/tests/system/test_builtin_registry_contract.py","verification/tests/system/test_dlc_activation_api.py"]
+    history: ["planned","ready","in_progress","implemented"]
+    evidence_refs: ["docs/roadmap/evidence/int-01.md"]
+    review_refs: []
+    merge_refs: []
+  - id: INT-02
+    milestone: M01
+    title: "退役 Ecommerce 和多余动态 DLC 产品路径"
+    depends_on: ["INT-01"]
+    local_gates: {INT-01: [INT-001-A2]}
+    read: ["desktop/src/features/settings/DlcCenter.tsx","desktop/src/features/dlc/extensionLoader.ts","engine/runtime_composition.py","docs/architecture/core-kernel-constitution.md"]
+    scope: "按退役策略撤销入口、配套装配和不再需要的 SDK 表面"
+    non_goals: "不删除旧数据，不增加长期双轨"
+    constraints: "先确认外部签名包/SDK 处置与 Core 解冻需要，保留安全边界和历史身份"
+    verification: "验证入口退役、保留模块正常、旧数据政策有效，拒绝非法包"
+    completion_evidence: "迁移/处置决策、负向与升级证据"
+    test_refs: ["verification/tests/system/test_dlc_lifecycle_api.py","verification/tests/system/test_dlc_sdk_cli.py"]
+    history: ["planned","ready","in_progress","implemented"]
+    evidence_refs: ["docs/roadmap/evidence/int-02.md"]
+    review_refs: []
+    merge_refs: []
+  - id: INT-03
+    milestone: M01
+    title: "对合入版本验收新装、升级与无外部包"
+    depends_on: ["INT-02"]
+    local_gates: {INT-02: [INT-002-A2, INT-003-A2, INT-004-A2]}
+    read: ["docs/quality/release-validation-matrix.md","build_sidecar.py",".github/workflows/windows-signed-release.yml"]
+    scope: "发布测试与当前文档/归档"
+    non_goals: "不宣布未实测平台支持"
+    constraints: "用隔离旧数据和产物校验路径，保留回滚基线"
+    verification: "Windows Frozen 安装真实烟测及三模块均可用，验证旧版启动和历史数据"
+    completion_evidence: "签名/构建/安装产物链接、测试和回滚结果"
+    test_refs: ["verification/tests/system/test_build_sidecar.py","verification/tests/system/test_dlc_packaged_e2e_fixture.py"]
+    history: ["planned","ready","in_progress"]
+    evidence_refs: ["docs/roadmap/evidence/int-03.md"]
+    review_refs: []
+    merge_refs: []
+  - id: DATA-01
+    milestone: M02
+    title: "收敛数据源身份与能力声明"
+    depends_on: ["INT-03"]
+    local_gates: {INT-03: [QA-004-A2]}
+    read: ["dlcs/dbfox_data/backend/connection.py","dlcs/dbfox_data/backend/workbench.py","docs/architecture/data-sql-results.md"]
+    scope: "支持来源的元数据、生命周期、权限和 DataFrame 合同"
+    non_goals: "不强行给所有源 SQL 或写权限"
+    constraints: "复用 DataConnectionBoundary、Catalog、SQLAlchemy 和 sqlglot，资源代次与 vault 约束保持"
+    verification: "真实数据库和工作簿验证能力差异、权限、连接/取消"
+    completion_evidence: "适配决策、端到端和负向结果"
+    test_refs: ["verification/tests/system/test_data_generation_fencing.py","verification/tests/system/test_workbook_analysis.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/data-01.md"]
+    review_refs: []
+    merge_refs: []
+  - id: DATA-02
+    milestone: M02
+    title: "接入结构化文件的检视、查询与数据合同"
+    depends_on: ["DATA-01"]
+    local_gates: {DATA-01: [DATA-001-A1, DATA-002-A1]}
+    read: ["dlcs/dbfox_data/backend/workbook.py","dlcs/dbfox_data/backend/workbook_query.py","docs/architecture/data-sql-results.md"]
+    scope: "CSV/JSON/Parquet/Excel 读取和有界推断"
+    non_goals: "不预先做 ClickHouse 或任意 API"
+    constraints: "比较 DuckDB 原生读取和既有 Workbook，限制外部访问、限制 schema 探测预算"
+    verification: "真实文件范围、坏文件、取消、格式与类型测试"
+    completion_evidence: "使用样本、预算和适配取舍"
+    test_refs: ["verification/tests/system/test_workbook_regions.py","verification/tests/system/test_workbook_product_flow.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/data-02.md"]
+    review_refs: []
+    merge_refs: []
+  - id: DATA-03
+    milestone: M02
+    title: "受控数据集物化和导出生命周期"
+    depends_on: ["DATA-02"]
+    local_gates: {DATA-02: [DATA-003-A1, DOC-002-A1]}
+    read: ["dlcs/dbfox_data/backend/result_view.py","dlcs/dbfox_data/backend/sql/execution/csv_export.py","dlcs/dbfox.visualization/backend/authored_dataset.py"]
+    scope: "物化文件、来源元数据、保留与 Representation"
+    non_goals: "不强制 Arrow，不让 Agent state 持久化行"
+    constraints: "仅授权输入和输出路径，使用原子发布与可审计清理，禁止无授权 DuckDB 外部 I/O"
+    verification: "验证 Hash、来源、跨工具读取、取消/失败清理和恶意来源拒绝"
+    completion_evidence: "沙箱/权限说明、测试和生成文件元数据"
+    test_refs: ["verification/tests/system/test_sql_backed_view.py","verification/tests/system/test_dbfox_visualization_dlc_package.py","verification/tests/system/test_dataset_materialization.py","verification/tests/system/test_cross_source_release_review.py"]
+    history: ["planned","ready","in_progress","blocked"]
+    pause_reason: "DATA-005-A3 等待真实授权飞书空间与 FS-02 只读接入；本地验收已通过，后续任务可依批准的本地验收继续。"
+    evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+    review_refs: []
+    merge_refs: []
+  - id: TOOL-01
+    milestone: M02
+    title: "补齐授权资源发现与文件操作"
+    depends_on: ["INT-03"]
+    local_gates: {INT-03: [QA-004-A2]}
+    read: ["engine/tools/builtin/project_resources.py","dlcs/dbfox.workspace/backend","docs/architecture/agent-tool-context-memory-contract.md"]
+    scope: "最小资源与文件工具能力、文件操作合同"
+    non_goals: "不复制既有工具，不改 wire 名只求整齐"
+    constraints: "保持路径 containment、代次、原子修改和 Invocation Policy"
+    verification: "读取搜索编辑移动组合，验证越界、哈希冲突和权限恢复"
+    completion_evidence: "工具快照差异、实际文件操作记录"
+    test_refs: ["verification/tests/system/test_workspace_mutation_safety.py","verification/tests/system/test_resource_seam_closure.py","verification/tests/system/test_local_execution.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/tool-01.md"]
+    review_refs: []
+    merge_refs: []
+  - id: TOOL-02
+    milestone: M02
+    title: "补齐 Workbook、SQL、Result、Dataset 原子链"
+    depends_on: ["DATA-03"]
+    local_gates: {DATA-03: [DATA-005-A1, DATA-005-A2, DATA-006-A1]}
+    read: ["dlcs/dbfox_data/backend/workbook_tools.py","dlcs/dbfox_data/backend/result_tool.py","dlcs/dbfox_data/backend/sql_admission.py"]
+    scope: "原子能力空缺及统一组合验收"
+    non_goals: "不引入场景专用分析流程"
+    constraints: "SQL 必需验证 Artifact，范围和导出按原有 authority"
+    verification: "真实数据库与工作簿查询、取消、检视/画像/物化/导出和失败"
+    completion_evidence: "受控 Run 的 invocation 与输出元数据"
+    test_refs: ["verification/tests/system/test_guardrail.py","verification/tests/system/test_workbook_product_flow.py","verification/tests/system/test_cross_source_release_review.py","verification/tests/system/test_workbook_regions.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+    review_refs: []
+    merge_refs: []
+  - id: TOOL-03
+    milestone: M02
+    title: "验收受控本地 Python 数据分析"
+    depends_on: ["INT-03"]
+    local_gates: {INT-03: [QA-004-A2]}
+    read: ["engine/local_execution/tools.py","docs/architecture/local-development-execution.md","engine/tools/builtin/registry.py"]
+    scope: "监督已有命令工具和可复现 Python 分析环境"
+    non_goals: "不做通用托管 IDE 或新执行器"
+    constraints: "明确进程权限、外部依赖、禁止副作用自动重放"
+    verification: "真进程 start/inspect/stdin/stop/result，可复算统计，超限终止与关闭回收，记录授权解释器、上游版本及可重建依赖锁"
+    completion_evidence: "平台命令、样本和已知隔离约束"
+    test_refs: ["verification/tests/system/test_local_execution.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/tool-03.md"]
+    review_refs: []
+    merge_refs: []
+  - id: UI-01
+    milestone: M03
+    title: "完成 Rich Response 协议适配调研"
+    depends_on: ["GOV-03"]
+    read: ["engine/agent/response.py","desktop/src/features/conversation/conversationStreamRuntime.ts","desktop/src/features/workspace/queryResult/MarkdownContent.tsx"]
+    scope: "小型受控原型与协议 ADR"
+    non_goals: "不替换 Python Harness，不引入生产 JS 执行"
+    constraints: "优先验证直接接入官方 A2UI 协议、SDK 和 React Renderer，比较既有结构与 Vercel 流方案"
+    verification: "记录协议版本、多块流和恢复、CSP、动作权限与适配成本，再确定选型"
+    completion_evidence: "版本、对照和可重放原型结果"
+    test_refs: ["desktop/src/features/conversation/__tests__/conversationStreamRuntime.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: UI-02
+    milestone: M03
+    title: "交付版本化内容结构和可恢复流"
+    depends_on: ["UI-01","INT-03"]
+    read: ["engine/agent/response.py","engine/agent/terminalizer.py","engine/agent/artifact_embed.py","desktop/src/features/conversation/conversationStreamRuntime.ts"]
+    scope: "后端 Schema/终态验证、生成合同、前端投影"
+    non_goals: "不新增传输或双写完整消息"
+    constraints: "稳定块 ID，引用授权、大小/深度和错误隔离，旧 Markdown 可读"
+    verification: "畸形块、拆片乱序、断流、刷新、重启、引用、历史和预算"
+    completion_evidence: "协议样例、生成 API diff、前后端共用证据"
+    test_refs: ["verification/tests/agent_core/test_terminal_transaction.py","desktop/src/features/conversation/__tests__/conversationStreamRuntime.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: UI-03
+    milestone: M03
+    title: "交付响应式布局和表达组件"
+    depends_on: ["UI-02"]
+    read: ["desktop/src/features/workspace/queryResult/MarkdownContent.tsx","docs/ui.md","docs/dbfox-quiet-workbench-design.md"]
+    scope: "可信 React 组件目录和回答渲染"
+    non_goals: "不改 Dock 生命周期或图表内核"
+    constraints: "语义、可访问性、主题、受控 props，解释块不产生无用工件"
+    verification: "在同一条回答验证多个布局与组件、键盘、主题、窄宽屏和历史重开"
+    completion_evidence: "组件清单、截图与前端测试"
+    test_refs: ["desktop/src/features/workspace/queryResult/__tests__/MarkdownContent.render.test.tsx"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: UI-04
+    milestone: M03
+    title: "交付有界 SVG 图形块"
+    depends_on: ["UI-02"]
+    read: ["engine/agent/response.py","desktop/main/security.ts","desktop/src/features/workspace/artifacts/ArtifactViewHost.tsx"]
+    scope: "图形 schema、安全验证和 React 图形渲染"
+    non_goals: "不提供任意 SVG/JS、独立绘图产品或替换 Vega"
+    constraints: "白名单与 URL 拒绝，有界坐标和元素，静态主题/SSE 恢复"
+    verification: "基本图形、连接线、缩放、主题、脚本与外链拒绝、失效块隔离；确有标准图缺口时验证 Mermaid 输出的同一 SVG 净化边界"
+    completion_evidence: "安全回归、截图和重启结果"
+    test_refs: ["desktop/src/__tests__/csp-security.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: UI-05
+    milestone: M03
+    title: "交付受控控件与交互路由"
+    depends_on: ["UI-03","EVD-01"]
+    read: ["engine/tools/builtin/registry.py","engine/api/workbench.py","desktop/src/features/resources/openWorkbenchReference.ts"]
+    scope: "声明式本地交互和授权后端动作"
+    non_goals: "不执行模型提供的 JS/SQL 或直接 invoke 工具"
+    constraints: "后端重验、显式确认、副作用幂等边界、输入预算"
+    verification: "键盘与鼠标控制、本地动作不发网络、无授权拒绝、批准审计"
+    completion_evidence: "操作记录、拒绝和重放测试"
+    test_refs: ["verification/tests/system/test_workbench_presentation.py"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: VIZ-01
+    milestone: M03
+    title: "验证 Vega 内置及统计来源语义"
+    depends_on: ["DATA-01","UI-02"]
+    read: ["dlcs/dbfox.visualization/backend/validation.py","dlcs/dbfox.visualization/frontend/index.js","docs/architecture/artifact-representation-visualization.md"]
+    scope: "现有图表、统计范围元数据、受限执行和导出"
+    non_goals: "不自研图表或增加重叠统计库"
+    constraints: "复用 Vega-Lite、Vega 和现有 CSP 解释器，图只绑定受控 Representation，聚合在业务数据源或本地计算引擎"
+    verification: "500 行页与整体对照、真实/演示标识、单位/空值、危险规格拒绝"
+    completion_evidence: "来源与聚合证据、图表导出和安全结果"
+    test_refs: ["verification/tests/system/test_dbfox_visualization_dlc_package.py","desktop/src/features/dlc/__tests__/dbfoxVisualizationFixture.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: VIZ-02
+    milestone: M03
+    title: "增强图表选区与可验证配置修订"
+    depends_on: ["VIZ-01"]
+    read: ["dlcs/dbfox.visualization/frontend/index.js","dlcs/dbfox.visualization/backend/tool.py"]
+    scope: "Vega 信号与交互、配置编辑和修订"
+    non_goals: "不改变现有 Artifact 历史或另建图表系统"
+    constraints: "选区有界、来源绑定，真实修改重新验证"
+    verification: "地区合计示例、多选/重置、区间/图例/轴、编辑历史及导出"
+    completion_evidence: "交互录像或截图，来源和拒绝测试"
+    test_refs: ["desktop/src/features/dlc/__tests__/dbfoxVisualizationFixture.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: EVD-01
+    milestone: M03
+    title: "统一正文引用和工作面定位合同"
+    depends_on: ["INT-03"]
+    local_gates: {INT-03: [QA-004-A2]}
+    read: ["engine/agent/evidence.py","engine/agent/response.py","sdk/frontend/index.d.ts","desktop/src/features/resources/openWorkbenchReference.ts"]
+    scope: "版本化资源、Artifact、Evidence 定位、链接和摘要"
+    non_goals: "不另建引用协议或把普通展示都变成 Artifact"
+    constraints: "归属与来源必需验证，稳定 locator 对历版本兼容"
+    verification: "真实文件行/单元/查询列/图表选择与文档块，测试越权或陈旧引用"
+    completion_evidence: "引用归属和实际导航结果"
+    test_refs: ["verification/tests/agent_core/test_terminal_transaction.py","desktop/src/features/resources/__tests__/openWorkbenchReference.test.ts"]
+    history: ["planned","ready","in_progress"]
+    evidence_refs: ["docs/roadmap/evidence/evd-01.md"]
+    review_refs: []
+    merge_refs: []
+  - id: EVD-02
+    milestone: M03
+    title: "分层 SQL 展示和安全编辑执行"
+    depends_on: ["EVD-01","TOOL-02"]
+    read: ["dlcs/dbfox_data/backend/sql_admission.py","dlcs/dbfox_data/backend/workbench.py","desktop/src/features/workspace/artifacts/sqlDisplayFormatter.ts"]
+    scope: "SQL 元数据卡、详情、受控编辑器和结果交互"
+    non_goals: "不覆盖历史 SQL、不加第二执行链"
+    constraints: "Explain 与执行遵守只读验证、代次和取消；导出审计"
+    verification: "完整卡片交互，历史编辑新身份，未经验证/过期 SQL 拒绝"
+    completion_evidence: "工作面截图、真实 SQL 记录和取消结果"
+    test_refs: ["verification/tests/system/test_guardrail.py","desktop/src/features/workspace/artifacts/__tests__/sqlDisplayFormatter.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: EVD-03
+    milestone: M03
+    title: "验证证据与结论和历史一致性"
+    depends_on: ["EVD-01","DATA-03"]
+    read: ["engine/agent/evidence.py","engine/agent/terminalizer.py","dlcs/dbfox_data/backend/result_view.py"]
+    scope: "观察、快照、复查的 UI 和证据验证"
+    non_goals: "不据引用存在自动通过，不建指标 DSL"
+    constraints: "计算与业务口径分开，保留版本和观察时间，使用确定性复算"
+    verification: "旧值/当前值分歧、错误计算、口径变更和缺引用负例"
+    completion_evidence: "原始观察、带版本口径和复算证据"
+    test_refs: ["verification/tests/system/test_cross_source_release_review.py","verification/tests/agent_core/test_terminal_transaction.py"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: WS-01
+    milestone: M04
+    title: "统一 Workbench 资源打开、聚焦、标签复用"
+    depends_on: ["EVD-01","TOOL-01"]
+    read: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts","desktop/src/features/resources/openWorkbenchReference.ts","docs/architecture/workbench-content.md"]
+    scope: "三栏资源与响应联动，标签/授权导航"
+    non_goals: "不引入第二 Dock 或每格式独立标签模型"
+    constraints: "保持同一 nav owner、版本与会话归属，操作授权"
+    verification: "Agent 与用户打开四类目标，预览复用、固定标签与切换"
+    completion_evidence: "端到端导航与 stale/拒绝证据"
+    test_refs: ["verification/tests/system/test_workbench_presentation.py","desktop/src/stores/__tests__/workspaceStore.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: WS-02
+    milestone: M04
+    title: "补齐源码编辑、草稿与冲突保护"
+    depends_on: ["WS-01"]
+    read: ["desktop/src/components/resources/FileContent.tsx","desktop/src/stores/workspaceStore.ts","dlcs/dbfox.workspace/backend"]
+    scope: "复用 CodeMirror、预览、Markdown 和安全提交"
+    non_goals: "不做全功能 IDE，不卖无损 Excel 编辑"
+    constraints: "草稿和已提交版本单独 owner，哈希冲突禁止覆盖，原件受保护"
+    verification: "回归选区、Diff、切会话、重启、并行改、关闭资源"
+    completion_evidence: "编辑操作日志、原文件 hash、真实媒体截图"
+    test_refs: ["verification/tests/system/test_workspace_mutation_safety.py","desktop/src/components/resources/__tests__/FileContent.test.tsx"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: WS-03
+    milestone: M04
+    title: "强化专业数据网格、选区与大资源交互"
+    depends_on: ["WS-01","EVD-02"]
+    read: ["dlcs/dbfox_data/backend/result_view.py","desktop/src/features/workspace/artifacts","docs/specs/data-grid.md"]
+    scope: "分页、筛选、排序、虚拟化、分块与续查交接"
+    non_goals: "不把完整结果复制到持久消息或 Store"
+    constraints: "TanStack 与既有结果合同，版本变化拒绝，释放旧页面"
+    verification: "同一 DataFrame 有界大样本记录内存、首屏、滚动、取消和选区身份；出现可重复的缺口时比较 AG Grid Community"
+    completion_evidence: "负载测量、交互及来源恢复证据"
+    test_refs: ["verification/tests/system/test_agent_results_api.py"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: DOC-01
+    milestone: M04
+    title: "增加经选择的阅读器、图片和隔离 HTML"
+    depends_on: ["WS-01"]
+    read: ["desktop/src/components/resources/FileContent.tsx","desktop/main/security.ts","docs/architecture/workbench-content.md"]
+    scope: "PDF、DOCX、图片及 HTML Reader/Renderer"
+    non_goals: "不把阅读器变通用任意代码执行器"
+    constraints: "成熟解析器与阅读器优先，在 Reader 与 Renderer 边界最小适配，约束内容、大小和跨资源访问"
+    verification: "PDF 页/搜索/选区、DOCX 表和定位保真、图片缩放、解析预算、隔离 HTML 和畸形输入"
+    completion_evidence: "选型依据、样本、CSP 与 UI 结果"
+    test_refs: ["desktop/src/components/resources/__tests__/FileContent.test.tsx","desktop/main/__tests__/security.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: DOC-02
+    milestone: M04
+    title: "补齐专业文档工具及安全提交"
+    depends_on: ["DOC-01","WS-02"]
+    read: ["dlcs/dbfox.workspace/backend","dlcs/dbfox_data/backend/workbook.py","engine/tools/builtin/registry.py"]
+    scope: "文档读搜、创建与受控编辑/另存"
+    non_goals: "不承诺公式重算或全格式编辑"
+    constraints: "复用成熟解析与编辑能力，按 Reader、Renderer、Editor 的真实边界维护权限与来源"
+    verification: "真实文档编读搜、定位保真、提交冲突和复杂 Excel 原件 hash 回归"
+    completion_evidence: "格式能力表、操作记录、回归结果"
+    test_refs: ["verification/tests/system/test_workspace_mutation_safety.py","verification/tests/system/test_workbook_regions.py"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: VIZ-03
+    milestone: M04
+    title: "绑定图表、数据、对话与多图联动"
+    depends_on: ["VIZ-02","WS-03"]
+    read: ["dlcs/dbfox.visualization/frontend/index.js","desktop/src/features/resources/openWorkbenchReference.ts","docs/architecture/workbench-content.md"]
+    scope: "有界选区引用、数据刷新和联动"
+    non_goals: "不从 UI 直接执行 SQL、不复制结果像素或行"
+    constraints: "区分本地交互、Data Request、Reference、Agent Action"
+    verification: "两图和结果联动以及发送 Agent；版本变化和越权负例"
+    completion_evidence: "选区 payload、用户交互和受控 Run 证据"
+    test_refs: ["desktop/src/features/dlc/__tests__/dbfoxVisualizationFixture.test.ts"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: FS-01
+    milestone: M05
+    title: "完成飞书官方 CLI、Extension 与 SDK 原型"
+    depends_on: ["GOV-03"]
+    read: ["engine/local_execution/broker.py","engine/security/credential_vault.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
+    scope: "隔离企业测试空间的原型和 ADR"
+    non_goals: "不暴露真实凭据、不封装数百 API"
+    constraints: "确定官方版本/权限/分发、输出合同和许可证"
+    verification: "最小权限原型及 scope 差异矩阵，失败与审计证据"
+    completion_evidence: "版本、命令、安全结论与选型 ADR"
+    test_refs: []
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: FS-02
+    milestone: M05
+    title: "接入飞书 P0 认证和只读数据"
+    depends_on: ["FS-01","DOC-01","DATA-03"]
+    local_gates: {DATA-03: [DATA-005-A1, DATA-005-A2, DATA-006-A1]}
+    read: ["engine/security/credential_vault.py","engine/tools/builtin/registry.py","desktop/src/features/resources/ProjectWorkbench.tsx"]
+    scope: "状态、授权、只读工具和来源工作面"
+    non_goals: "不启动事件平台或默认允许外发"
+    constraints: "认证保存在 vault，文档/知识/消息/任务/表格/文件按 scope 授权"
+    verification: "组织隔离环境读取、权限不足、失效、各字段和分页预算"
+    completion_evidence: "脱敏记录、原始版本与拒绝测试"
+    test_refs: []
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: FS-03
+    milestone: M05
+    title: "验证报告交付和授权外发"
+    depends_on: ["FS-02","EVD-03"]
+    read: ["engine/tools/builtin/registry.py","engine/agent/evidence.py","docs/architecture/agent-runtime.md"]
+    scope: "创建更新报告、发/回复消息的批准和安全结算"
+    non_goals: "不新增定时/自动大规模出站"
+    constraints: "明确确认绑定目的地、用户/应用身份、数据指纹；未知副作用禁重放"
+    verification: "正例真实写回、拒绝、失败、断线和重复请求"
+    completion_evidence: "脱敏远端结果链接、授权和端到端记录"
+    test_refs: []
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: FS-04
+    milestone: M05
+    title: "按需验证事件和调度扩展"
+    depends_on: ["FS-03"]
+    read: ["engine/local_execution/broker.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
+    scope: "独立监督与有界事件去重、恢复设计"
+    non_goals: "不绑定某次 Run，不自研调度平台"
+    constraints: "有业务触发才分开 P1/P2 任务，权限沿用 P0"
+    verification: "长连接中断与重放、定时恢复及授权审计"
+    completion_evidence: "实际事件版本、重复数、恢复时延"
+    test_refs: []
+    history: ["planned","deferred"]
+    pause_reason: "先完成 P0，取得真实订阅或定时任务需求后重新评审。"
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: EVAL-01
+    milestone: M06
+    title: "执行真实跨来源毕业设计与系统验收"
+    depends_on: ["DOC-02","VIZ-03","FS-03","TOOL-03","UI-05","EVD-03"]
+    read: ["verification/bench/composition","docs/quality/agent-evaluation-methodology.md","docs/quality/release-validation-matrix.md",".github/workflows/agent-evaluation.yml"]
+    scope: "以生产 Harness 串联飞书、Excel、数据库、SQL、图表、响应、证据、Dock、交付"
+    non_goals: "不使用 Mock 或假截图替代真实验收"
+    constraints: "复用生产链和已有 bench，区分真实与测试数据，控制外发和密钥"
+    verification: "十一条业务检查及安全、迁移、打包、负载和恢复回归"
+    completion_evidence: "数据摘要、版本、评分、截图、审查与交付证据"
+    test_refs: ["verification/tests/system/test_cross_source_release_review.py","verification/tests/bench/test_data_workspace_composition_bench.py"]
+    history: ["planned"]
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: EVAL-02
+    milestone: M06
+    title: "基于真实结果决定后续专业化"
+    depends_on: ["EVAL-01"]
+    read: ["docs/roadmap/data-workspace-technical-roadmap-v2.md","docs/quality/agent-evaluation-methodology.md"]
+    scope: "真实场景频率、失误和收益的跟踪"
+    non_goals: "不提前实现行业模块、语义平台或模板引擎"
+    constraints: "业主决策和量化数据才触发进一步任务"
+    verification: "给出既有 SQL/Python/文档操作的对照和阶段决策"
+    completion_evidence: "真实场景统计、成本与被批准的决策"
+    test_refs: []
+    history: ["planned","deferred"]
+    pause_reason: "等真实业务和毕业设计验收，按可复现的质量与频率数据决定。"
+    evidence_refs: []
+    review_refs: []
+    merge_refs: []

@@ -25,12 +25,12 @@ PREVIEW_MAX_COLUMNS = 128
 PREVIEW_MAX_WORKBOOK_CELLS = 125_000
 
 
-class WorkbookViewInput(BaseModel):
+class AttachmentViewInput(BaseModel):
     attachment_id: str = Field(min_length=1, max_length=128)
     source_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
-class WorkbookSheetInput(WorkbookViewInput):
+class WorkbookSheetInput(AttachmentViewInput):
     sheet: str = Field(min_length=1, max_length=128)
 
 
@@ -125,14 +125,19 @@ def preview(source: AttachmentResourceHandle, sheet: str) -> dict:
             cached.close()
 
 
+def resolve_session_attachment(data, context, *, error_code: str) -> AttachmentResourceHandle:
+    reference = next((ref for ref in context.resource_refs if ref.kind == ATTACHMENT_RESOURCE_KIND and ref.id == data.attachment_id and ref.version == data.source_hash), None)
+    if reference is None or context.session_id is None:
+        raise DlcOperationError(code=error_code, message="附件不属于指定会话或版本无效。", status_code=404)
+    source = context.resource(reference)
+    if not isinstance(source, AttachmentResourceHandle) or source.session_id != context.session_id:
+        raise DlcOperationError(code=error_code, message="附件不可用。", status_code=404)
+    return source
+
+
 def register_workbook_views(host) -> None:
     def invoke(data, context):
-        reference = next((ref for ref in context.resource_refs if ref.kind == ATTACHMENT_RESOURCE_KIND and ref.id == data.attachment_id and ref.version == data.source_hash), None)
-        if reference is None or context.session_id is None:
-            raise DlcOperationError(code="WORKBOOK_UNAVAILABLE", message="附件不属于指定会话或版本无效。", status_code=404)
-        source = context.resource(reference)
-        if not isinstance(source, AttachmentResourceHandle) or source.session_id != context.session_id:
-            raise DlcOperationError(code="WORKBOOK_UNAVAILABLE", message="附件不可用。", status_code=404)
+        source = resolve_session_attachment(data, context, error_code="WORKBOOK_UNAVAILABLE")
         try:
             result = preview(source, data.sheet) if isinstance(data, WorkbookSheetInput) else metadata(source)
             if len(json.dumps({"data": result}, ensure_ascii=False).encode()) > PREVIEW_MAX_BYTES:
@@ -141,6 +146,6 @@ def register_workbook_views(host) -> None:
         except ToolInputError as exc:
             raise DlcOperationError(code="WORKBOOK_PREVIEW_UNAVAILABLE", message=str(exc)[:500], status_code=409) from None
 
-    for name, model, maximum in (("workbooks.metadata", WorkbookViewInput, 32_768), ("workbooks.preview", WorkbookSheetInput, PREVIEW_MAX_BYTES)):
+    for name, model, maximum in (("workbooks.metadata", AttachmentViewInput, 32_768), ("workbooks.preview", WorkbookSheetInput, PREVIEW_MAX_BYTES)):
         host.operations.register(DlcOperationSpec(name=name, input_model=model, output_model=WorkbookViewOutput,
                                                  handler=invoke, scope="session", capabilities=("filesystem_read",), max_output_bytes=maximum))

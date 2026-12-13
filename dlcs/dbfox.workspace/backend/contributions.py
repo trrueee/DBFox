@@ -51,6 +51,7 @@ from .contracts import (
     ProjectFileWriteInput,
     WorkspaceBinding,
     WorkspaceCodePatchPayload,
+    WorkspaceFileLineSnapshotPayload,
     WorkspaceFileSnapshotPayload,
 )
 from .service import (
@@ -149,13 +150,14 @@ class WorkspaceFileReadTool(BaseTool[FileReadInput, FileReadOutput]):
     name = "file_read"
     group = "workspace"
     description = (
-        "Read a UTF-8 file in Unicode character ranges. Offset and limit count characters, not lines or bytes. "
+        "Read a UTF-8 file. Use line_range with start and end for an exact, citable range of lines. "
+        "Otherwise offset and limit count Unicode characters. "
         "Omit limit for small files. If content_truncated is true, continue using next_offset. "
         "Content preserves the file's line endings; use exact anchors when editing."
     )
     input_model = FileReadInput
     output_model = FileReadOutput
-    version = "3"
+    version = "4"
     policy = ToolPolicy(risk_level="safe", requires_approval=False)
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -178,22 +180,27 @@ class WorkspaceFileReadTool(BaseTool[FileReadInput, FileReadOutput]):
         workspace_ref = _scope(context)
         workspace_id = str(workspace_ref.id)
         workspace_version = str(workspace_ref.version or "")
+        payload: dict[str, object] = {
+            "relativePath": snapshot.relative_path,
+            "sizeBytes": snapshot.size_bytes,
+            "sha256": snapshot.sha256,
+            "truncated": snapshot.truncated,
+            "workspaceId": workspace_id,
+            "workspaceVersion": workspace_version,
+        }
+        summary = f"Read {snapshot.size_bytes} bytes from {snapshot.relative_path}"
+        if input.line_range is not None:
+            payload["lineRange"] = input.line_range.model_dump()
+            summary = f"Read lines {input.line_range.start}–{input.line_range.end} of {snapshot.relative_path}"
         return ToolOutcome(
             output=output,
             artifacts=(ArtifactDraft(
                 key="snapshot",
                 type=FILE_SNAPSHOT,
-                schema_version=1,
+                schema_version=2 if input.line_range is not None else 1,
                 title=snapshot.relative_path,
-                payload={
-                    "relativePath": snapshot.relative_path,
-                    "sizeBytes": snapshot.size_bytes,
-                    "sha256": snapshot.sha256,
-                    "truncated": snapshot.truncated,
-                    "workspaceId": workspace_id,
-                    "workspaceVersion": workspace_version,
-                },
-                summary=f"Read {snapshot.size_bytes} bytes from {snapshot.relative_path}",
+                payload=payload,
+                summary=summary,
                 semantic_key=f"file_read:{snapshot.sha256}",
                 resource_refs=(workspace_ref,),
             ),),
@@ -771,6 +778,7 @@ def register(host: BackendExtensionHost) -> None:
         ),
     ))
     host.artifacts.register(FILE_SNAPSHOT, 1, WorkspaceFileSnapshotPayload)
+    host.artifacts.register(FILE_SNAPSHOT, 2, WorkspaceFileLineSnapshotPayload)
     host.artifacts.register(CODE_PATCH, 1, WorkspaceCodePatchPayload)
     for artifact_type in (FILE_SNAPSHOT, CODE_PATCH):
         host.artifacts.register_representation(artifact_type, FILE_REPRESENTATION, WorkspaceFileRepresentation(store))

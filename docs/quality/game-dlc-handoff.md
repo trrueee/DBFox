@@ -8,7 +8,7 @@
 >
 > 适用范围：历史在制品与当前作者候选；最终完成仍需独立验收和集成组合门禁。
 
-2026-09-07 已恢复实现并完成 Game 作者候选验证。当前进度和已解决项以 [最新证据](game-dlc-evidence.md) 首节、[可复现入口](../../verification/testkit/game_studio/README.md) 为准；以下 2026-09-06 停止记录是历史背景，不再代表未挂载状态。当前 native retained dataset 已到 v5，原型作者创建/修改阶段不能直接重放。Pixel 真组合及独立审查仍未完成。
+2026-09-07 已恢复实现并完成 Game 作者候选验证。当前进度和已解决项以 [最新证据](game-dlc-evidence.md) 首节、[可复现入口](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_studio/README.md) 为准；以下 2026-09-06 停止记录是历史背景，不再代表未挂载状态。当前 native retained dataset 已到 v5，原型作者创建/修改阶段不能直接重放。Pixel 真组合及独立审查仍未完成。
 
 ## 接手位置与授权边界
 

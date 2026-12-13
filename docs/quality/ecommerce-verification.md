@@ -1,19 +1,20 @@
-# 可选电商比较能力验证
+# 历史经营目标对比验证
 
 > 文档类型：验证记录
 >
 > 状态：当前
 >
-> 最后核验：2026-11-23
+> 最后核验：2026-12-09
 >
 > 基线：main `1aa7e770a305755ee1a40afc063d3c626d54b613` 之后的工作区增量
 
-当前范围是[可选领域计算工具和报告视图](../architecture/ecommerce-workspace.md)，
-没有固定经营工作台、指标审批库或五步向导。之前针对这些未发布页面的检查不再作为当前验收。
+当前产品装配已退役旧领域工具。签名夹具在隔离目录运行旧领域计算，以真实来源生成历史报告，
+随后从产品 API 读取同一个报告，对照完整 Artifact 和保留的安装记录。桌面单测验证只读视图、
+正常来源导航和阻断报告显示。 [历史经营口径](../architecture/ecommerce-workspace.md) · [本轮验收证据](../roadmap/evidence/int-02.md)
 
 ## 确定性与组合检查
 
-Windows x64、生产 CPython 3.14.6：
+旧版签名夹具的验证基线为 Windows x64 和 CPython 3.14.6：
 
 ```powershell
 python -m pytest verification/tests/system/test_ecommerce_analysis.py -q --tb=short
@@ -32,8 +33,8 @@ Tool Runtime、Data 隔离 Worker 和持久 Artifact 均真实运行，只有模
 | 来源授权 | 消费方必须重新授权相同版本；跨会话、未提交附件及缺少权限拒绝 |
 | 持久成果 | 正式结算报告和两侧来源关系；历史来源可从 Dock 规范读取 |
 
-前端 `dbfoxEcommerceFixture.test.tsx` 检查：只注册报告视图，不注册项目入口、业务 Dock 或
-Operation；缓存缺失时仍能导航来源；阻断报告不显示成功金额。它不替代真实模型或客户端验收。
+前端 `dbfoxEcommerceFixture.test.tsx` 验证旧签名夹具的注册面、阻断报告的金额显示，以及产品
+成果工作面只读读取历史报告和导航来源。
 
 ## 尚未验证或未实现
 

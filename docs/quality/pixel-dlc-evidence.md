@@ -138,7 +138,7 @@ PNG选型复核：浏览官方 [PyPI固定版本页](https://pypi.org/project/py
 
 本节是架构评审之后的实施记录；第3至6节中的“尚未实现/未运行”描述其当时阶段。实施者 `/root/pixel_backend` 只修改Pixel专属文件，没有修改Core、公开SDK、共享锁文件或环境。所有Host修改由Director另行提交和合入。
 
-实现入口：[contracts.py](../../dlcs/dbfox.pixel/backend/contracts.py)、[domain.py](../../dlcs/dbfox.pixel/backend/domain.py)、[store.py](../../dlcs/dbfox.pixel/backend/store.py)、[contributions.py](../../dlcs/dbfox.pixel/backend/contributions.py)、[representation.py](../../dlcs/dbfox.pixel/backend/representation.py)。Workbench接入说明见 [DLC README](../../dlcs/dbfox.pixel/README.md)。Manifest已声明正式frontend入口，产品前端尚待实现；后端测试只在pytest临时source放置明确stub，不把它作为作品编辑UI。
+实现入口：[contracts.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/contracts.py)、[domain.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/domain.py)、[store.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/store.py)、[contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/contributions.py)、[representation.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/representation.py)。Workbench接入说明见 [DLC README](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/README.md)。Manifest已声明正式frontend入口，产品前端尚待实现；后端测试只在pytest临时source放置明确stub，不把它作为作品编辑UI。
 
 Windows当前环境、Host集成HEAD `8b70c89c` 上执行：
 
@@ -146,7 +146,7 @@ Windows当前环境、Host集成HEAD `8b70c89c` 上执行：
 D:/Project/DBFox/.venv/Scripts/python.exe -m pytest verification/tests/system/test_pixel_dlc.py -q --tb=short
 ```
 
-结果：**33 passed in 9.10s**。测试源见 [test_pixel_dlc.py](../../verification/tests/system/test_pixel_dlc.py)。另运行5个自有核心源码的pyflakes、mypy `--follow-imports=skip --no-incremental`，均通过。Vendor保持原样，不把upstream编码风格的lint改动混入。
+结果：**33 passed in 9.10s**。测试源见 [test_pixel_dlc.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_pixel_dlc.py)。另运行5个自有核心源码的pyflakes、mypy `--follow-imports=skip --no-incremental`，均通过。Vendor保持原样，不把upstream编码风格的lint改动混入。
 
 | 边界 | 实际作者证据 |
 | --- | --- |
@@ -176,7 +176,7 @@ D:/Project/DBFox/.venv/Scripts/python.exe -m pytest verification/tests/system/te
 
 实施者 `/root/pixel_workbench` 在已接受架构和后端提交 `113f5334` 后单独承担前端实施，不是Pixel独立Reviewer。过程中Director合入共享Context修复，交付前HEAD为 `7ff6b369`。本阶段自有文件只有frontend三文件、对应fixture及Pixel README/架构/本质量页。无Core/SDK/后端/manifest合同/共享依赖修改；manifest原有entrypoint直接指向现有真实工作台。
 
-已实现功能与操作说明只维护在 [Pixel README](../../dlcs/dbfox.pixel/README.md)。技术调查读取完整Lead模板、规范、严格后端contracts、SDK、Scene/Voxel/Music工作台模式，并采用仓库UI/UX skill的键盘、焦点、清理和窄窗口要求；不采用其建议的外部像素字体/主题，继续使用Host语义令牌。平台依据为 [MDN Pointer Capture](https://developer.mozilla.org/en-US/docs/Web/API/Element/setPointerCapture)、[Canvas插值控制](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingEnabled)、[requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)。不引入绘图依赖、兼容层或迁移。
+已实现功能与操作说明只维护在 [Pixel README](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/README.md)。技术调查读取完整Lead模板、规范、严格后端contracts、SDK、Scene/Voxel/Music工作台模式，并采用仓库UI/UX skill的键盘、焦点、清理和窄窗口要求；不采用其建议的外部像素字体/主题，继续使用Host语义令牌。平台依据为 [MDN Pointer Capture](https://developer.mozilla.org/en-US/docs/Web/API/Element/setPointerCapture)、[Canvas插值控制](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/imageSmoothingEnabled)、[requestAnimationFrame](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame)。不引入绘图依赖、兼容层或迁移。
 
 Windows作者检查：
 

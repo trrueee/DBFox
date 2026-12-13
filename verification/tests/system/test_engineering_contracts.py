@@ -505,10 +505,17 @@ def test_frontend_security_floors_and_cross_platform_build_peers_are_locked() ->
     assert package["overrides"] == {
         "@hey-api/json-schema-ref-parser": {"js-yaml": "4.3.2"},
         "@fortune-sheet/core": {"uuid": "11.1.1"},
+        "cross-spawn": "7.1.1",
     }
     assert package["devDependencies"]["@emnapi/core"] == "2.0.0-alpha.4"
     assert package["devDependencies"]["@emnapi/runtime"] == "2.0.0-alpha.4"
     assert packages["node_modules/js-yaml"]["version"] == "4.3.2"
+    cross_spawn_versions = {
+        info["version"]
+        for path, info in packages.items()
+        if path == "node_modules/cross-spawn" or path.endswith("/node_modules/cross-spawn")
+    }
+    assert cross_spawn_versions == {"7.1.1"}
     assert packages["node_modules/brace-expansion"]["version"] == "5.0.12"
     assert packages["node_modules/@emnapi/core"]["version"] == "2.0.0-alpha.4"
     assert packages["node_modules/@emnapi/runtime"]["version"] == "2.0.0-alpha.4"
@@ -617,9 +624,13 @@ def test_current_documentation_uses_the_shared_header_contract() -> None:
 
 def test_documentation_file_names_are_stable_and_portable() -> None:
     invalid: list[str] = []
-    for path in (ROOT / "docs").rglob("*"):
+    docs_root = ROOT / "docs"
+    roadmap_ledger = docs_root / "roadmap" / "requirements.yaml"
+    for path in docs_root.rglob("*"):
         if not path.is_file() or path.name == "README.md":
             continue
+        if path == roadmap_ledger:
+            continue  # Validated as a machine-readable contract by check_roadmap.py.
         if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*\.(?:md|png|svg)", path.name):
             invalid.append(path.relative_to(ROOT).as_posix())
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DataFrameFilter, DataFrameSort } from "../../../lib/api/types";
 import type {
   DataFrameViewSource,
+  DataFrameExportFormat,
   DataFrameExportRequest,
   DataFrameLoadingMode,
   DataFramePageRequest,
@@ -40,7 +41,7 @@ export interface DataFrameViewState {
   loadingMode: DataFrameLoadingMode;
   isLoading: boolean;
   refresh: () => void;
-  exportAll: () => Promise<Blob>;
+  exportAll: (format?: DataFrameExportFormat) => Promise<Blob>;
 }
 
 export function useDataFrameView({
@@ -152,10 +153,11 @@ export function useDataFrameView({
     void load("refresh");
   }, [enabled, load]);
 
-  const handleExportAll = useCallback(async () => {
+  const handleExportAll = useCallback(async (format?: DataFrameExportFormat) => {
     if (!enabled) throw new Error("当前数据视图尚未就绪");
     const req: DataFrameExportRequest = {
       source,
+      ...(format === undefined ? {} : { format }),
       sort: sort.length ? sort : undefined,
       filters: filters.length ? filters : undefined,
       search: normalizedSearch || undefined,

@@ -20,6 +20,7 @@
 | 实现指南 | [`backend/`](backend/README.md) | 按运行链解释 Python Engine、事务、失败路径、调试与扩展 | 是；不取代架构合同 |
 | 规范参考 | [`specs/`](specs/README.md) | 用户可见行为、跨模块合同、状态和验收条件 | 是 |
 | 质量与发布 | [`quality/`](quality/README.md) | 测试、供应链、发布合同与平台验证 | 是 |
+| 执行治理 | [`roadmap/`](roadmap/status.md) | 目标、原始规划、需求与任务台账、状态和验收证据 | 目标按批准状态，实际进度以证据为准 |
 | 历史档案 | [`archive/`](archive/README.md) | 旧方案、实施计划、审查记录和生成报告 | 否，仅供追溯 |
 | 图片 | [`images/`](images/) | README 和文档引用的受控图片资源 | 仅资源 |
 | 写作规范 | [`documentation-style-guide.md`](documentation-style-guide.md) | 分类、命名、页眉、中文表达和维护检查表 | 是 |
@@ -125,6 +126,10 @@
 5. `docs/archive/` 中的历史材料。
 
 历史文档不能覆盖当前实现。若历史设计重新生效，应先形成新的当前文档或架构决定记录（ADR），并同时更新实现和测试。
+
+判断后续开发范围时，从[产品目标](roadmap/goals.md)、[原始技术纲领](roadmap/data-workspace-technical-roadmap-v2.md)
+进入[需求和任务台账](roadmap/requirements.yaml)。旧路线提供历史背景，未来变更以原文追踪、批准决定和任务合同为依据。
+判断当前能力时仍按照以上事实顺序，治理状态通过台账和证据恢复。
 
 ## 写作与维护规则
 

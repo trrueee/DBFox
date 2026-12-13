@@ -31,7 +31,7 @@ Adversarial Reviewer，也不宣称 Creative Program 已完成或 Pixel 已集�
 
 统一 CLI 不覆盖已存在的输出目录。首次把输出指向已有 `evidence` 时，框架在写报告阶段
 以 `FileExistsError` 拒绝；随后使用新的 `evidence/current` 正式运行并生成报告，未降低门禁。
-早期 14/14 结果仍保存在 evidence 根，最终结果以 [current/report.md](../../verification/bench/capabilities/dbfox_pixel/evidence/current/report.md) 为准。
+早期 14/14 结果仍保存在 evidence 根，最终结果以 [current/report.md](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/current/report.md) 为准。
 
 ## 生产路径、评分与压力创作
 
@@ -52,7 +52,7 @@ Adversarial Reviewer，也不宣称 Creative Program 已完成或 Pixel 已集�
 undo、最终 refinement，到 r18。稳定 ID、未受影响的帧/层/区域、文档 hash、版本、操作
 数量和真 Invocation 来源均由领域 scorer 检查；不接受整文档重造。
 
-[最终压力导出证据](../../verification/bench/capabilities/dbfox_pixel/evidence/current/export-evidence.json)
+[最终压力导出证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/current/export-evidence.json)
 包含初作和最终版本各 single/all/idle/attack 共 8 张 PNG，全部经过正式固定 Artifact 的
 Representation stream，再由开发依赖 Pillow 解码，与独立 RGBA 合成规则逐字节比较。
 全帧 sheet 为 320×32，idle 128×32，attack 192×32。初作 r7 的产物在后续修改后仍固定。
@@ -62,7 +62,7 @@ Representation stream，再由开发依赖 Pillow 解码，与独立 RGBA 合成
 最终 15 类 Bench 的最大 Pixel context 为 **193 chars**，最大原生 Tool observation 为
 **8304 bytes**。64 帧 Unicode/tag 压力仍独立保留；200 帧新增 case 在同 Run 通过 13 个
 16 项分页读完帧目录，跨全部 200 cel 的修改/undo 都只返回 128 changed IDs，并明确
-`changed_frame_ids_truncated=true`。完整证据在 [trials.json](../../verification/bench/capabilities/dbfox_pixel/evidence/current/trials.json)。
+`changed_frame_ids_truncated=true`。完整证据在 [trials.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/current/trials.json)。
 
 ## 独立发现及修复复验
 
@@ -91,42 +91,42 @@ stdout 源修复由 Director 编写；验证者仅编写独立测试，单独共
 
 - 真实 Canvas 完成 brush、erase、矩形、区域 copy/mirror/rotate/move、fill、layer
   增删/显隐/锁定/排序、palette rename、frame 复制/新增/删除/排序/时长、tag 和播放。
-  [初始编辑](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-edit.json) 与
-  [当前包 13 类后续操作](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-more-edit.json)
+  [初始编辑](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-edit.json) 与
+  [当前包 13 类后续操作](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-more-edit.json)
   保留正式响应。初始 r22、恢复 r23 内容形成 r31、冷启保留 r31，当前包增量到 r44。
 - 真实 onAsk 产生 owner document authority + namespaced frame object。其引用进入正式
   后续 Run，Agent 先 inspect 再修改，桌面轮询显示结果。最终后续 Run 从实际当前 r45
   读到并修改 r46；版本没有从私有 Store 偷渡给模型。
-  [Human → Agent 证据](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-human-agent.json)
+  [Human → Agent 证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-human-agent.json)
   也实证其他 ActionRun Session 的 artifact-only 引用不可在该新 Session 使用。引用不是
   权限升级；可用路径是作品自身“交给 Agent”，让 Agent 重新检视当前作品。
-- [真实冲突](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-stale.json)：持有
+- [真实冲突](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-stale.json)：持有
   旧 Canvas 请求，另一个正式 typed human 请求先写 r45，再释放旧 r44 请求。响应序列
   只有 200、409，工作台读回 r45、提示未重发，未出现 lost update 或自动重放。
-- [200 帧测量](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-scale.json)：
+- [200 帧测量](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-scale.json)：
   首 Canvas 160 ms，200 次固定 frame read 全部 200，最后帧可选 6270 ms；末页 8 个
   帧按钮，10 个 Canvas，621 个领域 DOM elements，测量窗口内一项 72 ms longtask。
-  [第 200 帧实际编辑](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-scale-edit.json)
+  [第 200 帧实际编辑](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-scale-edit.json)
   从 r10 到 r11，只改 `scale_199` 的 1 像素。播放实际推进多帧。
-- [Artifact 下载](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-download.json)
+- [Artifact 下载](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-download.json)
   保留实际 Run/Invocation/Artifact、可见 Dock 和正式 Representation：当前包 r44 的
-  PNG 96 B、sheet 115 B；[200 帧下载](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-scale-download.json)
+  PNG 96 B、sheet 115 B；[200 帧下载](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-scale-download.json)
   PNG 75 B、3200×16 sheet 278 B。Electron DownloadItem 均 completed，received=total；
   独立读取落盘文件 hash 与 Renderer blob hash 相等，再对全部 RGBA 比较。200 帧更新
   到 r11 后，r10 导出仍按原修订验证通过。官方 will-download 的 setSavePath 只控制
   原生保存路径，不代表自动化点击了原生保存对话框，文件由 DownloadItem 写入。
-- [作用域取消](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-scope-cancel.json)
+- [作用域取消](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-scope-cancel.json)
   持有真实 Session 200 响应，切 Project 再返回，迟到 Artifact 没有打开。
-  [生命周期取消](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-cancel-lifecycle.json)
+  [生命周期取消](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-cancel-lifecycle.json)
   从 generation 7 经停用 8、重启用 9 后释放旧响应，仍无 late tab；样式 1→0→1。
-  [停用与恢复](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-reactivate.json)
+  [停用与恢复](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-reactivate.json)
   明确停用后 Canvas/style 均 0，重新启用后从正式目录打开仍是 200 帧 r11。
-- [375 px 和键盘](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-art-layout.json)：
+- [375 px 和键盘](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-art-layout.json)：
   document scrollWidth=375，Canvas 256×256，无页面横向溢出；ArrowRight 改视图光标，
   Tab 可进入动画标签。Attack 按 6 帧非循环 tag 自然结束。
-  [空态/加载/非法创建](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-empty.json)
+  [空态/加载/非法创建](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-empty.json)
   持有实际空目录响应验证加载态；129 宽度被表单阻止，没有发出 create 请求。
-- [关闭后重开](../../verification/bench/capabilities/dbfox_pixel/evidence/browser-reopen.json)
+- [关闭后重开](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/browser-reopen.json)
   从 Pixel 资源按钮重新打开，1 个 tab、1 份 stylesheet。Pixel 不贡献 Tree leaf，因此
   不把该按钮测试冒称共享 Tree 叶节点的真实浏览器复验。
 

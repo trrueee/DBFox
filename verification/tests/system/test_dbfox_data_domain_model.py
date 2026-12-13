@@ -99,6 +99,7 @@ def test_data_package_owns_query_result_completion_semantics(tmp_path: Path) -> 
         (item.owner_id, item.spec.id, item.spec.version)
         for item in snapshot.capability_guidance
     ] == [
+        ("dbfox.data", "flat_file_analysis", "1"),
         ("dbfox.data", "conversation_workbooks", "1"),
         ("dbfox.data", "workbook_analysis", "1"),
         ("dbfox.data", "analytical_work", "2"),
@@ -111,12 +112,14 @@ def test_data_package_owns_namespaced_artifact_payload_contracts(tmp_path: Path)
         (item.owner_id, item.artifact_type, item.schema_version)
         for item in snapshot.artifact_contracts
     ] == [
+        ("dbfox.data", "dbfox.data.tabular_file", 1),
         ("dbfox.data", "dbfox.data.workbook", 1),
         ("dbfox.data", "dbfox.data.sql", 1),
         ("dbfox.data", "dbfox.data.safety", 1),
         ("dbfox.data", "dbfox.data.result_view", 1),
         ("dbfox.data", "dbfox.data.snapshot", 1),
         ("dbfox.data", "dbfox.data.result_view", 2),
+        ("dbfox.data", "dbfox.data.snapshot", 2),
     ]
     dataframe = snapshot.get_artifact_representation(
         "dbfox.data.result_view",
@@ -693,6 +696,10 @@ def test_data_catalog_refresh_browse_search_and_inspect_are_database_scoped(
     )
     assert before.catalog_status == "uninitialized"
     assert before.table_count == 0
+    assert before.resource_version == next(ref.version for ref in refs if ref.id == first.id)
+    assert set(before.capabilities) == {
+        "sql_queryable", "schema_discoverable", "tabular_readable", "exportable",
+    }
 
     refresh_tool = _data_tool(registry, "catalog_refresh")
     refreshed = refresh_tool.run(
@@ -710,6 +717,8 @@ def test_data_catalog_refresh_browse_search_and_inspect_are_database_scoped(
         {"database_id": first.id},
     )
     assert operation_overview.catalog_status == "ready"
+    assert operation_overview.capabilities == before.capabilities
+    assert operation_overview.resource_version == before.resource_version
     operation_tables = _invoke(
         snapshot,
         "catalog.tables",

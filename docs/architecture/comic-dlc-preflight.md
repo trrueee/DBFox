@@ -14,7 +14,7 @@ Comic 的耐久作品应表达页、面板、镜头、角色在镜头中的位�
 
 ## 已核实的复用边界
 
-当前 Story 的[注册入口](../../dlcs/dbfox.story/backend/contributions.py)提供 Project-scoped world/entity/relation/chapter operations、资源和工具；当前文件没有注册 Artifact Representation。其[合同](../../dlcs/dbfox.story/backend/contracts.py)包含人物/场景/情节实体及关系、章节内容与版本。历史 `e91c5748`、`2dc62653` 及当前工作树里的章节改动也表明这些事实归 Story。不得猜测一个尚未存在的 `story.snapshot.v1`，也不能从 Comic 导入 Story store 或读取其 SQLite。
+当前 Story 的[注册入口](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/contributions.py)提供 Project-scoped world/entity/relation/chapter operations、资源和工具；当前文件没有注册 Artifact Representation。其[合同](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/contracts.py)包含人物/场景/情节实体及关系、章节内容与版本。历史 `e91c5748`、`2dc62653` 及当前工作树里的章节改动也表明这些事实归 Story。不得猜测一个尚未存在的 `story.snapshot.v1`，也不能从 Comic 导入 Story store 或读取其 SQLite。
 
 因此，独立 Comic 创作不依赖 Story 安装。原生 Agent 可以在同时获准使用两个资源的生产 Run 中先读取 Story 工具观察，再用 Comic 公开工具编排镜头和对白；这不等于已经实现稳定跨 DLC Artifact 消费。未来需要自动跟踪或固定历史故事输入时，先在 Story 真正的公开边界提供可验证的固定表示，再以 Artifact producer 和 lineage 消费。当前不新增 Story 事实镜像、双向同步或假身份字段。
 

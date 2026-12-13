@@ -34,7 +34,7 @@
 11. Windows 本机开发环境的逐次审批、进程树与结果边界。[本机开发执行环境](./local-development-execution.md)
 12. 本机模型的存储、默认路由与推理生命周期。[本地模型](./local-model.md)
 
-Creative DLC 的波次、独立职责与未完成门禁见[开发计划](./creative-dlc-program.md)。
+已退役 Creative DLC 的波次、分工与验证记录见[历史开发计划](./creative-dlc-program.md)。
 
 已完成的分阶段迁移方案和 Memory v4 候选设计只保留在 [`docs/archive/designs/`](../archive/designs/)；它们不是当前实现合同，也不得成为新增兼容路径的依据。
 
@@ -53,7 +53,7 @@ Creative DLC 的波次、独立职责与未完成门禁见[开发计划](./creat
 ## 4. 组件和动态流程
 
 - [项目、对话与 Dock](./workbench-content.md)：原生浏览器、文件与数据库树、文档查看及用户确认的页面反馈。
-- [可选电商分析能力](./ecommerce-workspace.md)：通用 Harness 上的无状态领域工具和报告视图，不提供固定经营流程。
+- [历史经营目标对比报告](./ecommerce-workspace.md)：只读历史视图、来源权限和经营复核口径。
 
 1. [功能和代码索引](./implementation-map.md)：启动、数据源、数据库结构、Agent、审批、SSE、结果、取消和恢复的端到端调用链。
 2. [数据、SQL 与结果链](./data-sql-results.md)：连接、Catalog、只读 SQL、安全决策、参数绑定、Artifact 和大结果回源。

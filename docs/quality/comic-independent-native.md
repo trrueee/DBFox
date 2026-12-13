@@ -102,9 +102,9 @@ claim every offscreen control fits simultaneously.
 - [1440px production CSP split workspace](../images/comic-independent/production-csp-wide.png)
 - [Actually downloaded HTML reopened](../images/comic-independent/export-reopened.png)
 
-[Fixture and steps](../../verification/testkit/comic_native_independent/README.md),
-[machine-readable hashes and measurements](../../verification/testkit/comic_native_independent/evidence.json),
-and [executed production continuation](../../verification/testkit/comic_native_independent/production-check.cjs)
+[Fixture and steps](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/comic_native_independent/README.md),
+[machine-readable hashes and measurements](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/comic_native_independent/evidence.json),
+and [executed production continuation](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/comic_native_independent/production-check.cjs)
 are committed with this report. The own native window closed normally via
 `app.quit`; its launcher exited 0. The export browser and own read-only server
 were closed. Final socket inspection found no listeners on owned ports

@@ -16,7 +16,7 @@
 
 ## 实际执行与断言
 
-[组合测试](../../verification/tests/system/test_pixel_game_composition.py)冷签名并通过正式 DLC service 信任、安装、启用完整 Pixel 和 Game 包。使用迁移后的元数据库、正式资源授权、Session admission/lease、生产 `build_product_run_loop`、真实 AsyncOpenAI/Responses adapter。仅远端模型 HTTP 被 `httpx.MockTransport` 控制；不注入 owner store、工具结果、Artifact 或 Representation。
+[组合测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_pixel_game_composition.py)冷签名并通过正式 DLC service 信任、安装、启用完整 Pixel 和 Game 包。使用迁移后的元数据库、正式资源授权、Session admission/lease、生产 `build_product_run_loop`、真实 AsyncOpenAI/Responses adapter。仅远端模型 HTTP 被 `httpx.MockTransport` 控制；不注入 owner store、工具结果、Artifact 或 Representation。
 
 同一 Run 的8次工具调用完成：创建48×40 Pixel文档、填充图像、创建Game、从固定Pixel Artifact导入、检查Game、创建引用该素材的实体、局部修改Pixel、导出Game。9次HTTP请求，默认32768 prompt预算下峰值估计16544，没有提高预算。模型只从先前工具的可见输出取得ID、版本和Artifact引用。
 

@@ -5,12 +5,16 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ArtifactViewContext } from "../../../../../sdk/frontend/index";
 import { createStagedExtensionHost, initExtensionHostGlobalSdk } from "../extensionHost";
 import type { DlcModule } from "../types";
+import { ArtifactViewHost } from "../../workspace/artifacts/ArtifactViewHost";
+import { agentApi } from "../../../lib/api/agent";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function fixture() {
   initExtensionHostGlobalSdk();
+  const reportView = await readFile(resolve(process.cwd(), "../dlcs/dbfox.ecommerce/frontend/report-view.js"), "utf8");
   const source = (await readFile(resolve(process.cwd(), "../dlcs/dbfox.ecommerce/frontend/index.js"), "utf8"))
+    .replace('"./report-view.js"', JSON.stringify(`data:text/javascript;base64,${Buffer.from(reportView).toString("base64")}`))
     .replaceAll("import.meta.url", JSON.stringify("https://fixture.invalid/ecommerce/index.js"));
   const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`) as DlcModule;
   const invoke = vi.fn();
@@ -31,6 +35,21 @@ const context: ArtifactViewContext = { surface: "workspace", onToast: vi.fn(), o
   representations: { available: [], list: vi.fn(), read: vi.fn(), stream: vi.fn() } };
 
 describe("optional domain result presentation", () => {
+  it("opens a stored version-one report from the product host without activating the retired extension", async () => {
+    const openArtifact = vi.fn();
+    const discover = vi.spyOn(agentApi, "listArtifactRepresentations").mockResolvedValue([]);
+    render(<ArtifactViewHost surface="workspace" onToast={vi.fn()} openArtifact={openArtifact}
+      artifact={{ id: "artifact_old", type: "dbfox.ecommerce.target_comparison",
+        schema_version: 1, title: "旧版目标比较", payload: report }} />);
+
+    expect(await screen.findByText("-119.60")).toBeTruthy();
+    expect(screen.getByText("商品 A")).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "实际 · 实际来源" }));
+    expect(openArtifact).toHaveBeenCalledWith({ id: "actual", title: "实际来源" });
+    expect(discover).toHaveBeenCalled();
+  });
+
   it("registers only result views without a field-mapping wizard or project entry", async () => {
     const { staged, invoke } = await fixture();
     const contributions = staged.getContributions();

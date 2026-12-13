@@ -62,6 +62,8 @@ Windows NSIS 已构建，启动烟测运行解包后的应用。正式签名和�
 
 从仓库根运行源代码验证。
 
+受控 Pandas 分析的可重建解释器、锁定依赖、启动和输入审批、统计结果及命令证据见 [TOOL-03 验收](../roadmap/evidence/tool-03.md)。
+
 ```powershell
 .\.venv\Scripts\python.exe -m pytest verification/tests/system/test_local_execution.py verification/tests/system/test_workspace_mutation_safety.py -q
 .\.venv\Scripts\python.exe -m verification.bench run composition.data_workspace.scripted --output output/local-execution-composition

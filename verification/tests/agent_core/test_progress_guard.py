@@ -18,6 +18,17 @@ def test_same_evidence_ignores_volatile_timestamps_and_ids():
     assert first == second
 
 
+def test_identifier_suffixes_are_complete_tokens():
+    for key in ("id", "IDs", "item_id", "item_ids", "itemId", "itemIDs", "item-id"):
+        assert _signatures("read", {key: "a"}) == _signatures("read", {key: "b"}), key
+
+
+def test_nested_words_ending_in_id_or_ids_are_evidence():
+    for key in ("paid", "valid", "isValid", "bids", "grids", "PAID", "BIDS"):
+        first = _signatures("read", {"rows": [{key: 0}]})
+        assert first != _signatures("read", {"rows": [{key: 1}]}), key
+
+
 def test_changed_domain_fact_is_progress():
     assert _signatures("verification_read", {"value": 1}) != _signatures(
         "verification_read", {"value": 2}

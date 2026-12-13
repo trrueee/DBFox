@@ -1,0 +1,206 @@
+"""Publish the native rows of an admitted SQL result as a private DuckDB dataset."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from concurrent.futures import CancelledError
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
+from hashlib import file_digest, sha256
+from pathlib import Path
+import re
+from sys import getsizeof
+from threading import Event, Thread
+from time import monotonic
+from typing import Any
+from uuid import UUID, uuid4
+
+import duckdb
+from dbfox_dlc_api import ToolInputError, json_dumps
+
+from .connection import DataConnectionBoundary
+from .contracts import FileDatasetHandle, QuerySourceHandle, ResultDatasetSource, WorkbookColumn
+from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
+from .sql.result_limits import QUERY_TIMEOUT_MS
+from .store import DataStateStore
+from .workbook_query import MANAGED_DUCKDB_CONFIG
+
+
+_SCALAR_TYPES = {
+    bool: "BOOLEAN", int: "BIGINT", float: "DOUBLE", str: "VARCHAR", bytes: "BLOB",
+    date: "DATE", datetime: "TIMESTAMP", time: "TIME", timedelta: "INTERVAL", UUID: "UUID",
+}
+_DUCKDB_TYPES = frozenset(_SCALAR_TYPES.values()) | {
+    "TINYINT", "SMALLINT", "INTEGER", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT",
+    "FLOAT", "TIMESTAMP WITH TIME ZONE", "TIME WITH TIME ZONE",
+}
+_DECIMAL_TYPE = re.compile(r"DECIMAL\((\d+),(\d+)\)")
+
+
+def _native_type(value: Any) -> str:
+    if isinstance(value, Decimal):
+        if value.is_finite():
+            parts = value.as_tuple()
+            exponent = int(parts.exponent)
+            scale = max(0, -exponent)
+            width = max(1, scale, len(parts.digits) + max(0, exponent))
+            if width <= 38:
+                return f"DECIMAL({width},{scale})"
+        raise ToolInputError("A decimal cannot be stored exactly within DuckDB's 38-digit limit.")
+    if isinstance(value, int) and not isinstance(value, bool) and not -(2**63) <= value < 2**63:
+        if 0 <= value < 2**64:
+            return "UBIGINT"
+        raise ToolInputError("The query returned an integer outside the supported storage range.")
+    if isinstance(value, (datetime, time)) and value.utcoffset() is not None:
+        return ("TIMESTAMP" if isinstance(value, datetime) else "TIME") + " WITH TIME ZONE"
+    if type(value) in _SCALAR_TYPES:
+        return _SCALAR_TYPES[type(value)]
+    raise ToolInputError("The query returned a column type that cannot be materialized without conversion.")
+
+
+def _merge_type(current: str | None, column_type: str) -> str:
+    if current is None or current == column_type:
+        return column_type
+    first = _DECIMAL_TYPE.fullmatch(current)
+    second = _DECIMAL_TYPE.fullmatch(column_type)
+    if first and second:
+        scale = max(int(first[2]), int(second[2]))
+        width = max(int(first[1]) - int(first[2]), int(second[1]) - int(second[2])) + scale
+        if width <= 38:
+            return f"DECIMAL({width},{scale})"
+    if {current, column_type} == {"BIGINT", "UBIGINT"}:
+        return "HUGEINT"
+    raise ToolInputError("The query returned mixed or overflowing types. Cast the column explicitly before materializing it.")
+
+
+def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple[tuple[WorkbookColumn, ...], list[tuple]]:
+    first_rows = cursor.fetchmany(1) if cursor.description is None else []
+    description = cursor.description or ()
+    names = [str(column[0]) for column in description]
+    if (not 0 < len(names) <= MAX_DATASET_COLUMNS or len({name.casefold() for name in names}) != len(names)
+            or any(not name or len(name) > 256 or "\x00" in name for name in names)):
+        raise ToolInputError("Materialization requires 1–128 distinct, named output columns.")
+    native = [str(column[1]).upper() if dialect == "duckdb" else None for column in description]
+    if any(value is not None and value not in _DUCKDB_TYPES and not _DECIMAL_TYPE.fullmatch(value)
+           for value in native):
+        raise ToolInputError("The query contains an unsupported DuckDB type. Cast it explicitly before materializing it.")
+    inferred: list[str | None] = [None] * len(names)
+    rows: list[tuple] = []
+    bytes_used = 0
+    row_limit = min(MAX_DATASET_ROWS, MAX_DATASET_CELLS // len(names))
+    batch_size = 32 if dialect == "postgresql" else 1
+    batch = first_rows or cursor.fetchmany(batch_size)
+    while batch:
+        for source_row in batch:
+            checkpoint()
+            if len(rows) >= row_limit:
+                raise ToolInputError("The query exceeds the dataset row or cell limit.")
+            row = tuple(bytes(value) if isinstance(value, memoryview) else value for value in source_row)
+            bytes_used += getsizeof(row) + sum(getsizeof(value) for value in row)
+            if bytes_used > MAX_DATASET_BYTES:
+                raise ToolInputError("The query exceeds the dataset capture byte limit (64 MiB).")
+            for index, value in enumerate(row):
+                if value is not None:
+                    value_type = _native_type(value)
+                    if native[index] is None:
+                        inferred[index] = _merge_type(inferred[index], value_type)
+            rows.append(row)
+        batch = cursor.fetchmany(batch_size)
+    columns = tuple(WorkbookColumn(name=name, type=native[index] or inferred[index] or "VARCHAR", source_column=None)
+                    for index, name in enumerate(names))
+    return columns, rows
+
+
+def _write_snapshot(path: Path, columns: tuple[WorkbookColumn, ...], rows: list[tuple], checkpoint: Callable[[], None]) -> None:
+    with duckdb.connect(str(path), config={
+        **MANAGED_DUCKDB_CONFIG, "enable_external_access": False, "lock_configuration": True,
+    }) as database:
+        finished = Event()
+
+        def interrupt_when_stopped() -> None:
+            while not finished.wait(0.05):
+                try:
+                    checkpoint()
+                except (CancelledError, TimeoutError):
+                    database.interrupt()
+                    return
+
+        watcher = Thread(target=interrupt_when_stopped, daemon=True)
+        watcher.start()
+        try:
+            names = ['"' + column.name.replace('"', '""') + '"' for column in columns]
+            fields = [f"{name} {column.type}" for name, column in zip(names, columns, strict=True)]
+            database.execute("BEGIN TRANSACTION")
+            database.execute(f"CREATE TABLE main.data ({', '.join(fields)})")
+            insert = f"INSERT INTO main.data VALUES ({', '.join('?' for _ in columns)})"
+            for index in range(0, len(rows), 256):
+                checkpoint()
+                database.executemany(insert, rows[index:index + 256])
+            checkpoint()
+            database.execute("COMMIT")
+            database.execute("CHECKPOINT")
+        except duckdb.Error as exc:
+            checkpoint()
+            raise ToolInputError("DuckDB could not store the captured values within the dataset limits.") from exc
+        finally:
+            finished.set()
+            watcher.join()
+
+
+def materialize_result(
+    store: DataStateStore,
+    connection: DataConnectionBoundary,
+    handle: QuerySourceHandle,
+    source: ResultDatasetSource,
+    *,
+    sql: str,
+    parameters: Mapping[str, Any],
+    session_id: str,
+    invocation_id: str,
+    cancelled: Callable[[], bool],
+) -> FileDatasetHandle:
+    project_id = handle.project_id if isinstance(handle, FileDatasetHandle) else handle.profile.project_id
+    identity = sha256(json_dumps([session_id, invocation_id, source.result_artifact_id, source.query_fingerprint]).encode()).hexdigest()
+    dataset_id = "dataset_" + identity[:32]
+    deadline = monotonic() + QUERY_TIMEOUT_MS / 1_000
+
+    def checkpoint() -> None:
+        if cancelled():
+            raise CancelledError("Dataset materialization was cancelled.")
+        if monotonic() >= deadline:
+            raise TimeoutError("Dataset materialization exceeded its time limit.")
+
+    checkpoint()
+    existing = store.get_file_dataset(dataset_id)
+    if existing is not None:
+        if existing.source != source or existing.session_id != session_id or existing.project_id != project_id:
+            raise ToolInputError("The existing dataset has inconsistent provenance.")
+        store.check_file_dataset(existing)
+        return existing
+
+    root = store.file_dataset_root
+    root.mkdir(parents=True, exist_ok=True)
+    temporary = root / f"{dataset_id}.{uuid4().hex}.tmp"
+    try:
+        columns, rows = connection.execute_readonly(
+            handle, sql, invocation_id=invocation_id, cancellation_probe=cancelled, parameters=parameters,
+            consume_cursor=lambda cursor: _capture(cursor, handle.dialect, checkpoint),
+        )
+        observed_at = datetime.now(UTC).isoformat()
+        _write_snapshot(temporary, columns, rows, checkpoint)
+        byte_count = temporary.stat().st_size
+        if byte_count > MAX_DATASET_BYTES:
+            raise ToolInputError("The resulting DuckDB file exceeds 64 MiB.")
+        with temporary.open("rb") as stream:
+            digest = file_digest(stream, "sha256").hexdigest()
+        store.resolve(source.resource)
+        checkpoint()
+        return store.publish_file_dataset(FileDatasetHandle(
+            id=dataset_id, scope_version=identity, project_id=project_id, session_id=session_id,
+            display_name=f"结果快照 {dataset_id[-8:]}", path=root / f"{dataset_id}.duckdb",
+            file_sha256=digest, byte_count=byte_count, source=source,
+            columns=columns, row_count=len(rows), created_at=observed_at,
+        ), temporary)
+    finally:
+        temporary.unlink(missing_ok=True)
+        temporary.with_suffix(".tmp.wal").unlink(missing_ok=True)

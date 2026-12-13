@@ -397,15 +397,17 @@ class ContextCompactor:
             raise JsonCodecError("Compaction output is not a JSON object")
 
         deterministic = self.compact_deterministic(context, compact_batches=compact_batches)
+        raw_findings = parsed.get("verified_findings")
+        raw_issues = parsed.get("open_issues")
         findings = [
-            str(x)[:240]
-            for x in (parsed.get("verified_findings") if isinstance(parsed.get("verified_findings"), list) else [])
-            if str(x).strip()
+            str(finding)[:240]
+            for finding in (raw_findings if isinstance(raw_findings, list) else [])
+            if str(finding).strip()
         ] or deterministic.verified_findings
         open_issues = [
-            str(x)[:200]
-            for x in (parsed.get("open_issues") if isinstance(parsed.get("open_issues"), list) else [])
-            if str(x).strip()
+            str(issue)[:200]
+            for issue in (raw_issues if isinstance(raw_issues, list) else [])
+            if str(issue).strip()
         ] or deterministic.open_issues
 
         return CompactionSummary(

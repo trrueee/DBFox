@@ -4,6 +4,8 @@ import inspect
 import sqlite3
 import time
 
+import psycopg2
+from psycopg2.extensions import make_dsn
 import pytest
 
 from dlcs.dbfox_data.backend.connection import DataConnectionBoundary
@@ -44,6 +46,33 @@ def test_source_change_invalidates_catalog_and_late_reflection(sources):
     workbench.refresh(current, invocation_id="current")
     tables, _ = store.list_catalog_tables(database.id, after=None, limit=20, name_filter=None)
     assert [table["table_name"] for table in tables] == ["source_1"]
+
+
+def test_postgres_catalog_passes_only_libpq_options_to_connect(sources, monkeypatch):
+    store, database, _ = sources
+    handle = store.resolve_project_database("project", database.id)
+    profile = handle.profile.model_copy(update={
+        "provider": "postgresql",
+        "host": "127.0.0.1",
+        "port": 5432,
+        "username": "reader",
+        "password_credential_ref": "fixture-credential",
+    })
+    handle = handle.model_copy(update={"profile": profile})
+
+    class ConnectOptionsValidated(Exception):
+        pass
+
+    def validate_connect_options(**params):
+        make_dsn(**params)
+        raise ConnectOptionsValidated
+
+    monkeypatch.setattr(psycopg2, "connect", validate_connect_options)
+    boundary = DataConnectionBoundary(lambda *_: "fixture-password")
+    with pytest.raises(ConnectOptionsValidated), boundary.reflection_connection(
+        handle, invocation_id="postgres-catalog",
+    ):
+        pytest.fail("This test stops before connecting to a server.")
 
 
 def test_restore_cannot_overwrite_a_newer_binding(sources, monkeypatch):

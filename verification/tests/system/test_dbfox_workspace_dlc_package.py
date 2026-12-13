@@ -9,6 +9,7 @@ import sys
 import time
 
 import pytest
+from pydantic import ValidationError
 
 from engine.agent.artifact import Artifact, artifact_payload_contracts
 from engine.agent.guidance import materialize_capability_guidance
@@ -168,6 +169,18 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
     assert first.sha256 == second.sha256
     with pytest.raises(DlcOperationError, match="reuse next_offset"):
         reading.handler(reading.input_model(path="unicode.txt", offset=len(text) + 1), listing_context)
+
+    selected = reading.handler(reading.input_model(path="unicode.txt", line_range={"start": 1, "end": 1}), listing_context)
+    assert selected.content == "甲😀\r\n" and selected.next_offset == 4 and not selected.content_truncated
+    with pytest.raises(ValidationError, match="Choose line_range or character pagination"):
+        reading.input_model(path="unicode.txt", offset=1, line_range={"start": 1, "end": 1})
+    with pytest.raises(ValidationError, match="last line must be at or after"):
+        reading.input_model(path="unicode.txt", line_range={"start": 2, "end": 1})
+    with pytest.raises(DlcOperationError, match="exceeds the file's line count"):
+        reading.handler(reading.input_model(path="unicode.txt", line_range={"start": 2, "end": 3}), listing_context)
+    (workspace / "long-line.txt").write_bytes(b"A" * 12_001)
+    with pytest.raises(DlcOperationError, match="Requested lines exceed the read limit"):
+        reading.handler(reading.input_model(path="long-line.txt", line_range={"start": 1, "end": 1}), listing_context)
 
     scope = ResourceScopeRef(
         kind="dbfox.workspace.root",

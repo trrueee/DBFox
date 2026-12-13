@@ -1,3 +1,7 @@
+import React from "react";
+import { createComparisonReportView } from "../../../../../dlcs/dbfox.ecommerce/frontend/report-view.js";
+import "../../../../../dlcs/dbfox.ecommerce/frontend/index.css";
+import { ResourceIcon } from "../../../components/resources/resourcePresentation";
 import { DATAFRAME_REPRESENTATION_TYPE } from "../../../lib/api/representation";
 import { TableArtifactView } from "./TableArtifactView";
 import type { ArtifactViewContribution } from "./types";
@@ -8,10 +12,16 @@ import { ComputerArtifactView } from "../../computer/ComputerArtifactView";
 import { COMPUTER_REPRESENTATION } from "../../../lib/api/computer";
 
 /**
- * Reusable Host projections selected only by public Representation support.
- * Domain Artifact selectors and semantics remain in their owning DLC.
+ * Host-owned projections of stored Artifacts and public Representations.
+ * The retired sales target report is rendered from its stored versioned payload.
  */
 export const hostArtifactViews: ReadonlyArray<ArtifactViewContribution<unknown>> = [
+  {
+    ...createComparisonReportView(React, ResourceIcon),
+    id: CORE_ARTIFACT_VIEW_IDS.historicalSalesTarget,
+    title: "历史目标对比",
+    priority: 20,
+  },
   {
     id: CORE_ARTIFACT_VIEW_IDS.computerCapture, title: "电脑证据", priority: 90, surfaces: ["workspace"],
     representationTypes: [COMPUTER_REPRESENTATION], parsePayload: asRecord,
@@ -39,6 +49,10 @@ export const hostArtifactViews: ReadonlyArray<ArtifactViewContribution<unknown>>
         onToast={context.onToast}
         onOpenArtifact={context.openArtifact}
         mode={context.surface}
+        canExportParquet={context.representations.available.some((representation) => (
+          representation.representation_type === DATAFRAME_REPRESENTATION_TYPE
+          && representation.operations.some((operation) => operation.name === "export.parquet" && operation.result_kind === "stream")
+        ))}
       />
     ),
   },

@@ -9,7 +9,7 @@ from dbfox_dlc_api import ToolInputError
 
 from .catalog_reflection import DataCatalogReflector
 from .connection import DataConnectionBoundary
-from .contracts import DatabaseHandle, WorkbookDatabaseHandle, QuerySourceHandle
+from .contracts import QUERY_SOURCE_CAPABILITIES, DatabaseHandle, QuerySourceHandle, FileDatasetHandle
 from .inventory import InspectedColumn, InspectedColumnObject, InspectedTable
 from .store import DataStateStore
 from .tool_contracts import (
@@ -50,7 +50,9 @@ class DataCatalogWorkbench:
         return CatalogOverviewOutput(
             database_id=handle.id,
             database_name=handle.display_name,
+            resource_version=handle.scope_version,
             dialect=handle.dialect,
+            capabilities=QUERY_SOURCE_CAPABILITIES,
             catalog_status="ready" if initialized else "uninitialized",
             last_sync_at=(
                 str(state["refreshed_at"])
@@ -126,8 +128,8 @@ class DataCatalogWorkbench:
     ) -> CatalogRefreshOutput:
         if cancellation_probe and cancellation_probe():
             raise ToolInputError("Catalog refresh was cancelled.")
-        if isinstance(handle, WorkbookDatabaseHandle):
-            self._store.check_workbook_files(handle)
+        if isinstance(handle, FileDatasetHandle):
+            self._store.check_file_dataset(handle)
             return CatalogRefreshOutput(database_id=handle.id, status="ready", refreshed_at=handle.created_at,
                                         table_count=1, schema_count=1, catalog_revision=1,
                                         tables_created=0, tables_updated=0, tables_removed=0,
@@ -162,8 +164,8 @@ class DataCatalogWorkbench:
         invocation_id: str,
         cancellation_probe: Callable[[], bool] | None = None,
     ) -> SchemaInspectOutput:
-        if isinstance(handle, WorkbookDatabaseHandle):
-            self._store.check_workbook_files(handle)
+        if isinstance(handle, FileDatasetHandle):
+            self._store.check_file_dataset(handle)
             columns = [InspectedColumn(name=str(c["column_name"]), type=str(c["data_type"]),
                                        nullable=bool(c["is_nullable"]), comment=str(c["comment"]))
                        for c in handle.catalog_columns()]

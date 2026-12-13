@@ -10,7 +10,10 @@ from dbfox_dlc_api import (
     ArtifactRepresentationOperation, ArtifactRepresentationResult, ArtifactRepresentationStream,
 )
 
-from .contracts import FileReadInput, FileReadOutput, WorkspaceCodePatchPayload, WorkspaceFileSnapshotPayload
+from .contracts import (
+    FileReadInput, FileReadOutput, WorkspaceCodePatchPayload,
+    WorkspaceFileLineSnapshotPayload, WorkspaceFileSnapshotPayload,
+)
 from .service import WorkspaceError, WorkspaceFile
 from .store import WORKSPACE_RESOURCE_KIND, WorkspaceBindingStore
 
@@ -19,16 +22,28 @@ FILE_MEDIA_TYPE = "text/plain; charset=utf-8"
 
 
 def file_read_output(snapshot: WorkspaceFile, input: FileReadInput) -> FileReadOutput:
-    """Canonical character page for Tools, user operations and representations."""
-    if input.offset > len(snapshot.content):
-        raise WorkspaceError("Read offset exceeds the file's character length. Read from offset=0 and reuse next_offset for subsequent pages.")
-    content = snapshot.content[input.offset : input.offset + input.limit]
-    next_offset = input.offset + len(content)
+    """Canonical bounded read for Tools, user operations and representations."""
+    offset = input.offset
+    if input.line_range is not None:
+        first, last = input.line_range.start, input.line_range.end
+        lines = snapshot.content.splitlines(keepends=True)
+        if last > len(lines):
+            raise WorkspaceError("Requested line range exceeds the file's line count")
+        offset = sum(map(len, lines[: first - 1]))
+        content = "".join(lines[first - 1 : last])
+        if len(content) > input.limit:
+            raise WorkspaceError("Requested lines exceed the read limit. Select fewer lines or use character pagination.")
+        content_truncated = False
+    else:
+        if offset > len(snapshot.content):
+            raise WorkspaceError("Read offset exceeds the file's character length. Read from offset=0 and reuse next_offset for subsequent pages.")
+        content = snapshot.content[offset : offset + input.limit]
+        content_truncated = snapshot.truncated or offset + len(content) < len(snapshot.content)
     return FileReadOutput(
         path=snapshot.relative_path, content=content,
-        content_truncated=snapshot.truncated or next_offset < len(snapshot.content),
+        content_truncated=content_truncated,
         size_bytes=snapshot.size_bytes, sha256=snapshot.sha256,
-        offset=input.offset, next_offset=next_offset,
+        offset=offset, next_offset=offset + len(content),
     )
 
 
@@ -57,15 +72,24 @@ class WorkspaceFileRepresentation:
         elif request.operation != "read" or set(request.parameters) - {"offset", "limit"}:
             raise ArtifactRepresentationError("INVALID_REQUEST", "文件预览仅接受 offset 和 limit。")
         try:
+            line_range = None
             if artifact.type == "dbfox.workspace.file_snapshot":
-                snapshot = WorkspaceFileSnapshotPayload.model_validate(artifact.payload)
+                snapshot: WorkspaceFileSnapshotPayload
+                if artifact.schema_version == 2:
+                    line_snapshot = WorkspaceFileLineSnapshotPayload.model_validate(artifact.payload)
+                    snapshot = line_snapshot
+                    line_range = line_snapshot.line_range
+                else:
+                    snapshot = WorkspaceFileSnapshotPayload.model_validate(artifact.payload)
                 digest = snapshot.sha256
                 workspace_id, workspace_version, path = snapshot.workspace_id, snapshot.workspace_version, snapshot.relative_path
             else:
                 patch = WorkspaceCodePatchPayload.model_validate(artifact.payload)
                 digest = patch.new_sha256
                 workspace_id, workspace_version, path = patch.workspace_id, patch.workspace_version, patch.relative_path
-            read = FileReadInput.model_validate({"path": path, **request.parameters})
+            if line_range is not None and request.parameters:
+                raise ValueError("A line snapshot has a fixed range")
+            read = FileReadInput.model_validate({"path": path, "line_range": line_range, **request.parameters})
         except ValueError:
             raise ArtifactRepresentationError("INVALID_REQUEST", "文件预览请求或成果记录无效。") from None
         ref = next((ref for ref in artifact.resource_refs
@@ -78,15 +102,19 @@ class WorkspaceFileRepresentation:
             raise ArtifactRepresentationError("SOURCE_UNAVAILABLE", "原工作区或文件已不可用。", status_code=409) from None
         if source.sha256 != digest:
             raise ArtifactRepresentationError("SOURCE_CHANGED", "文件已修改，无法展示当时的版本；请从项目文件中打开最新内容。", status_code=409)
-        if request.operation == "download":
-            # The UTF-8 decoder in WorkspaceService preserves the exact bytes.
-            return ArtifactRepresentationStream(
-                chunks=iter((source.content.encode("utf-8"),)),
-                media_type=FILE_MEDIA_TYPE,
-                file_name=PurePosixPath(source.relative_path).name,
-                metadata={"consistency": "live_reexecution", "source-fingerprint": digest},
-            )
         try:
+            if request.operation == "download":
+                content = source.content if line_range is None else file_read_output(source, read).content
+                path_name = PurePosixPath(source.relative_path)
+                file_name = path_name.name
+                if line_range is not None:
+                    file_name = f"{path_name.stem}-L{line_range.start}-{line_range.end}{path_name.suffix}"
+                return ArtifactRepresentationStream(
+                    chunks=iter((content.encode("utf-8"),)),
+                    media_type=FILE_MEDIA_TYPE,
+                    file_name=file_name,
+                    metadata={"consistency": "live_reexecution", "source-fingerprint": digest},
+                )
             output = file_read_output(source, read)
         except WorkspaceError as exc:
             raise ArtifactRepresentationError("INVALID_REQUEST", str(exc), status_code=409) from None

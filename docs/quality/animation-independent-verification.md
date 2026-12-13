@@ -24,7 +24,7 @@ Three 0.185.1 与构建用 esbuild 0.28.2 由 DLC 本地 lock 固定。MIT 声�
 
 ## 生产组合
 
-[独立组合测试](../../verification/tests/system/test_scene_animation_composition.py) 安装完整签名 Scene 和 Animation 包，创建已迁移元数据库，通过 Project discovery 授权、Session admission/lease、原生产 RunLoop、原 OpenAI Responses adapter、Dispatcher 和 Artifact Repository 执行。仅外部模型 HTTP 使用 `httpx.MockTransport`；测试没有替换 owner 工具、Representation 或手写 Invocation 权限。
+[独立组合测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_scene_animation_composition.py) 安装完整签名 Scene 和 Animation 包，创建已迁移元数据库，通过 Project discovery 授权、Session admission/lease、原生产 RunLoop、原 OpenAI Responses adapter、Dispatcher 和 Artifact Repository 执行。仅外部模型 HTTP 使用 `httpx.MockTransport`；测试没有替换 owner 工具、Representation 或手写 Invocation 权限。
 
 10 次工具调用、11 次 HTTP 请求：创建 Scene → 创建稳定 fox 对象 → 创建 Animation → 绑定固定 Scene Artifact v2 → inspect 目标 → 创建 X 轨道 → 添加两帧 → 删除 Scene 活对象 → 修改 Animation 末帧 → 导出。使用默认 32768 prompt 上限，实测最大估算 20433；模型名仅在测试 admission 中为 `gpt-5.4`，未改用户模型设置、未调用付费端点。
 
@@ -40,7 +40,7 @@ Three 0.185.1 与构建用 esbuild 0.28.2 由 DLC 本地 lock 固定。MIT 声�
 
 ## 新增独立红队
 
-[独立红队测试](../../verification/tests/system/test_animation_independent_redteam.py) 使用完整签名安装、注册 operation 和生产 RunLoop。SQLite 只读计数用于证明拒绝后没有残留 revision/receipt；不直接写 owner 数据库。
+[独立红队测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_animation_independent_redteam.py) 使用完整签名安装、注册 operation 和生产 RunLoop。SQLite 只读计数用于证明拒绝后没有残留 revision/receipt；不直接写 owner 数据库。
 
 | 路径 | 结果 |
 | --- | --- |

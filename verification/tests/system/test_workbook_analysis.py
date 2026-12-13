@@ -126,7 +126,27 @@ def test_exact_small_decimals_and_source_rows(runtime):
 
 
 def test_workbook_sample_tool_reports_its_supported_boundary(runtime):
-    handle = prepared(runtime)
+    workbook = source()
+    inspect = tool(runtime, "workbook_inspect")
+    attachment = ResourceScopeRef(
+        kind=ATTACHMENT_RESOURCE_KIND, id=workbook.id, version=workbook.content_sha256,
+    )
+    inspect_context = ToolRunContext.for_invocation(
+        request=None, tool_name="workbook_inspect", invocation_id="inspect-workbook",
+        idempotency_key=uuid4().hex, scope_refs=(attachment,),
+        resources={attachment.canonical(): workbook},
+    )
+    inspect_data = inspect.input_model.model_validate({
+        "attachment_id": workbook.id, "sheet": "订单明细", "cell_range": "A1:C4",
+    })
+    inspected = inspect.run(inspect_data, inspect_context)
+    assert set(inspected.capabilities) == {"range_readable", "materializable"}
+    assert inspected.workbook["table"]["cell_range"] == "A1:C4"
+    ungranted = inspect.input_model.model_validate({"attachment_id": source().id})
+    with pytest.raises(Exception, match="授权范围"):
+        inspect.run(ungranted, inspect_context)
+
+    handle = prepared(runtime, workbook)
     preview = tool(runtime, "data_preview")
     ref = ResourceScopeRef(kind="dbfox.data.database", id=handle.id, version=handle.scope_version)
     context = ToolRunContext.for_invocation(request=None, tool_name="data_preview",
@@ -134,6 +154,14 @@ def test_workbook_sample_tool_reports_its_supported_boundary(runtime):
         scope_refs=(ref,), resources={ref.canonical(): handle})
     with pytest.raises(Exception, match="workbook_inspect.*sql_validate"):
         preview.run(preview.input_model.model_validate({"database_id":handle.id,"table":"main.data"}), context)
+
+    overview = tool(runtime, "catalog_overview")
+    output = overview.run(overview.input_model.model_validate({"database_id": handle.id}), context)
+    assert set(output.capabilities) == {
+        "sql_queryable", "schema_discoverable", "tabular_readable", "exportable",
+    }
+    assert output.dialect == "duckdb"
+    assert output.resource_version == handle.scope_version
 
 
 def test_overlapping_workbook_reads_keep_configuration_locked(runtime):
@@ -204,6 +232,7 @@ def test_original_styled_preview_and_stale_formula_cache(runtime):
     cells = {(c["r"], c["c"]): c for c in data["sheets"][0]["cells"]}
     assert cells[4, 0]["v"] == "000001"
     assert cells[4, 2]["v"] == 46296
+    assert data["styles"][cells[4, 2]["style"]]["format"] != "General"
     assert cells[25, 5]["v"] == 999.5 and cells[25, 5]["formula"] == "=SUM(F5:F24)"
     assert data["sha256"] == src.content_sha256 and data["readonly"]
 
@@ -219,7 +248,7 @@ def test_derived_file_rebuild_and_owner_retirement(runtime):
     store = tool(runtime, "workbook_prepare").service.store
     store.retire_session(src.session_id)
     store.retire_session(src.session_id)
-    assert store.get_workbook(handle.id) is None and not handle.path.exists()
+    assert store.get_file_dataset(handle.id) is None and not handle.path.exists()
     assert src.path.exists()
 
 

@@ -3,11 +3,26 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from pathlib import Path
 
-from dbfox_dlc_api import BaseModel, ConfigDict, Field
+from dbfox_dlc_api import BaseModel, ConfigDict, Field, ResourceScopeRef
 from pydantic import JsonValue
 
 DatabaseProvider = Literal["mysql", "postgresql", "sqlite"]
 Environment = Literal["dev", "test", "staging", "prod"]
+DataSourceCapability = Literal[
+    "sql_queryable",
+    "schema_discoverable",
+    "tabular_readable",
+    "range_readable",
+    "materializable",
+    "exportable",
+    "writable",
+]
+QUERY_SOURCE_CAPABILITIES: tuple[DataSourceCapability, ...] = (
+    "sql_queryable", "schema_discoverable", "tabular_readable", "exportable",
+)
+WORKBOOK_SOURCE_CAPABILITIES: tuple[DataSourceCapability, ...] = (
+    "range_readable", "materializable",
+)
 
 
 class ConnectionProfile(BaseModel):
@@ -116,8 +131,32 @@ class WorkbookSource(BaseModel):
     unselected_nonempty_rows: int = 0
 
 
-class WorkbookDatabaseHandle(BaseModel):
-    """An immutable managed query source, without a synthetic connection profile."""
+TabularFileFormat = Literal["csv", "json", "parquet"]
+TABULAR_FILE_ARTIFACT_TYPE = "dbfox.data.tabular_file"
+
+
+class TabularFileSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    attachment_id: str
+    content_sha256: str
+    format: TabularFileFormat
+
+
+class ResultDatasetSource(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    result_artifact_id: str
+    sql_artifact_id: str
+    query_fingerprint: str
+    resource: ResourceScopeRef
+    retention: Literal["session"] = "session"
+
+
+FileDatasetSource = WorkbookSource | TabularFileSource | ResultDatasetSource
+
+
+class FileDatasetHandle(BaseModel):
+    """A managed, conversation-owned DuckDB query source."""
     model_config = ConfigDict(extra="forbid", frozen=True)
     id: str
     scope_version: str
@@ -125,9 +164,10 @@ class WorkbookDatabaseHandle(BaseModel):
     session_id: str
     display_name: str
     path: Path
-    source_path: Path
+    source_path: Path | None = None
     file_sha256: str
-    source: WorkbookSource
+    byte_count: int | None = None
+    source: FileDatasetSource
     columns: tuple[WorkbookColumn, ...]
     row_count: int
     created_at: str
@@ -139,19 +179,26 @@ class WorkbookDatabaseHandle(BaseModel):
         return {"id": self.id + ":data", "database_resource_id": self.id,
                 "schema_name": "main", "table_name": "data", "object_type": "table",
                 "comment": self.display_name, "row_count_estimate": self.row_count,
-                "columns_count": len(self.columns) + 1}
+                "columns_count": len(self.columns) + int(not isinstance(self.source, ResultDatasetSource))}
 
     def catalog_columns(self) -> list[dict[str, JsonValue]]:
-        return [{"column_name": column.name, "data_type": column.type, "ordinal_position": index + 1,
+        columns: list[dict[str, JsonValue]] = [{"column_name": column.name, "data_type": column.type, "ordinal_position": index + 1,
                  "is_nullable": True, "is_primary_key": False,
-                 "comment": f"Excel列{column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"}
-                for index, column in enumerate(self.columns)] + [{
+                 "comment": (
+                     "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
+                     else f"来源字段 {column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"
+                 )}
+                for index, column in enumerate(self.columns)]
+        if isinstance(self.source, ResultDatasetSource):
+            return columns
+        return columns + [{
                     "column_name": "__source_row", "data_type": "BIGINT", "ordinal_position": len(self.columns) + 1,
-                    "is_nullable": False, "is_primary_key": False, "comment": "原始Excel行号",
+                    "is_nullable": False, "is_primary_key": False,
+                    "comment": "原始Excel行号" if isinstance(self.source, WorkbookSource) else "源文件数据记录序号",
                 }]
 
 
-QuerySourceHandle = DatabaseHandle | WorkbookDatabaseHandle
+QuerySourceHandle = DatabaseHandle | FileDatasetHandle
 
 
 class EmptyInput(BaseModel):

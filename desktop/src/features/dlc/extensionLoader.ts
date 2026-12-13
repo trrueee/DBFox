@@ -4,6 +4,7 @@ import type {
   DlcRegistrationRecord,
   RuntimeDlcActivationProjection,
 } from "./types";
+import productFrontend from "virtual:dbfox-product-frontends";
 import { createStagedExtensionHost, initExtensionHostGlobalSdk } from "./extensionHost";
 import { EMPTY_CONTRIBUTIONS, useDlcStore } from "./extensionStore";
 import { fetchEnginePath } from "../../lib/api/client";
@@ -12,20 +13,6 @@ import { CORE_ARTIFACT_VIEW_IDS, CORE_DOCK_VIEW_TYPES } from "./coreContribution
 
 const CORE_DOCK_TYPES = Object.freeze(Object.values(CORE_DOCK_VIEW_TYPES));
 const CORE_ARTIFACT_IDS = Object.freeze(Object.values(CORE_ARTIFACT_VIEW_IDS));
-
-// These import paths are resolved by Vite when building the desktop application.
-const compiledFrontend = import.meta.glob<DlcModule>([
-  "../../../../dlcs/dbfox_data/frontend/index.js",
-  "../../../../dlcs/dbfox.workspace/frontend/index.js",
-  "../../../../dlcs/dbfox.visualization/frontend/index.js",
-  "../../../../dlcs/dbfox.ecommerce/frontend/index.js",
-]);
-const productFrontend = new Map([
-  ["dbfox.ecommerce", () => compiledFrontend["../../../../dlcs/dbfox.ecommerce/frontend/index.js"]()],
-  ["dbfox.data", () => compiledFrontend["../../../../dlcs/dbfox_data/frontend/index.js"]()],
-  ["dbfox.workspace", () => compiledFrontend["../../../../dlcs/dbfox.workspace/frontend/index.js"]()],
-  ["dbfox.visualization", () => compiledFrontend["../../../../dlcs/dbfox.visualization/frontend/index.js"]()],
-]);
 
 export function normalizePackageDigest(digest: string): string {
   if (digest.startsWith("sha256:")) {

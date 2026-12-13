@@ -8,7 +8,7 @@
 >
 > 适用范围：当前 Creative DLC 多 Agent 开发计划及独立门禁
 
-机器状态维护在 [program-status.json](../../dlcs/program-status.json)。本计划仍涵盖 Scene/Voxel/Shader/Pixel、后续 Game/Comic/CAD/Animation、必要的 Composition 与第二波十二项能力，不因本次中断缩减范围。
+机器状态维护在 [program-status.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/program-status.json)。本计划仍涵盖 Scene/Voxel/Shader/Pixel、后续 Game/Comic/CAD/Animation、必要的 Composition 与第二波十二项能力，不因本次中断缩减范围。
 
 **2026-09-06 用户主动暂停：** 因额度有限，用户要求停止继续实现，改为详细文档交给其他 AI。接手时以[总交接](creative-program-handoff.md)和[任务包](creative-handoff/task-packets.md)为准；下文的“当前调度”是暂停前记录，不是自动恢复授权。Shader 8a412cdb 产品与独立证据现已合入根 e4732e46，根 164+9 项后端/bench/工程及 38 项前端、类型检查通过。仅 CSS 补充 cd8c94a7 的独立布局验证及合入仍未完成，详细范围见总交接。整个 Program 未完成。
 

@@ -5,6 +5,13 @@ React 工作区通过带短期令牌的 HTTP/SSE 访问 Sidecar。修改前先�
 [`CONTRIBUTING.md`](CONTRIBUTING.md)；功能→代码→测试索引见
 [`docs/architecture/implementation-map.md`](docs/architecture/implementation-map.md)。
 
+## 规划任务
+
+按[产品目标](docs/roadmap/goals.md)、[实施路线](docs/roadmap/roadmap.md)和
+[当前状态](docs/roadmap/status.md)恢复。实施前在[需求和任务台账](docs/roadmap/requirements.yaml)
+确认已批准的范围、前置依赖、任务合同和验收条件，再核对相关当前文档、源码与测试。
+使用 `python scripts/check_roadmap.py` 核对台账。完成后在同一台账追加状态并关联真实证据。
+
 ## 命令
 
 - 开发启动（仓库根）：`./dev.ps1 [backend|frontend|both]`（Unix 为 `./dev.sh`）。后端

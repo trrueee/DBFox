@@ -46,9 +46,9 @@ D:/Project/DBFox/.venv/Scripts/python.exe -m pytest verification/tests/system/te
 
 同 Run 的额外来源只在明确 `derived_from` 指向已证明工件时成立；未声明 lineage、使用 `supports` 代替或形成循环均拒绝。该证明只服务工件依赖，没有让工具的私有 selector 继承来源资源权限。
 
-真实 Electron 已重新执行两种按钮，并核对运行的签名包中 frontend/index.js、model.js、viewport.js 与当前审查文件逐字节相同。该前端包沿用上一阶段签名 digest，未用于证明后续 strict backend 修复。首次观察及源码 hash 见 [初始引用证据](../../verification/bench/capabilities/dbfox_scene/evidence/browser-reference-adversarial.json) 与 [初始截图](scene-browser-evidence/scene-artifact-reference.png)；其中通用引用的非法 object 形状和乱码是修复前事实。
+真实 Electron 已重新执行两种按钮，并核对运行的签名包中 frontend/index.js、model.js、viewport.js 与当前审查文件逐字节相同。该前端包沿用上一阶段签名 digest，未用于证明后续 strict backend 修复。首次观察及源码 hash 见 [初始引用证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_scene/evidence/browser-reference-adversarial.json) 与 [初始截图](scene-browser-evidence/scene-artifact-reference.png)；其中通用引用的非法 object 形状和乱码是修复前事实。
 
-候选恢复后再次运行真实 UI，见 [修复后引用证据](../../verification/bench/capabilities/dbfox_scene/evidence/browser-reference-adversarial-after.json) 与 [修复后截图](scene-browser-evidence/scene-artifact-reference-after.png)。捕获的通用引用只有 label/artifactId，没有 object 或 authority；按现有请求边界将 artifactId 命名为 artifact_id 后，实际捕获值通过公开 ConversationInputReference 与 ConversationInputRequest schema。浏览器阶段没有发送付费模型请求；入场后的 inspect/edit 与 Artifact 可用性由正式签名 RunLoop 对抗测试验证。
+候选恢复后再次运行真实 UI，见 [修复后引用证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_scene/evidence/browser-reference-adversarial-after.json) 与 [修复后截图](scene-browser-evidence/scene-artifact-reference-after.png)。捕获的通用引用只有 label/artifactId，没有 object 或 authority；按现有请求边界将 artifactId 命名为 artifact_id 后，实际捕获值通过公开 ConversationInputReference 与 ConversationInputRequest schema。浏览器阶段没有发送付费模型请求；入场后的 inspect/edit 与 Artifact 可用性由正式签名 RunLoop 对抗测试验证。
 
 | 用户入口 | 实际引用内容 | 后续 Run 支持范围 |
 | --- | --- | --- |
@@ -103,9 +103,9 @@ D:/Project/DBFox/.venv/Scripts/python.exe -m pytest verification/tests/system/te
 
 本轮专属交付：
 
-- [领域攻击测试](../../verification/tests/system/test_scene_dlc_adversarial.py)
-- [Artifact 攻击测试](../../verification/tests/system/test_scene_artifact_adversarial.py)
-- [真实引用浏览器脚本](../../verification/bench/capabilities/dbfox_scene/browser-reference-adversarial.cjs)
+- [领域攻击测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_scene_dlc_adversarial.py)
+- [Artifact 攻击测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_scene_artifact_adversarial.py)
+- [真实引用浏览器脚本](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_scene/browser-reference-adversarial.cjs)
 - 初始及修复后引用 JSON、两张截图（见上文链接）
 - 本独立报告
 

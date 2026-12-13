@@ -395,7 +395,7 @@
 
 ### 18. 故事工作台
 
-入口：[dlcs/dbfox.story/backend/contributions.py](../../dlcs/dbfox.story/backend/contributions.py)。
+入口：[dlcs/dbfox.story/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/contributions.py)。
 
 已读范围：Story世界/实体/关系/章节及历史、初始化、迁移/恢复的主要Store路径已深入。
 
@@ -416,7 +416,7 @@
 
 ### 19. 音乐工作台
 
-入口：[dlcs/dbfox.music/backend/contributions.py](../../dlcs/dbfox.music/backend/contributions.py)。
+入口：[dlcs/dbfox.music/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.music/backend/contributions.py)。
 
 已读范围：Music Store修订/CAS与分析/移调等score_ops主要路径已读。
 
@@ -455,7 +455,7 @@
 
 ### 21. GitHub扩展
 
-入口：[dlcs/dbfox.github/backend/contributions.py](../../dlcs/dbfox.github/backend/contributions.py)。
+入口：[dlcs/dbfox.github/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.github/backend/contributions.py)。
 
 已读范围：GitHub Service/Store与工具贡献主路径已读。
 
@@ -472,7 +472,7 @@
 
 ### 22. 3D场景
 
-入口：[dlcs/dbfox.scene/backend/contributions.py](../../dlcs/dbfox.scene/backend/contributions.py)。
+入口：[dlcs/dbfox.scene/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.scene/backend/contributions.py)。
 
 已读范围：Scene Store修订/回执及对象、材质、灯光、相机主要领域apply已读。
 
@@ -494,7 +494,7 @@
 
 ### 23. 动画
 
-入口：[dlcs/dbfox.animation/backend/contributions.py](../../dlcs/dbfox.animation/backend/contributions.py)。
+入口：[dlcs/dbfox.animation/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.animation/backend/contributions.py)。
 
 已读范围：Animation Store修订/CAS、模型与来源主结构已读。
 
@@ -514,7 +514,7 @@
 
 ### 24. 漫画
 
-入口：[dlcs/dbfox.comic/backend/contributions.py](../../dlcs/dbfox.comic/backend/contributions.py)。
+入口：[dlcs/dbfox.comic/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.comic/backend/contributions.py)。
 
 已读范围：Comic Store持久化、领域编辑、修订和回执主路径已读。
 
@@ -532,7 +532,7 @@
 
 ### 25. 像素
 
-入口：[dlcs/dbfox.pixel/backend/contributions.py](../../dlcs/dbfox.pixel/backend/contributions.py)。
+入口：[dlcs/dbfox.pixel/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/contributions.py)。
 
 已读范围：Pixel Store、画图/帧/图层主要领域操作已读。
 
@@ -553,7 +553,7 @@
 
 ### 26. 体素
 
-入口：[dlcs/dbfox.voxel/backend/contributions.py](../../dlcs/dbfox.voxel/backend/contributions.py)。
+入口：[dlcs/dbfox.voxel/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.voxel/backend/contributions.py)。
 
 已读范围：Voxel Store及geometry主要盒/球/复制/镜像等操作已读；重叠复制使用原Canvas，未确认错误。
 
@@ -572,7 +572,7 @@
 
 ### 27. 着色器
 
-入口：[dlcs/dbfox.shader/backend/contributions.py](../../dlcs/dbfox.shader/backend/contributions.py)。
+入口：[dlcs/dbfox.shader/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.shader/backend/contributions.py)。
 
 已读范围：Shader Store修订与ComputeBridge所有权/lease主路径已读。
 
@@ -593,7 +593,7 @@
 
 ### 28. 游戏
 
-入口：[dlcs/dbfox.game/backend/contributions.py](../../dlcs/dbfox.game/backend/contributions.py)。
+入口：[dlcs/dbfox.game/backend/contributions.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.game/backend/contributions.py)。
 
 已读范围：Game Store修订、回执和ComputeBridge主路径已读。
 

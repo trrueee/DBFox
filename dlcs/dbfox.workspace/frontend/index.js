@@ -370,6 +370,10 @@ function parseCodePatch(value) {
 
 function WorkspaceArtifact({ artifact, payload, kind, context }) {
   const digest = kind === "snapshot" ? payload.sha256 : payload.newSha256;
+  const lineRange = kind === "snapshot" ? payload.lineRange : undefined;
+  const rangeLabel = lineRange
+    ? (lineRange.start === lineRange.end ? `第 ${lineRange.start} 行` : `第 ${lineRange.start}–${lineRange.end} 行`)
+    : null;
   const [result, setResult] = React.useState(null);
   const [error, setError] = React.useState("");
   const [readingMore, setReadingMore] = React.useState(false);
@@ -383,7 +387,7 @@ function WorkspaceArtifact({ artifact, payload, kind, context }) {
       .catch((reason) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "无法预览文件。"); });
     return () => controller.abort();
   }, [artifact.id, digest, context.surface, context.representations]);
-  const state = kind === "snapshot" ? "文件快照" : payload.created ? "文件已创建" : "文件已更新";
+  const state = rangeLabel || (kind === "snapshot" ? "文件快照" : payload.created ? "文件已创建" : "文件已更新");
   return React.createElement("article", { className: "dbfox-workspace-artifact" },
     React.createElement("header", null,
       React.createElement("span", { className: "dbfox-workspace-artifact__title" },
@@ -394,6 +398,9 @@ function WorkspaceArtifact({ artifact, payload, kind, context }) {
     React.createElement("small", { className: "dbfox-workspace-artifact__metadata", title: digest }, `${payload.sizeBytes || 0} 字节 · ${digest.slice(0, 12)}…`),
     context.surface === "workspace"
       ? error ? React.createElement("p", { className: "dbfox-workspace__error", role: "alert" }, error)
+        : result && rangeLabel ? React.createElement("pre", {
+          className: "dbfox-workspace-artifact__excerpt", tabIndex: 0, "aria-label": `${payload.relativePath} ${rangeLabel}`,
+        }, result.content)
         : result ? React.createElement(React.Fragment, null,
           React.createElement(host.ui.FileContent, { name: payload.relativePath, content: result.content, showIdentity: false,
             complete: !result.content_truncated, onAsk: context.onAsk }),
@@ -453,9 +460,9 @@ export function register(extensionHost) {
     title: "文件快照",
     priority: 60,
     surfaces: ["inline", "workspace"],
-    artifactTypes: [{ type: FILE_SNAPSHOT_TYPE, schemaVersions: [1] }],
+    artifactTypes: [{ type: FILE_SNAPSHOT_TYPE, schemaVersions: [1, 2] }],
     parsePayload: parseFileSnapshot,
-    render: (artifact, payload, context) => React.createElement(WorkspaceArtifact, { artifact, payload, kind: "snapshot", context }),
+    render: (artifact, payload, context) => React.createElement(WorkspaceArtifact, { key: `${artifact.id}:${artifact.version}`, artifact, payload, kind: "snapshot", context }),
   });
   host.artifactViews.register({
     id: "dbfox.workspace.code-patch",

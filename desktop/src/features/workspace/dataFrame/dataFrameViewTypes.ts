@@ -20,10 +20,13 @@ export interface DataFramePageRequest {
 
 export interface DataFrameExportRequest {
   source: DataFrameViewSource;
+  format?: DataFrameExportFormat;
   sort?: DataFrameSort[];
   filters?: DataFrameFilter[];
   search?: string;
 }
+
+export type DataFrameExportFormat = "csv" | "parquet";
 
 export interface DataFramePageResponse {
   columns: string[];

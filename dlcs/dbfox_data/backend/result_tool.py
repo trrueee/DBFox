@@ -7,25 +7,36 @@ from typing import Any
 
 from dbfox_dlc_api import (
     Artifact,
+    ArtifactDraft,
+    ArtifactRelationDraft,
+    ArtifactRelationType,
     ArtifactRepresentationContext,
+    ArtifactRepresentationError,
     ArtifactRepresentationRequest,
     ArtifactRepresentationResult,
     BaseTool,
     DataFramePage,
     ExtensionToolRunContext,
+    Field,
     ToolExecutionSpec,
     ToolResourceRequirement,
     ToolInputError,
+    ToolInputModel,
     ToolObservationProjection,
     ToolPolicy,
     ToolPresentation,
+    ToolOutputModel,
+    ToolOutcome,
     ToolSemanticSpec,
 )
 
 from .artifact_contracts import (
+    DatasetSnapshotArtifactPayload,
     RESULT_VIEW_ARTIFACT_TYPE,
     SNAPSHOT_ARTIFACT_TYPE,
 )
+from .contracts import ResultDatasetSource
+from .connection import DataConnectionBoundary
 from .result_analysis import profile_rows
 from .result_view import DataRepresentationRows, DataResultRepresentation
 from .resource_kind import DATABASE_RESOURCE_KIND
@@ -86,9 +97,7 @@ def _verified_artifact(
         raise ToolInputError("The Result Artifact is unavailable in this Run.") from exc
     if artifact.type not in {RESULT_VIEW_ARTIFACT_TYPE, SNAPSHOT_ARTIFACT_TYPE}:
         raise ToolInputError("The requested Artifact is not a dbfox.data result or snapshot.")
-    if analytical_only and str(
-        artifact.payload.get("evidenceKind") or "query_result"
-    ) != "query_result":
+    if analytical_only and str(artifact.payload.get("evidenceKind") or "query_result") not in {"query_result", "query_snapshot"}:
         raise ToolInputError(
             "Sample-row Artifacts cannot be used for analytical result operations."
         )
@@ -101,6 +110,87 @@ def _verified_artifact(
     if database_ref not in context.scopes(DATABASE_RESOURCE_KIND):
         raise ToolInputError("The Result Artifact database is not authorized in this Run.")
     return artifact
+
+
+class DatasetMaterializeInput(ToolInputModel):
+    result_artifact_id: str = Field(min_length=1, max_length=128)
+
+
+class DatasetMaterializeOutput(ToolOutputModel):
+    database_id: str
+    resource_version: str
+    table: str = "main.data"
+    row_count: int
+    byte_count: int
+    referenced_artifact_ids: list[str]
+
+
+class DatasetMaterializeTool(BaseTool[DatasetMaterializeInput, DatasetMaterializeOutput]):
+    name = "dataset_materialize"
+    group = "result"
+    description = (
+        "Capture an authorized live SQL Result Artifact as an immutable, session-retained Dataset. "
+        "The admitted SQL is executed once for the capture. Inspect the Snapshot, export its CSV or Parquet, "
+        "or use the returned database_id and main.data for further read-only SQL."
+    )
+    input_model = DatasetMaterializeInput
+    output_model = DatasetMaterializeOutput
+    version = "1"
+    policy = ToolPolicy(risk_level="safe")
+    execution = ToolExecutionSpec(
+        timeout_seconds=45,
+        recovery="retry_safe",
+        capabilities=("network", "filesystem_read"),
+        required_resources=(ToolResourceRequirement(kind=DATABASE_RESOURCE_KIND, artifact_selector_field="result_artifact_id"),),
+    )
+    semantics = ToolSemanticSpec(publishes_artifact_references=True)
+    presentation = ToolPresentation(title="保存查询结果快照", category="query")
+
+    def __init__(self, representation: DataResultRepresentation, connection: DataConnectionBoundary) -> None:
+        self._representation = representation
+        self._connection = connection
+
+    def cancel(self, invocation_id: str) -> None:
+        self._connection.cancel(invocation_id)
+
+    def run(self, tool_input: DatasetMaterializeInput, context: ExtensionToolRunContext) -> ToolOutcome[DatasetMaterializeOutput]:
+        artifact = _verified_artifact(tool_input.result_artifact_id, context, analytical_only=True)
+        try:
+            dataset = self._representation.materialize(
+                artifact, _representation_context(context), invocation_id=context.invocation_id, cancelled=context.is_cancelled,
+            )
+        except (ArtifactRepresentationError, KeyError, ValueError) as exc:
+            raise ToolInputError("The requested result or materialized dataset is unavailable.") from exc
+        source = dataset.source
+        assert isinstance(source, ResultDatasetSource) and dataset.byte_count is not None
+        payload = DatasetSnapshotArtifactPayload(
+            backend="duckdb_dataset", dataset_id=dataset.id, source_result_artifact_id=artifact.id,
+            source_sql_artifact_id=source.sql_artifact_id, datasource_generation=source.resource.version,
+            query_fingerprint=source.query_fingerprint, columns=[column.name for column in dataset.columns],
+            row_count=dataset.row_count, captured_at=dataset.created_at, evidence_kind="query_snapshot",
+            byte_count=dataset.byte_count, sha256=dataset.file_sha256, retention=source.retention,
+        )
+        return ToolOutcome(
+            output=DatasetMaterializeOutput(
+                database_id=dataset.id, resource_version=dataset.scope_version, row_count=dataset.row_count,
+                byte_count=dataset.byte_count, referenced_artifact_ids=[artifact.id],
+            ),
+            artifacts=(ArtifactDraft(
+                key="snapshot", type=SNAPSHOT_ARTIFACT_TYPE, schema_version=2,
+                title="查询结果快照", summary=f"已保存 {dataset.row_count} 行",
+                payload=payload.model_dump(mode="json", by_alias=True), resource_refs=artifact.resource_refs,
+                relations=(ArtifactRelationDraft(relation=ArtifactRelationType.DERIVED_FROM, artifact_id=artifact.id),),
+            ),),
+        )
+
+    def project_observation(self, *, status, output, artifacts):
+        if status != "success":
+            return ToolObservationProjection(summary="查询结果快照未完成。")
+        snapshot = next((artifact for artifact in artifacts if artifact.type == SNAPSHOT_ARTIFACT_TYPE), None)
+        return ToolObservationProjection(
+            summary=f"已保存 {output['row_count']} 行查询结果。",
+            facts={**output, "snapshot_artifact_id": snapshot.id if snapshot else None},
+        )
 
 
 def _rows_from_page(page: DataFramePage) -> list[dict[str, Any]]:

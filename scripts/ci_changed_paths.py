@@ -47,6 +47,7 @@ BACKEND_PATTERNS = (
 )
 
 PYTHON_QUALITY_PATTERNS = (
+    "docs/roadmap/*",
     "engine/*",
     "engine/**/*",
     "build_sidecar.py",
@@ -127,6 +128,7 @@ SIDECAR_PATTERNS = (
 )
 
 FRONTEND_PATTERNS = (
+    "engine/product_modules.json",
     "desktop/*",
     "desktop/**/*",
     "dlcs/*/frontend/*",

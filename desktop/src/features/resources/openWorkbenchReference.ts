@@ -13,19 +13,22 @@ export function openWorkbenchReference(reference: WorkbenchReference, sessionId?
     openAttachmentDock(reference, sessionId);
     return;
   }
-  if (reference.artifactId) {
-    const artifact = useConversationStore.getState().artifactsById[reference.artifactId];
-    if (!artifact) throw new Error("成果尚未载入，请在原对话中打开。");
-    openArtifactDock(artifact);
-    return;
-  }
-  const { object, authority, locator } = reference;
-  if (!object) throw new Error("此引用暂不可预览。");
   const state = useWorkspaceStore.getState();
   const workbench = selectActiveWorkbench(state);
   const activeConversationId = selectActiveConversationId(state);
   const owner = activeConversationId ?? workbench.draftConversationId;
   if (sessionId && owner !== sessionId) throw new Error("会话已切换，请在原会话打开引用。");
+
+  if (reference.artifactId) {
+    const artifact = useConversationStore.getState().artifactsById[reference.artifactId];
+    if (!artifact) throw new Error("成果尚未载入，请在原对话中打开。");
+    if (artifact.session_id !== activeConversationId) throw new Error("请在成果所属的原会话打开引用。");
+    if (artifact.status !== "completed" || artifact.visibility === "internal") throw new Error("成果已不可用。");
+    openArtifactDock(artifact, { sessionId: artifact.session_id });
+    return;
+  }
+  const { object, authority, locator } = reference;
+  if (!object) throw new Error("此引用暂不可预览。");
 
   const existing = visibleDockTabs(workbench.tabs, {
     activeProjectId: state.activeProjectId, activeConversationId, workbenchScopeId: workbench.scopeId,

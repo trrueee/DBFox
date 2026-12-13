@@ -8,6 +8,7 @@ import type { DataFrameFilter } from "../../../../lib/api/types";
 import type { ArtifactEnvelope } from "../types";
 import type {
   DataFrameViewSource,
+  DataFrameExportFormat,
   DataFrameExportRequest,
   DataFramePageRequest,
 } from "../../dataFrame/dataFrameViewTypes";
@@ -48,7 +49,7 @@ export interface ArtifactTableData {
   isLoading: boolean;
   fetchError: unknown | null;
   csv: string;
-  exportAll: () => Promise<Blob>;
+  exportAll: (format?: DataFrameExportFormat) => Promise<Blob>;
   refresh: () => void;
   hasNextPage: boolean;
   sourceTruncated: boolean;
@@ -109,7 +110,7 @@ export function useArtifactTableData(
       request.source.artifactId,
       request.source.representationType,
       {
-        operation: "export.csv",
+        operation: `export.${request.format ?? "csv"}`,
         parameters: {
           sort: request.sort,
           filters: request.filters,

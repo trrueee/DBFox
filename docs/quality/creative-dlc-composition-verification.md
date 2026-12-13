@@ -46,7 +46,7 @@ Shader 组合覆盖持久文档创建、局部重命名和固定修订导出；�
 .venv/Scripts/python.exe -m pytest verification/tests/system/test_creative_dlc_composition.py -q --tb=short
 ```
 
-测试位于 [生产组合回归](../../verification/tests/system/test_creative_dlc_composition.py)，模型与目录支持规则由 [Adapter 回归](../../verification/tests/agent_core/test_openai_model_adapter.py)覆盖，预算和历史裁剪由 [预算回归](../../verification/tests/agent_core/test_context_budget.py)覆盖。
+测试位于 [生产组合回归](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_creative_dlc_composition.py)，模型与目录支持规则由 [Adapter 回归](../../verification/tests/agent_core/test_openai_model_adapter.py)覆盖，预算和历史裁剪由 [预算回归](../../verification/tests/agent_core/test_context_budget.py)覆盖。
 
 仍须分别完成真实端点对历史裁剪后重新搜索的验证、真实模型任务质量评测、其余 16 个 DLC 产品，以及原始要求的各项跨媒体任务。上述四个用例没有证明 20 个 DLC 同时启用时的容量。候选数量继续增长时，须实测官方 namespace 的目录压缩是否必要，不能沿用四能力数字宣称任意规模可用。
 

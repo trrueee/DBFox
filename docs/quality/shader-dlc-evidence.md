@@ -8,7 +8,7 @@
 >
 > 适用范围：Shader DLC 前期调查、独立 Domain Architect 审议和 Backend/Workbench 作者验证；不是独立最终验收报告。
 
-架构提案见 [Shader DLC](../architecture/shader-dlc.md)，机器状态见 [program-status.json](../../dlcs/dbfox.shader/program-status.json)。
+架构提案见 [Shader DLC](../architecture/shader-dlc.md)，机器状态见 [program-status.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.shader/program-status.json)。
 
 ## 前期调查记录
 
@@ -79,7 +79,7 @@ Director 在仓库外完成一个编辑器兼容性探针：固定 `codemirror 6
 
 状态：当前。角色 `/root/scene_lead/domain_architect` 从 Host correctness 工程转任 Shader Backend Engineer；其未参与此前 Shader 独立架构审议。本节是作者实现与验证，不是独立 Verification 或红队。工作树 `D:/Project/DBFox-worktrees/creative-shader`，实现基线 `1f001436`（Director 已合入 generic navigation/loader/tree 与 Invocation Artifact authority）；未修改 Core、SDK、前端、其他 DLC、共享锁或用户 dirty baseline。
 
-实现包括 strict canonical/Input contracts、17 个 typed mutation tags、13 Tools、12 project operations、4 machine operations、SQLite CAS/历史/tombstone/object ids/分 actor receipts/256 MiB payload quota、单瞬时 compute slot、3 Artifact types、4 Representations 和显式有界 Context/Observation。实际模型生成的 [contracts.schema.json](../../dlcs/dbfox.shader/contracts.schema.json) 是 Workbench 字段交接，测试逐 operation 对比 input/output schema，防止手写契约漂移。
+实现包括 strict canonical/Input contracts、17 个 typed mutation tags、13 Tools、12 project operations、4 machine operations、SQLite CAS/历史/tombstone/object ids/分 actor receipts/256 MiB payload quota、单瞬时 compute slot、3 Artifact types、4 Representations 和显式有界 Context/Observation。实际模型生成的 [contracts.schema.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.shader/contracts.schema.json) 是 Workbench 字段交接，测试逐 operation 对比 input/output schema，防止手写契约漂移。
 
 复用：标准库 sqlite3/事务、hashlib/base64/json/difflib、Condition/monotonic；公共 DLC SDK 负责 Resource、Tool、ActionRun、Artifact 和 Representation。未新增 Core/共享依赖、兼容 fallback、第二套 Run、自动重放或双写文档。PyPNG 使用未修改的官方 0.20220715.0 源码（82781 bytes，SHA-256 `b1c6211078af892bbe975f948d40e19f2e9ec064994f635b6e431b5c55e56830`）和 MIT 许可证；仅 Writer 编码已有 validated RGBA，不使用 Pillow 产品依赖或上游 decoder 处理用户压缩图。vendor provenance 保留官方 PyPI archive/hash。
 
@@ -113,7 +113,7 @@ pytest **44 passed**，最终以 `a349c89b`（已含共享 Context 消费授权�
 
 状态：当前。Director 将 `/root/scene_lead/domain_architect` 从已完成 Backend 转任 Workbench Engineer；这是同一实现作者，不是独立架构复审、Verification 或红队。冻结基线 `69563a79` 已含 Director 独立合入的 Artifact authority/navigation、Loader、Tree 重开和 stdout drain 修复。本轮未修改 Core、SDK、backend、共享锁或其他 DLC 产品代码；生产 build 按既有脚本重建的 Music/Visualization vendor 噪声保持在提交范围之外。
 
-实现范围：CodeMirror Source 工作台、Passes/Uniforms/Textures/History typed forms、当前版本/CAS/未保存草稿/显式冲突选择、当前与历史只读 Dock、正式 Agent references、3 个 immutable Artifact 视图、公共 Representation 导出、独立于 Dock 的 activation executor，以及共用的真实 WebGL2 compile/link/reflection/FBO/pass/render/readPixels 实现。能力字段仍取 [冻结 schema](../../dlcs/dbfox.shader/contracts.schema.json)。Human publication 捕获原 workbench scope 与 AbortSignal；卸载后不跳转，缺 navigation 不启动新 ActionRun，未知结果不重放。
+实现范围：CodeMirror Source 工作台、Passes/Uniforms/Textures/History typed forms、当前版本/CAS/未保存草稿/显式冲突选择、当前与历史只读 Dock、正式 Agent references、3 个 immutable Artifact 视图、公共 Representation 导出、独立于 Dock 的 activation executor，以及共用的真实 WebGL2 compile/link/reflection/FBO/pass/render/readPixels 实现。能力字段仍取 [冻结 schema](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.shader/contracts.schema.json)。Human publication 捕获原 workbench scope 与 AbortSignal；卸载后不跳转，缺 navigation 不启动新 ActionRun，未知结果不重放。
 
 复用证据：CodeMirror 6.0.2 与各官方精确依赖使用 DLC 自有 npm 锁，`npm ci --ignore-scripts` 在官方 registry 成功，audit 0 vulnerabilities；重新构建字节相同。产物 415700 bytes，SHA-256 `418c6c4622c8e9413977a829b9ac91ac7850ca143da727d36aa411b156c811f6`，16 份上游 MIT 许可证见 `frontend/vendor/LICENSES.txt`。CodeMirror 使用官方 `@codemirror/legacy-modes/mode/clike` shader mode、HighlightStyle 和上游 constructable stylesheet；没有手写编辑器/GLSL parser、运行时 CDN、新 renderer 库或 CSP 放宽。前端 PNG codec 是浏览器标准能力，后端 PNG Writer 不变。
 
@@ -190,7 +190,7 @@ interactions 脚本从已产生冲突的浏览器状态继续；完整键盘操�
 
 ## 大型单次模型调用的上下文恢复调查（2026-09-06）
 
-原领域测评一次创建60个源码模块时，存储已成为v2，脚本下一步却找不到该次function_call_output；改为三个模块一批后覆盖了同规模作品，但尚不能解释该现象。Director先查实际PromptAssembler、ContextAssembler._response_batches、token估算与已有test_context_budget.py，再通过[新增生产工厂回归](../../verification/tests/system/test_shader_prompt_budget_recovery.py)确认原因。
+原领域测评一次创建60个源码模块时，存储已成为v2，脚本下一步却找不到该次function_call_output；改为三个模块一批后覆盖了同规模作品，但尚不能解释该现象。Director先查实际PromptAssembler、ContextAssembler._response_batches、token估算与已有test_context_budget.py，再通过[新增生产工厂回归](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_shader_prompt_budget_recovery.py)确认原因。
 
 本次使用实际build_product_run_loop和完整签名Shader owner，只控制外部模型。单次modify的JSON输入为438254 bytes，60份source各7075 bytes，共424500 bytes。既有预算策略按完整model Turn移除过大的native function_call及其output，避免孤立call/output；同时保留已有durable_evidence_ledger中的成功状态、文档UUID/v2和两次写入的Artifact ID。这是现有明确的预算行为。原suite ShaderScript只消费native outputs，不能把其missing_observation断言当作产品丢写或工具结算失败。
 

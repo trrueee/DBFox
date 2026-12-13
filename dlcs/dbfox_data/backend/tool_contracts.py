@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from dbfox_dlc_api import Field, ToolInputModel, ToolOutputModel
 from pydantic import JsonValue, model_validator
 
+from .contracts import DataSourceCapability
 from .inventory import InspectedColumnObject, InspectedTable
 
 MAX_PREVIEW_ROWS = 20
@@ -32,7 +33,9 @@ class DatabaseTargetInput(ToolInputModel):
 class CatalogOverviewOutput(ToolOutputModel):
     database_id: str
     database_name: str
+    resource_version: str
     dialect: str
+    capabilities: tuple[DataSourceCapability, ...]
     catalog_status: str
     last_sync_at: str | None = None
     table_count: int = Field(ge=0)

@@ -43,6 +43,7 @@
 .dbfox-workspace-artifact__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ui-font-control); }
 .dbfox-workspace-artifact small { color: var(--color-text-muted); font-size: var(--ui-font-caption); }
 .dbfox-workspace-artifact__metadata { padding: 0 var(--space-3); }
+.dbfox-workspace-artifact__excerpt { min-height: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: var(--space-3); font: var(--ui-font-code)/var(--code-line-height) var(--font-family-code); }
 .dbfox-workspace-artifact > .file-content { flex: 1; min-height: 0; }
 .dbfox-workspace-artifact > .dbfox-workspace__error,
 .dbfox-workspace-artifact > .dbfox-workspace__status { margin: 0; padding: var(--space-3); }

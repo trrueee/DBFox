@@ -13,7 +13,7 @@
 |---|---:|---:|---:|
 | 固定 Python/Node lock 安装 | 必须 | 必须 | 必须 |
 | PyInstaller Sidecar + manifest/hash | 必须 | 必须 | 必须 |
-| DLC packaged lifecycle smoke | 必须 | 必须 | 必须 |
+| Frozen 内置模块与旧安装入口拒绝烟测 | 必须 | 必须 | 必须 |
 | React/Vite + Electron Main/Preload | 必须 | 必须 | 必须 |
 | Electron installer | NSIS | DMG + ZIP | AppImage |
 | Packaged Electron/Preload/Engine smoke | 必须 | 必须 | 必须（xvfb） |
@@ -54,9 +54,9 @@ SHA-256。签名改变二进制后必须显式 refresh，builder 不允许二次
 
 打包 Electron smoke 验证三项内置能力的样式由 `dbfox-app:` 提供，同时验证 `dlc-asset:` 拒绝内置身份和未激活包的访问。
 
-Frozen smoke 必须验证鉴权、Schema、只读查询、Result Artifact、durable run、restart reload，并通过
-真实 lifecycle API 驱动签名的 `acme.echo`：tampered 拒绝、安装不执行、disabled、enable/restart
-exact digest、backend/frontend contribution、disable/restart 消失，以及 inactive uninstall 保留 data。
+Frozen smoke 必须验证鉴权、三项内置模块、文件绑定与重启读回、Schema、只读查询、Result Artifact、
+多轮历史恢复，并确认产品拒绝旧包查看、检查、安装和启停入口。旧 SDK 的签名校验、安装状态和回滚
+行为由隔离的兼容性测试覆盖。 [Frozen 烟测](../../desktop/scripts/smoke-sidecar.mjs) · [旧生命周期测试](../../verification/tests/system/test_dlc_lifecycle_api.py) · [签名夹具](../../verification/tests/system/test_dlc_packaged_e2e_fixture.py)
 
 ## 尚需人工候选证据
 

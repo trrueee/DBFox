@@ -35,7 +35,7 @@
 
 ## 独立攻击与结果
 
-入口为 [独立红队测试](../../verification/tests/system/test_game_independent_redteam.py)。测试不导入 Game 私有 store，不调用作者测试；通过已安装贡献的公开 typed operations、公开 Resource resolver 和生产 `ToolRuntime.invoke` 执行。测试里的冻结 ref 是显式测试输入，用于攻击 Tool 的精确 Resource 检查；此部分不是完整 Session admission 复验。SQLite 只用于读取副作用数量。
+入口为 [独立红队测试](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_game_independent_redteam.py)。测试不导入 Game 私有 store，不调用作者测试；通过已安装贡献的公开 typed operations、公开 Resource resolver 和生产 `ToolRuntime.invoke` 执行。测试里的冻结 ref 是显式测试输入，用于攻击 Tool 的精确 Resource 检查；此部分不是完整 Session admission 复验。SQLite 只用于读取副作用数量。
 
 | 攻击 | 观测结果 |
 | --- | --- |
@@ -61,7 +61,7 @@ git diff --check
 
 ## 架构与真实性边界
 
-阅读了 [原始 Game 要求](creative-handoff/lead-game.md)、[Game 架构](../architecture/game-dlc.md)、[产品说明](../../dlcs/dbfox.game/README.md)、[作者验证入口](../../verification/testkit/game_studio/README.md) 与实际注册、contracts、mutations、validation、store、views、compute、tools、representations、executor/runtime 源码。Game canonical state、图引用、CAS、receipt、playtest 协议与 Phaser 规则解释均在 DLC 内；本候选没有新增 Core 领域枚举、Game 分支、第二 RunLoop 或私有跨 DLC import。Pixel 输入通过声明的公开 Representation 读取；真实组合证据另见 [Pixel→Game 独立验证](pixel-game-composition-verification.md)。
+阅读了 [原始 Game 要求](creative-handoff/lead-game.md)、[Game 架构](../architecture/game-dlc.md)、[产品说明](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.game/README.md)、[作者验证入口](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_studio/README.md) 与实际注册、contracts、mutations、validation、store、views、compute、tools、representations、executor/runtime 源码。Game canonical state、图引用、CAS、receipt、playtest 协议与 Phaser 规则解释均在 DLC 内；本候选没有新增 Core 领域枚举、Game 分支、第二 RunLoop 或私有跨 DLC import。Pixel 输入通过声明的公开 Representation 读取；真实组合证据另见 [Pixel→Game 独立验证](pixel-game-composition-verification.md)。
 
 以上 playtest 报告刻意使用协议 fixture。它只能证明报告匹配、取消、claim、持久化和不可变读取；**不能证明物理模拟、狐狸躲避或 60 秒获胜**。真实计算证据由 Director 的独立原生验证提供。仅有 `complete.accepted` 也不是 durable 成功，测试明确证明原 Tool 仍会拒绝并回滚。
 

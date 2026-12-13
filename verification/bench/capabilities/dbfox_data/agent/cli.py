@@ -69,6 +69,7 @@ def _parser() -> argparse.ArgumentParser:
     real.add_argument("--case", action="append", default=[])
     real.add_argument("--repetitions", type=int, default=3)
     real.add_argument("--local-model-profile", type=Path, help="Use only this existing managed local model; never resolves cloud credentials")
+    real.add_argument("--pi-sdk-root", type=Path)
     real.add_argument("--keep-runtime", action="store_true", help="Keep isolated synthetic data and durable Run/Artifact evidence for inspection")
     real.add_argument(
         "--output",
@@ -168,6 +169,7 @@ def main(argv: list[str] | None = None) -> int:
             repetitions=args.repetitions,
             work_dir=work_dir,
             local_model_profile=args.local_model_profile,
+            pi_sdk_root=args.pi_sdk_root,
         )
     except EvaluationConfigurationError as exc:
         print(f"AGENTBENCH_NOT_CONFIGURED: {exc}", file=sys.stderr)
@@ -182,6 +184,7 @@ def main(argv: list[str] | None = None) -> int:
             "model_digest": identity.model_digest,
             "context_length": identity.context_length,
             "local_runtime": identity.runtime_evidence,
+            "harness": "pi-sdk-1.10.0" if args.pi_sdk_root else "dbfox",
         },
     )
     resolved_work = work_dir.resolve()

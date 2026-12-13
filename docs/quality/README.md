@@ -9,7 +9,7 @@
 ## 当前整改
 
 - [Agent 交付可靠性复审](./agent-delivery-verification.md) 汇总十三项核对、根因修复和真实模型验收。
-- [可选电商比较验证](./ecommerce-verification.md)：无状态领域工具、会话授权、来源证明和真实 Data/Excel 组合合同。
+- [历史经营目标对比验证](./ecommerce-verification.md)：旧版签名夹具、Data/Excel 真实来源、历史报告读取和来源授权。
 - [工作台内容验收](./workbench-content-verification.md)：通用文件、HTML 展示、用户反馈与客户端隔离边界。
 
 - Windows 实机、封装版进程树和开发反馈链的验证记录。[本机开发执行验收](./local-development-execution-verification.md)

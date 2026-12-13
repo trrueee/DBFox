@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -35,6 +36,10 @@ _VOLATILE_KEYS = {
 }
 
 
+# Match identifier tokens, preserving domain words such as "valid" and "bids".
+_IDENTIFIER_KEY = re.compile(r"(?:(?:^|[_-])(?i:ids?)|(?<=[a-z0-9])I[dD]s?)\Z")
+
+
 def _meaningful(value: Any) -> Any:
     if isinstance(value, dict):
         return {
@@ -42,8 +47,7 @@ def _meaningful(value: Any) -> Any:
             for key, item in value.items()
             if (
                 str(key).replace("_", "").lower() not in _VOLATILE_KEYS
-                and not str(key).replace("_", "").lower().endswith("id")
-                and not str(key).replace("_", "").lower().endswith("ids")
+                and not _IDENTIFIER_KEY.search(str(key))
             )
         }
     if isinstance(value, list):

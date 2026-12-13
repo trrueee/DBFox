@@ -29,7 +29,7 @@
 | 旧结果不随当前作品变化 | v5成功后再读两个v4 Artifact，源版本/指纹/导出字节仍与v4捕获相同 |
 | 固定预览只读 | 17个被观察请求中无领域写请求；固定版本播放/暂停/重置均可用 |
 
-步骤、可复查脚本和脱敏汇总见 [独立 testkit](../../verification/testkit/game_independent/README.md) 与 [audit.json](../../verification/testkit/game_independent/evidence/audit.json)。不重复计算作者的32项后端或7项前端测试作为独立新测试；另外的 [9项后端红队](game-independent-redteam.md) 和 [Pixel→Game组合](pixel-game-composition-verification.md) 各自说明范围。
+步骤、可复查脚本和脱敏汇总见 [独立 testkit](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_independent/README.md) 与 [audit.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_independent/evidence/audit.json)。不重复计算作者的32项后端或7项前端测试作为独立新测试；另外的 [9项后端红队](game-independent-redteam.md) 和 [Pixel→Game组合](pixel-game-composition-verification.md) 各自说明范围。
 
 ![真实 Phaser 失败报告](../images/game-independent/lost-report.png)
 
@@ -57,7 +57,7 @@
 - 选中狐狸后导出固定v5 Artifact，再通过真实“更多标签”菜单回到作品，gameId与狐狸检查器均恢复。
 - 全部v2..v5公共历史页和当前game summary与此前逐项完全相同，未保存草稿及布局交互没有修改游戏。最后正常关闭Electron，launcher退出0、5184/19230释放。
 
-脱敏尺寸和导航记录见 [ui-audit.json](../../verification/testkit/game_independent/evidence/ui-audit.json)。最初独立尺寸探针误读库内层div的inert，查明实际inert在外层后修正探针；最初返回脚本误点仍可见的Artifact tab而未打开折叠菜单，实际菜单操作后完整重跑成功。这两项是验证夹具修正，没有修改产品来迎合断言。
+脱敏尺寸和导航记录见 [ui-audit.json](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_independent/evidence/ui-audit.json)。最初独立尺寸探针误读库内层div的inert，查明实际inert在外层后修正探针；最初返回脚本误点仍可见的Artifact tab而未打开折叠菜单，实际菜单操作后完整重跑成功。这两项是验证夹具修正，没有修改产品来迎合断言。
 
 ![真实960px窄窗与未保存草稿](../images/game-independent/compact-960.png)
 

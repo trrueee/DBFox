@@ -79,9 +79,10 @@ def test_qualified_table_inside_a_same_named_cte_is_still_checked() -> None:
     assert "archive.orders" in warnings[0]
 
 
-def test_postgres_catalog_preserves_quoted_names_and_folds_unquoted_names() -> None:
+@pytest.mark.parametrize("dialect", ["postgres", "postgresql"])
+def test_postgres_catalog_preserves_quoted_names_and_folds_unquoted_names(dialect: str) -> None:
     warnings = CatalogSchemaValidator(
-        dialect="postgres", lookup=lambda names: set(names) & {"Sales.Orders", "public.orders"},
+        dialect=dialect, lookup=lambda names: set(names) & {"Sales.Orders", "public.orders"},
     )('SELECT q.id FROM "Sales"."Orders" q JOIN PUBLIC.ORDERS p ON q.id = p.id')
     assert warnings == []
 

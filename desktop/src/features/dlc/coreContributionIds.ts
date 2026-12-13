@@ -12,4 +12,5 @@ export const CORE_ARTIFACT_VIEW_IDS = Object.freeze({
   dataframeTable: "core.dataframe.table",
   executionLog: "core.local-execution.log",
   computerCapture: "core.computer.capture",
+  historicalSalesTarget: "core.history.sales-target",
 } as const);

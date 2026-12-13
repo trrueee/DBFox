@@ -14,16 +14,16 @@
 工厂修复为 `fac8a170`。本验证员仅修改测试、证据、报告与 owner 状态。
 
 已完整重读 lead-pixel.md、当前领域模型/存储/Tool/Representation 合同及独立验证报告。
-新增测试位于 [test_pixel_dlc_adversarial.py](../../verification/tests/system/test_pixel_dlc_adversarial.py)，
-及 [test_pixel_artifact_adversarial.py](../../verification/tests/system/test_pixel_artifact_adversarial.py)。
+新增测试位于 [test_pixel_dlc_adversarial.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_pixel_dlc_adversarial.py)，
+及 [test_pixel_artifact_adversarial.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/tests/system/test_pixel_artifact_adversarial.py)。
 复用完整签名安装的 Runtime 夹具，公共操作和 ToolRuntime 仍经过正式注册入口。
 
 ## 已确认问题
 
 | 严重度 | 最小复现及影响 | 权威修复点与状态 |
 | --- | --- | --- |
-| P2 | 将当前 frame 的 object_identities.created_revision 改为 0、-1、0.5；公开 documents.get 仍成功。合法 schema/hash 不应让非法 birth revision 成为有效对象身份。三个参数均修前失败。 | Director 在 [store.py](../../dlcs/dbfox.pixel/backend/store.py) `_revision` 修复 birth 正整数、存在修订、不超 head 及合法 kind 校验；原始攻击未放宽，最终候选独立通过。 |
-| P2 | 人类创建 20 帧 tag，末 12 帧采用与文档不同的顺序。正式 pixel_inspect(kind=tags,page_size=1) 返回前 8 项并 truncated=true，但 has_more=false；其他页只翻标签目录。Agent 无法保留隐藏成员顺序进行 tag_set。 | Director 在 [contracts.py](../../dlcs/dbfox.pixel/backend/contracts.py) MetadataInput/InspectInput 与既有 store.inspect 增加 tag_id，共用 Representation 成员目录。独立明确更新为先读标签目录、再按观察到的 tag_id 分页；原完整 20 项顺序断言保留。错误组合、固定历史页、未来版本，以及 251/256 帧完整顺序均通过。 |
+| P2 | 将当前 frame 的 object_identities.created_revision 改为 0、-1、0.5；公开 documents.get 仍成功。合法 schema/hash 不应让非法 birth revision 成为有效对象身份。三个参数均修前失败。 | Director 在 [store.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/store.py) `_revision` 修复 birth 正整数、存在修订、不超 head 及合法 kind 校验；原始攻击未放宽，最终候选独立通过。 |
+| P2 | 人类创建 20 帧 tag，末 12 帧采用与文档不同的顺序。正式 pixel_inspect(kind=tags,page_size=1) 返回前 8 项并 truncated=true，但 has_more=false；其他页只翻标签目录。Agent 无法保留隐藏成员顺序进行 tag_set。 | Director 在 [contracts.py](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.pixel/backend/contracts.py) MetadataInput/InspectInput 与既有 store.inspect 增加 tag_id，共用 Representation 成员目录。独立明确更新为先读标签目录、再按观察到的 tag_id 分页；原完整 20 项顺序断言保留。错误组合、固定历史页、未来版本，以及 251/256 帧完整顺序均通过。 |
 
 首批命令从 creative-pixel 根执行：
 
@@ -77,11 +77,11 @@ Renderer 是隔离 Vite 开发入口，未替换 Canvas。独立运行时在系�
 
 | 场景 | 实际证据 |
 | --- | --- |
-| 可见画布 | [手势证据](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-gestures.json)：130 点笔迹整笔取消，Esc 取消，held pointer 期间 Space 关闭 tab；均零写。关闭后 Canvas=0、迟到轮询=0；重开 1 tab/1 stylesheet。 |
+| 可见画布 | [手势证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-gestures.json)：130 点笔迹整笔取消，Esc 取消，held pointer 期间 Space 关闭 tab；均零写。关闭后 Canvas=0、迟到轮询=0；重开 1 tab/1 stylesheet。 |
 | 人类/Agent 竞争 | 手势期间人类正式 typed edit 将 r4→r5，画布仍明确显示 r4，mouseup 收到 PIXEL_CONFLICT/409；仅两次 POST（人类成功、旧手势拒绝），无自动重发，最终 hash 等于人类提交。 |
-| 关闭旧编辑器 | [关闭与导出](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-artifact-close.json)：正式 export 成功后 hold 同源 Session GET/200，close→reopen 再释放；旧调用不打开 Artifact，export POST=1。用户下一次显式 export 正常显示 r5 的实际 16×16 PNG 预览。 |
-| generation 与资源 | [流取消](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-generation-stream.json)：真实 sheet Representation 已返回 200，hold 响应后停用/重启/启用，generation 1→2→3、stylesheet 1→0→1。旧预览 Blob 已 revoke，旧流没有执行下载 anchor，新实例有新预览。未把一次 200 或 toast 记为已完成文件下载。 |
-| onAsk 与固定历史 | [耐久核验](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-durable.json)：真实按钮得到 document authority/frame locator 与 artifactId-only。新 Session 通过真实生产工厂 inspect→edit，Run `run_c0417f86ca414826879c46d9ac69022c` completed，r5→r6 仅索引 240 变化；原 r5 PNG 仍为 84 B、SHA-256 `689212f1f23ca70811ed4ba940b86057f418d6f17a0aeb92beb8724136c90731`。 |
+| 关闭旧编辑器 | [关闭与导出](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-artifact-close.json)：正式 export 成功后 hold 同源 Session GET/200，close→reopen 再释放；旧调用不打开 Artifact，export POST=1。用户下一次显式 export 正常显示 r5 的实际 16×16 PNG 预览。 |
+| generation 与资源 | [流取消](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-generation-stream.json)：真实 sheet Representation 已返回 200，hold 响应后停用/重启/启用，generation 1→2→3、stylesheet 1→0→1。旧预览 Blob 已 revoke，旧流没有执行下载 anchor，新实例有新预览。未把一次 200 或 toast 记为已完成文件下载。 |
+| onAsk 与固定历史 | [耐久核验](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-durable.json)：真实按钮得到 document authority/frame locator 与 artifactId-only。新 Session 通过真实生产工厂 inspect→edit，Run `run_c0417f86ca414826879c46d9ac69022c` completed，r5→r6 仅索引 240 变化；原 r5 PNG 仍为 84 B、SHA-256 `689212f1f23ca70811ed4ba940b86057f418d6f17a0aeb92beb8724136c90731`。 |
 
 两次 export 各有正式 succeeded Invocation、attempt=1 与固定 package digest。
 第一个取消的是 UI 导航等待，后端完成的 Artifact 保留；未把取消解释为回滚已完成写入。
@@ -105,9 +105,9 @@ Renderer 生成 mutation ID；该错误发生时旧 finally mouseup 正常结束
 重启中旧 endpoint 的 activation 请求出现 connection refused，新 generation 已实际恢复。
 开发 Electron 的 CSP 提示未被当作生产打包结论。
 
-[结束状态](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-finish.json) 确认
+[结束状态](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-finish.json) 确认
 所有 tab/Canvas/预览已卸载、Blob revoke、注入的 anchor 诊断恢复，1.4 秒无迟到 owner 请求。
-[实例清理](../../verification/bench/capabilities/dbfox_pixel/evidence/redteam-cleanup.json) 确认
+[实例清理](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_pixel/evidence/redteam-cleanup.json) 确认
 本任务 8 个进程均退出，5179/19225 无监听，launcher exit 0，Playwright session 已关闭。
 正常点击窗口关闭后 CLI 来不及读取已销毁页面 URL 而返回错误，未据此误判未关闭。
 

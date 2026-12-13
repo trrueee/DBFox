@@ -4,13 +4,13 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-11-07
+> 最后核验：2026-12-09
 >
 > 代码边界：`dlcs/dbfox_data/`、`engine/representation.py`、`engine/api/agent_results.py`
 
 ## 1. 所有权
 
-Data 是随产品交付的内置模块。Core 拥有 Project identity、冻结的 `ResourceScopeRef`、工具与审批生命周期和 Artifact/View envelope。连接、数据库、Catalog、指标口径、SQL、结果、备份与 Data Workbench 由 `dbfox.data` 拥有。
+Data 是随产品交付的内置模块。Core 拥有 Project identity、冻结的 `ResourceScopeRef`、工具与审批生命周期和 Artifact/View envelope。连接、数据库、Catalog、SQL、结果、备份与 Data Workbench 由 `dbfox.data` 拥有。
 
 ```text
 Project
@@ -30,6 +30,16 @@ Data Connector 通过公开 resource provider 暴露 Project 内的数据库 ide
 Tool 只能从 `ExtensionToolRunContext` 读取已授权资源。多个数据库同时被授权时，Tool 必须接收明确的 `database_id`；不得读取左栏 focus、active datasource、Project membership 或任何 fallback。
 
 Catalog 是可重建的派生缓存，必须绑定 connection/resource generation。反射提交在同一事务中核对来源版本；配置换源或恢复后使缓存失效，旧反射不能覆盖新来源。Data 私有 schema v5 仅清理无法证明来源的旧目录缓存，保留连接、资源、结果与备份。Workbench 目录请求和树状态也按来源版本隔离，同源刷新保留进行中的加载。
+
+`catalog_overview` 和项目 Workbench 的 `catalog.overview` 同时返回资源代次及支持的操作。数据库与已准备的 DuckDB 数据集支持 SQL、Schema 检视、表格读取和结果导出。原始 Excel 通过 `workbook_inspect` 声明范围检视和准备数据集，以原附件 ID 和内容摘要识别。完成 `workbook_prepare` 才会获得可查询的 DuckDB 资源及独立代次。能力描述用于选择现有工具，具体操作仍按本次授权、来源版本和执行策略准入。产品分析路径只读，数据库连接配置中的读写标记不授予写入能力。 [数据源本地验证](../roadmap/evidence/data-01.md)
+
+### 对话中的表格文件
+
+在对话中添加 CSV、JSON、JSONL、Parquet 或 XLSX。点开附件可查看样本，Agent 可使用同一份已授权附件进行分析。工作簿继续使用工作表和范围工具。其余格式通过 `tabular_file_inspect` 查看字段和有界样本，通过 `tabular_file_prepare` 生成会话内的只读 DuckDB 数据集。已准备的数据只有一张 `main.data`，附带 `__source_row` 原始记录序号。原始附件身份和内容摘要进入 SQL、结果和来源链接，可按当前会话权限回到原件。
+
+CSV 使用带表头的 UTF-8 逗号分隔格式。默认保留文本、前导零和金额原值。计算前在只读 SQL 中显式转换所需字段。JSON/JSONL 支持平铺对象记录和有界类型推断，原始字符串保留。Parquet 按原生字段类型读取，包括定点小数。预览显示字段和有限样本，敏感字段名对应的样本值隐藏。数据准备执行 10 MiB 原件、10 万行、128 列、100 万单元格和 64 MiB 结果文件的预算，格式错误、预算超限或取消时返回失败。 [数据源测试与预算](../roadmap/evidence/data-02.md)
+
+读取附件使用独立 DuckDB 连接，先允许指定附件，再关闭外部访问和扩展加载，锁定配置。准备完成后沿用现有会话数据集存储和清理路径。分析连接以只读模式打开已准备文件，外部读取保持关闭。查询、转换、结果分析和 CSV 导出沿用经校验的 SQL 与 DataFrame 表示。
 
 ## 3. SQL 唯一执行链
 
@@ -62,6 +72,14 @@ ResourceRef、generation、查询指纹、原始观察时间和有界摘要，�
 耐久值，读取时返回 `durable_snapshot`；普通 Result 返回 `live_reexecution`。来源 generation 或指纹变化
 时读取必须 fail closed，不能静默改读旧 rows，也不能把快照当作 Result 的 fallback。
 
+`dataset_materialize` 接收已授权的普通 Result Artifact ID。它沿原 SQL Artifact 查回经校验的 SQL、绑定参数和来源版本，执行一次取数并保留实际值与类型。快照使用原 SQL 已批准的行数窗口。字段类型混杂或无法无损保存时，工具要求先在 SQL 中显式转换。捕获上限为 10 万行、128 列、100 万单元格、64 MiB 和 30 秒。
+
+Snapshot v2 在 Data 的会话文件索引中记录数据集 ID、列类型、原 Result 和 SQL 引用、来源版本、观察时间、文件摘要、行数、字节数及存储引用。表数据在 Data 私有目录的 DuckDB 文件中，保存至会话删除。同一调用重试复用原快照。发布在文件关闭后由索引写事务登记并替换，启动时回收超过 24 小时的未登记快照文件和暂存导出。Data 私有 schema v6 一次迁移已准备的工作簿和表格文件索引，历史 Snapshot v1 可读。
+
+在会话中可用 `database_id` 经 `sql_validate` 和 `sql_execute_readonly` 查询快照的 `main.data`。快照表格和可视化通过 `dbfox.dataframe.v1` 分页读取同一文件。表格可下载 CSV 或 Parquet，随后在用户授权的工作目录中用 Python 分析。Parquet 保留类型和空值，CSV 按电子表格安全合同转义。
+
+快照 HTTP 读取和导出要求显式会话。授权检查覆盖原来源与当前版本，文件完整性检查覆盖字节数和 SHA-256。DuckDB 查询连接只读，锁定扩展和外部访问配置，只允许 `main.data`、本地 CTE 及列级分析函数。Parquet 导出在初始化时以只读方式打开通过完整性检查的 Data 文件，执行导出查询前锁定外部访问，并只允许该次输出路径。捕获取数复用已有数据库连接、取消和超时边界，物化仅写 Data 私有存储。
+
 Core 只提供通用 Representation（同一 Artifact 的按需结构化表示）路由：
 
 ```text
@@ -85,13 +103,9 @@ Representation 读取；Conversation、RunItem、Evidence 和前端 Store 都不
 
 ## 5. 业务指标口径
 
-在数据库浏览器的数据库节点打开 **指标**，可搜索已发布的口径、读取当前版本，并提交 JSON 定义。每份定义绑定到当前项目中的具体数据库，包含指标 ID、版本、名称、负责人、单位、来源表、数据粒度、时间字段、计算表达式、可用维度和业务规则。发布由用户发起，指标定义保存在 Data 的 `state.sqlite3`。
-
-发布的版本不可覆盖。原样重试返回原定义，口径变更需发布更高的版本。Agent 用 `metric_lookup` 搜索名称或 ID，再读取准确的定义。默认读取最新发布版本，也可指定历史版本。精确读取生成 `dbfox.data.metric_definition`，保留当时的定义与数据库资源引用，后续发布新版本时，历史对话仍引用原口径。
-
-Agent 根据定义核对来源、粒度、时间字段、维度和业务规则，并通过 `sql_validate` → `sql_execute_readonly` 完成计算。分析报告可同时引用指标定义和查询结果。表达式和业务规则由发布者确认，目录读取不会运行其中的 SQL。
-
-本地经营分析回归覆盖同一指标的不同版本、跨项目权限校验，以及采用最新口径执行两周销售额比较并保存两份证据。[经营分析闭环用例](../../verification/tests/system/test_business_metrics.py)
+Agent 可以读取已授权的项目说明和数据来源，核对时间与统计粒度，再经 `sql_validate` →
+`sql_execute_readonly` 计算。需要按业务口径解读旧结果时，报告视图保留原查询和依据。
+[历史经营目标对比报告](./ecommerce-workspace.md)
 
 ## 6. 备份、凭据与生命周期
 
@@ -109,9 +123,8 @@ SQLite 备份和恢复的复制、完整性校验、checksum 共用 60 秒操作
 | durable domain state | `dlcs/dbfox_data/backend/store.py` |
 | connection/resource | `connection.py`、`database_selection.py`、`resource_kind.py` |
 | Catalog | `catalog_reflection.py`、`catalog_tools.py`、`inventory.py` |
-| 指标口径 | `semantic.py`、`store.py`、`frontend/metrics.js` |
 | validation/execution | `tools.py`、`sql_admission.py`、`backend/sql/` |
-| Result/Snapshot 与 DataFrame | `result_tool.py`、`result_view.py`、`result_analysis.py`、`backend/sql/sql_backed_view.py` |
+| Result/Snapshot 与 DataFrame | `result_tool.py`、`result_view.py`、`dataset_materialization.py`、`result_analysis.py`、`backend/sql/sql_backed_view.py` |
 | backup | `backup.py` |
 | Workbench | `workbench.py`、`frontend/` |
 | generic Representation dispatch | `engine/representation.py`、`engine/api/agent_results.py` |

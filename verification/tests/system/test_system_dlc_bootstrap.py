@@ -85,10 +85,11 @@ def test_product_loads_builtins_without_installed_packages(tmp_path: Path) -> No
     finally:
         set_active_runtime_snapshot(None)
     assert {item.dlc_id for item in snapshot.active_dlcs if item.builtin} == {
-        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
     assert not snapshot.activation_failures
     assert {"sql_validate", "file_read", "visualization_create"} <= {item.tool.name for item in snapshot.tools}
+    assert all(item.owner_id != "dbfox.ecommerce" for item in snapshot.tools)
     assert not (storage / "registry.json").exists()
     assert not (storage / "packages").exists()
 
@@ -387,9 +388,10 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     monkeypatch.setattr("engine.api.dlc_lifecycle.private_runtime_dir", lambda _name: storage_root)
 
     assert {item.dlc_id for item in upgraded.active_dlcs} == {
-        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
     assert "dbfox.music" in upgraded.retired_dlc_ids
+    assert "dbfox.ecommerce" in upgraded.retired_dlc_ids
     assert upgraded.activation_failures == ()
     assert not any(item.owner_id in upgraded.retired_dlc_ids for item in upgraded.tools)
     assert registry.get_installed_dlc("dbfox.music") == music_record
@@ -400,7 +402,7 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     activation = client.get("/api/v1/dlcs/activation")
     assert activation.status_code == 200
     assert {item["dlc_id"] for item in activation.json()["active_dlcs"] if item["builtin"]} == {
-        "dbfox.data", "dbfox.visualization", "dbfox.workspace", "dbfox.ecommerce",
+        "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
     assert music_record.selected_digest not in {
         item["package_digest"] for item in activation.json()["active_dlcs"]

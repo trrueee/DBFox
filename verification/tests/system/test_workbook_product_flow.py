@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
 import re
+from urllib.parse import quote
 
+import duckdb
 import httpx
 from openai import AsyncOpenAI
 import pytest
@@ -34,6 +37,8 @@ FIXTURES = Path(__file__).parent / "fixtures" / "conversation_attachments"
 
 class WorkbookProvider:
     """Consumes IDs and computed values from actual model-visible tool outputs."""
+    guidance = ("dbfox.data/workbook_analysis@1", "before workbook_prepare")
+
     def __init__(self, registry, *, followup=False):
         self.registry, self.followup = registry, followup
         self.requests, self.outputs, self.errors = [], {}, []
@@ -54,8 +59,7 @@ class WorkbookProvider:
         trusted_prompt = str(payload.get("instructions") or "") + json.dumps([
             item for item in payload["input"] if item.get("role") in ("system", "developer")
         ])
-        assert "dbfox.data/workbook_analysis@1" in trusted_prompt
-        assert "before workbook_prepare" in trusted_prompt
+        assert all(term in trusted_prompt for term in self.guidance)
         text = json.dumps(payload["input"], ensure_ascii=False)
         if self.source_id is None:
             self.source_id = re.search(r"att_[0-9a-f]{32}", text).group()
@@ -119,7 +123,12 @@ class WorkbookProvider:
             ("workbook_inspect", {"attachment_id": self.source_id}),
             ("workbook_prepare", {"attachment_id": self.source_id, "sheet": "订单明细", "header_row": 1}),
         ]) + [("sql_validate", {"database_id": self.database_id, "sql": sql}),
-              ("sql_execute_readonly", {"database_id": self.database_id, "validation_artifact_id": self.validation_id})]
+              ("sql_execute_readonly", {"database_id": self.database_id, "validation_artifact_id": self.validation_id})] + (
+            [] if self.followup else [
+                ("result_profile", {"result_artifact_id": self.result_id, "columns": ["sales"]}),
+                ("dataset_materialize", {"result_artifact_id": self.result_id}),
+            ]
+        )
 
     def answer(self):
         return f"按支付时间、已完成订单、CNY统计，商品明细销售额为{self.rows[0]['sales']}；来源为原始工作簿订单明细。"
@@ -156,8 +165,49 @@ class SectionedWorkbookProvider(WorkbookProvider):
         return f"所选必修明细列出的学分合计{self.rows[0]['sales']}，按原表分类与行号核对；选修清单及英语可选方案未计入，不能据此断言毕业要求。"
 
 
-@pytest.mark.parametrize("sectioned", [False, True], ids=["flat-orders", "sectioned-plan-recovery"])
-def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, monkeypatch, sectioned):
+class TabularProvider(WorkbookProvider):
+    guidance = ("dbfox.data/flat_file_analysis@1", "Preview samples do not establish totals.")
+
+    def plan(self):
+        source = {"attachment_id": self.source_id}
+        return [
+            ("tabular_file_inspect", source),
+            ("tabular_file_prepare", source),
+            ("sql_validate", {
+                "database_id": self.database_id,
+                "sql": "SELECT SUM(CAST(amount AS DECIMAL(20,8))) AS sales FROM data WHERE sku <> '0000'",
+            }),
+            ("sql_execute_readonly", {"database_id": self.database_id, "validation_artifact_id": self.validation_id}),
+            ("result_profile", {"result_artifact_id": self.result_id, "columns": ["sales"]}),
+            ("dataset_materialize", {"result_artifact_id": self.result_id}),
+        ]
+
+    def answer(self):
+        return f"以非 0000 商品明细计算，金额合计 {self.rows[0]['sales']}。"
+
+
+def flat_file_contents(format_name, tmp_path):
+    records = [{"sku": "0007", "amount": "1.23456789", "quantity": 1},
+               {"sku": "0008", "amount": "2.10000000", "quantity": 2}]
+    if format_name == "csv":
+        return b"sku,amount,quantity\n0007,1.23456789,1\n0008,2.10000000,2\n"
+    if format_name == "json":
+        return json.dumps(records).encode()
+    if format_name == "jsonl":
+        return "\n".join(json.dumps(record) for record in records).encode()
+    path = tmp_path / "orders.parquet"
+    with duckdb.connect() as db:
+        db.sql(
+            "SELECT sku, CAST(amount AS DECIMAL(20,8)) AS amount, quantity FROM "
+            "(VALUES ('0007', '1.23456789', 1), ('0008', '2.10000000', 2)) data(sku, amount, quantity)"
+        ).write_parquet(str(path))
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize("variant", ["flat-orders", "sectioned-plan-recovery", "csv", "json", "jsonl", "parquet"])
+def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, monkeypatch, variant):
+    sectioned = variant == "sectioned-plan-recovery"
+    tabular = variant in {"csv", "json", "jsonl", "parquet"}
     root = tmp_path / "runtime"
     monkeypatch.setenv("DBFOX_RUNTIME_DIR", str(root))
     metadata = root / "metadata.sqlite"
@@ -181,45 +231,68 @@ def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, 
             repo = SessionRepository(db)
             conversation = repo.create(project_id="orders-project", title="订单分析")
             other = repo.create(project_id="orders-project", title="另一会话")
-            data = (sectioned_plan(tmp_path / "plan.xlsx") if sectioned else FIXTURES / "first/orders.xlsx").read_bytes()
-            temporary = root / "upload.tmp"; temporary.write_bytes(data)
-            file = AttachmentService(db).publish(conversation.id, temporary=temporary, name="orders.xlsx",
-                media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size=len(data),
-                digest=hashlib.sha256(data).hexdigest(), key="product-first-upload")
-            reference = ConversationInputReference(label=file.display_name,
-                object={"kind": ATTACHMENT_RESOURCE_KIND, "id": file.id, "version": file.content_sha256})
-            refs = authorize_conversation_resources(db, conversation.id,
-                [RequestedResourceRef(kind=ATTACHMENT_RESOURCE_KIND, id=file.id)])
             db.commit()
-            conversation_id, foreign_id, attachment_id = conversation.id, other.id, file.id
+            conversation_id, foreign_id = conversation.id, other.id
         # Exercise the authenticated session Operation boundary used by the Dock,
         # including a staged attachment before any Agent Run exists.
         from fastapi.testclient import TestClient
         from engine.main import app, LOCAL_SECURE_TOKEN
         monkeypatch.setattr("engine.api.dlc_operations.SessionLocal", factory)
+        monkeypatch.setattr("engine.db.SessionLocal", factory)
         browser = TestClient(app)
-        operation_url = "/api/v1/dlcs/dbfox.data/operations/workbooks.metadata"
-        operation_input = {"attachment_id": reference.object.id, "source_hash": reference.object.version}
         auth = {"X-Local-Token": LOCAL_SECURE_TOKEN}
+        uploaded_name = f"orders.{variant}" if tabular else "orders.xlsx"
+        if tabular:
+            data = flat_file_contents(variant, tmp_path)
+        else:
+            data = (sectioned_plan(tmp_path / "plan.xlsx") if sectioned else FIXTURES / "first/orders.xlsx").read_bytes()
+        upload = browser.post(f"/api/v1/conversations/{conversation_id}/attachments", content=data, headers={
+            **auth, "X-File-Name": quote(uploaded_name), "X-Upload-Key": "product-first-upload",
+        })
+        assert upload.status_code == 201, upload.text
+        file = upload.json()
+        attachment_id = file["id"]
+        assert file["content_sha256"] == hashlib.sha256(data).hexdigest()
+        reference = ConversationInputReference(label=file["display_name"],
+            object={"kind": ATTACHMENT_RESOURCE_KIND, "id": attachment_id, "version": file["content_sha256"]})
+        with factory() as db:
+            refs = authorize_conversation_resources(db, conversation_id,
+                [RequestedResourceRef(kind=ATTACHMENT_RESOURCE_KIND, id=attachment_id)])
+        operation = "tabular_files.preview" if tabular else "workbooks.metadata"
+        operation_url = f"/api/v1/dlcs/dbfox.data/operations/{operation}"
+        operation_input = {"attachment_id": attachment_id, "source_hash": file["content_sha256"]}
         response = browser.post(operation_url, params={"session_id": conversation_id}, json=operation_input, headers=auth)
         assert response.status_code == 200, response.text
-        assert response.json()["data"]["attachment_id"] == attachment_id
+        details = response.json()
+        if tabular:
+            assert details["source"]["attachment_id"] == attachment_id
+            assert details["sample_rows"][0]["sku"] == "0007"
+            assert details["columns"][1]["type"] == ("DECIMAL(20,8)" if variant == "parquet" else "VARCHAR")
+            assert details["columns"][2]["type"] == ("VARCHAR" if variant == "csv" else "BIGINT" if variant != "parquet" else "INTEGER")
+        else:
+            assert details["data"]["attachment_id"] == attachment_id
         assert browser.post(operation_url, json=operation_input, headers=auth).status_code == 400
         assert browser.post(operation_url, params={"session_id": foreign_id}, json=operation_input, headers=auth).status_code == 404
         assert browser.post(operation_url, params={"session_id": conversation_id, "project_id": "foreign-project"}, json=operation_input, headers=auth).status_code == 404
         assert browser.post(operation_url, params={"session_id": conversation_id}, json={**operation_input, "source_hash": "0" * 64}, headers=auth).status_code == 404
-        response = browser.post(operation_url.replace("metadata", "preview"), params={"session_id": conversation_id},
-                                json={**operation_input, "sheet": "Sheet1" if sectioned else "订单明细"}, headers=auth)
-        assert response.status_code == 200, response.text
-        assert response.json()["data"]["readonly"] is True
-        assert len(response.json()["data"]["sheets"]) == 1
+        if not tabular:
+            response = browser.post(operation_url.replace("metadata", "preview"), params={"session_id": conversation_id},
+                                    json={**operation_input, "sheet": "Sheet1" if sectioned else "订单明细"}, headers=auth)
+            assert response.status_code == 200, response.text
+            assert response.json()["data"]["readonly"] is True
+            assert len(response.json()["data"]["sheets"]) == 1
         browser.close()
         result_ids = []
-        for followup, expected in (((False, "15.75"),) if sectioned else ((False, "1030.30"), (True, "380.30"))):
+        questions = (
+            ((False, "3.33456789"),) if tabular else ((False, "15.75"),) if sectioned
+            else ((False, "1030.30"), (True, "380.30"))
+        )
+        for followup, expected in questions:
             with factory() as db:
                 repo = SessionRepository(db)
                 admission = repo.admit(session_id=conversation_id, resource_refs=() if followup else refs,
-                    references=() if followup else (reference,), content=("分析Sheet1所列必修学分，不合计选修备选和英语方案" if sectioned
+                    references=() if followup else (reference,), content=("分析表格文件并统计商品金额" if tabular
+                        else "分析Sheet1所列必修学分，不合计选修备选和英语方案" if sectioned
                         else "只统计家居类重新计算" if followup else "按支付时间统计十月已完成订单的商品实付销售额，仅CNY"),
                     idempotency_key=f"input-{followup}", llm_credential_id="scripted", model_name="gpt-5.4", api_base=None, request_payload={})
                 if not followup:
@@ -231,7 +304,8 @@ def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, 
                     context = ContextAssembler(db, contributors=snapshot.context_contributors, resource_discovery=discover_run_resources).build(admission.run_id)
                     assert not context.input_references
                     assert attachment_id in json.dumps([f.model_dump() for f in context.context_fragments])
-            model = (SectionedWorkbookProvider if sectioned else WorkbookProvider)(registry, followup=followup)
+            provider = TabularProvider if tabular else SectionedWorkbookProvider if sectioned else WorkbookProvider
+            model = provider(registry, followup=followup)
             loop = build_product_run_loop(session_factory=factory, snapshot=snapshot)
             def model_factory(settings):
                 client = AsyncOpenAI(api_key="test-only", base_url="https://workbook-provider.invalid/v1", max_retries=0,
@@ -243,19 +317,30 @@ def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, 
             finally:
                 loop.close()
             assert not model.errors, model.errors
-            from decimal import Decimal
             assert Decimal(model.rows[0]["sales"]) == Decimal(expected)
+            if not sectioned and not followup:
+                assert model.outputs["workbook-4"]["facts"]["sample_size"] == 1
+                assert model.outputs["workbook-4"]["facts"]["profiled_columns"] == ["sales"]
             with factory() as db:
                 run = db.get(AgentRun, admission.run_id)
                 assert run.status == "completed", run.result_json
                 invocations = db.scalars(select(AgentToolInvocation).where(AgentToolInvocation.run_id == run.id)).all()
                 assert sum(i.status == "failed" for i in invocations) == (1 if sectioned else 0)
                 assert all(i.status in ("succeeded", "failed") for i in invocations)
-                assert len(invocations) == (9 if sectioned else 2 if followup else 4)
+                assert len(invocations) == (9 if sectioned else 2 if followup else 6)
                 artifacts = db.scalars(select(AgentArtifactRecord).where(AgentArtifactRecord.run_id == run.id)).all()
                 result = next(a for a in artifacts if a.type == "dbfox.data.result_view")
+                if tabular:
+                    derived = next(a for a in artifacts if a.type == "dbfox.data.tabular_file")
+                    assert json.loads(derived.payload_json)["source"]["content_sha256"] == file["content_sha256"]
                 result_ids.append(result.id)
                 request = ArtifactRepresentationRequest(operation="page", parameters={"page": 1, "page_size": 10})
+                if not sectioned and not followup:
+                    durable = next(a for a in artifacts if a.type == "dbfox.data.snapshot")
+                    capture = api_artifact_representation_read(durable.id, DATAFRAME_REPRESENTATION_TYPE, request,
+                                                               db, session_id=conversation_id)
+                    assert capture.consistency == "durable_snapshot"
+                    assert Decimal(capture.payload["fields"][0]["values"][0]) == Decimal(expected)
                 page = api_artifact_representation_read(result.id, DATAFRAME_REPRESENTATION_TYPE, request, db, session_id=conversation_id)
                 assert Decimal(page.payload["fields"][0]["values"][0]) == Decimal(expected)
                 assert page.payload["fields"][0]["type"] == "number"

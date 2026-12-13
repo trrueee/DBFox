@@ -181,3 +181,11 @@ def test_scenario_j_dlc_sdk_and_cli_changes() -> None:
     assert res["isolated_worker"] is False
     assert res["sidecar"] is False
     assert res["supply_chain"] is False
+
+
+def test_product_module_catalog_routes_to_backend_sidecar_and_frontend() -> None:
+    flags = classify_changes(["engine/product_modules.json"])
+
+    assert flags["backend"]
+    assert flags["sidecar"]
+    assert flags["frontend"]

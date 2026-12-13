@@ -18,7 +18,7 @@ from openpyxl import load_workbook
 from openpyxl.utils.cell import coordinate_to_tuple, get_column_letter, range_boundaries
 from dbfox_dlc_api import AttachmentResourceHandle, ToolInputError
 
-from .contracts import WorkbookColumn, WorkbookDatabaseHandle, WorkbookRegion, WorkbookSource
+from .contracts import WorkbookColumn, FileDatasetHandle, WorkbookRegion, WorkbookSource
 from .store import DataStateStore
 from .sensitivity import is_sensitive_name
 
@@ -250,7 +250,7 @@ class WorkbookService:
     def prepare(self, source: AttachmentResourceHandle, *, project_id: str, sheet: str, header_row: int,
                 columns: list[str] | None = None, column_types: dict[str, str] | None = None,
                 exclude_rows: dict[int, str] | None = None, regions: list[WorkbookRegion] | None = None,
-                cancelled: Callable[[], bool] = lambda: False) -> WorkbookDatabaseHandle:
+                cancelled: Callable[[], bool] = lambda: False) -> FileDatasetHandle:
         import duckdb
         deadline = time.monotonic() + 60
         if not 1 <= header_row <= MAX_ROWS + 1:
@@ -263,10 +263,10 @@ class WorkbookService:
                  "regions": [r.model_dump(mode="json") for r in regions] if regions is not None else None}
         recipe = hashlib.sha256(json.dumps({"session": source.session_id, "source": source.id, "hash": source.content_sha256, **specs}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         dataset_id = "wb_" + recipe[:32]
-        existing = self.store.get_workbook(dataset_id)
+        existing = self.store.get_file_dataset(dataset_id)
         if existing is not None:
             try:
-                self.store.check_workbook_files(existing)
+                self.store.check_file_dataset(existing)
             except ValueError:
                 # Rebuildable derived storage; preflight below still requires
                 # the exact intact original, never a different reader/file.
@@ -433,7 +433,7 @@ class WorkbookService:
             types.extend(WorkbookColumn(name=name, type="VARCHAR", source_column=None) for name in context_names)
         finally:
             workbook.close()
-        root = self.store.database_path.parent / "workbooks"
+        root = self.store.file_dataset_root
         root.mkdir(parents=True, exist_ok=True)
         final = root / (dataset_id + ".duckdb")
         temporary = root / (dataset_id + "." + uuid4().hex + ".tmp")
@@ -452,7 +452,7 @@ class WorkbookService:
             connection.close()
             connection = None
             checkpoint(cancelled, deadline)
-            handle = WorkbookDatabaseHandle(
+            handle = FileDatasetHandle(
                 id=dataset_id, scope_version=recipe, project_id=project_id, session_id=source.session_id,
                 display_name=source.display_name + " / " + sheet, path=final, source_path=source.path,
                 file_sha256=hashlib.sha256(temporary.read_bytes()).hexdigest(),
@@ -462,7 +462,7 @@ class WorkbookService:
                                       null_counts={name: sum(values[index] is None for _row, values in records) for index, name in enumerate(selected) if any(values[index] is None for _row, values in records)}),
                 columns=tuple(types), row_count=len(records), created_at=datetime.now(UTC).isoformat(),
             )
-            return self.store.publish_workbook(handle, temporary)
+            return self.store.publish_file_dataset(handle, temporary)
         finally:
             if connection is not None:
                 connection.close()

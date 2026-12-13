@@ -130,7 +130,7 @@ Director 建立了 suite-owned `verification/bench/capabilities/dbfox_voxel` 并
 
 最终联合命令为 `python -m pytest verification/tests/system/test_voxel_dlc.py verification/tests/bench/test_voxel_bench.py -q --tb=short --show-capture=no`：**61 passed，39.45秒**，包含47项后端和14项bench，无排除或xfail。pyflakes通过；mypy检查8个后端源码通过。
 
-严格schema修复后的统一CLI再跑14/14，精确签名包digest与全部持久Invocation证据保存于 [suite报告](../../verification/bench/capabilities/dbfox_voxel/evidence/report.md)。导出的固定v38世界占501,633 bytes，4页，SHA-256 `66f1cb4bf40b9ac5c71f437751d27a8dba58ca6928cc70f4c49393c17f8d887d`。报告JSON和公开snapshot放在suite-owned evidence目录，docs只保留说明；临时SQLite/签名安装目录留在仓库外。
+严格schema修复后的统一CLI再跑14/14，精确签名包digest与全部持久Invocation证据保存于 [suite报告](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_voxel/evidence/report.md)。导出的固定v38世界占501,633 bytes，4页，SHA-256 `66f1cb4bf40b9ac5c71f437751d27a8dba58ca6928cc70f4c49393c17f8d887d`。报告JSON和公开snapshot放在suite-owned evidence目录，docs只保留说明；临时SQLite/签名安装目录留在仓库外。
 
 工程合同初跑44通过/1失败：Voxel架构草案缺少规定的文档类型和最后核验页眉。补齐当前页眉后同一集合 **45 passed，3.71秒**，未改合同断言。此前用官方 `npm.cmd run build:visualization-vendor` 消除已知Windows CRLF生成资产偏差；这些非Voxel生成文件不纳入提交。
 

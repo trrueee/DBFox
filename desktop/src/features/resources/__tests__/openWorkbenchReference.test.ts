@@ -1,21 +1,63 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openWorkbenchReference } from "../openWorkbenchReference";
 import { captureWorkbenchInput } from "../workbenchInput";
+import { useConversationStore } from "../../../stores/conversationStore";
 import { useDlcStore } from "../../dlc/extensionStore";
 import { createStagedExtensionHost } from "../../dlc/extensionHost";
-import { selectActiveDockTabs, useWorkspaceStore } from "../../../stores/workspaceStore";
+import { selectActiveDockTabs, selectActiveWorkbenchReferences, useWorkspaceStore } from "../../../stores/workspaceStore";
 import type { WorkbenchReference } from "../../../types/workspace";
+import type { ConversationArtifact } from "../../../types/conversation";
 
 const reference: WorkbenchReference = { label: "README.md", authority: { kind: "sample.files.root", id: "root-1" },
   object: { kind: "sample.files.file", id: "README.md", version: "v1" }, locator: "README.md" };
 const view = { viewType: "sample.files.viewer", objectKinds: ["sample.files.file"], icon: () => null, resolveTitle: () => "file", isVisible: () => true, render: () => null };
+const artifact: ConversationArtifact = {
+  id: "artifact-query", session_id: "conversation-1", run_id: "run-1", version: 1,
+  title: "查询结果", type: "dbfox.data.query_result", status: "completed", visibility: "primary",
+  payload: {}, provenance: {}, relations: [],
+};
+const artifactReference: WorkbenchReference = { label: artifact.title, artifactId: artifact.id };
 
 describe("exact reference navigation", () => {
   beforeEach(() => {
     useWorkspaceStore.setState({ activeProjectId: "p1", mainSurfaceByProject: {}, workbenchByConversation: {} });
+    useConversationStore.setState({ artifactsById: { [artifact.id]: artifact } });
     useDlcStore.getState().setProjectionResult("test", {}, { connectors: [], artifactViews: [], dockViews: [view] });
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    useConversationStore.setState({ artifactsById: {} });
+  });
+
+  it("opens the completed source in its own conversation without adding it to the composer", () => {
+    useWorkspaceStore.getState().setProjectActiveConversation("p1", "conversation-1");
+
+    openWorkbenchReference(artifactReference, "conversation-1");
+
+    expect(selectActiveDockTabs(useWorkspaceStore.getState())).toMatchObject([{
+      sessionId: "conversation-1", target: { type: "artifact", id: artifact.id },
+    }]);
+    expect(selectActiveWorkbenchReferences(useWorkspaceStore.getState())).toEqual([]);
+  });
+
+  it("rejects a delayed click and an Artifact cached from a different conversation", () => {
+    useWorkspaceStore.getState().setProjectActiveConversation("p1", "conversation-2");
+
+    expect(() => openWorkbenchReference(artifactReference, "conversation-1")).toThrow("会话已切换");
+    expect(() => openWorkbenchReference(artifactReference, "conversation-2")).toThrow("原会话");
+    expect(selectActiveDockTabs(useWorkspaceStore.getState())).toHaveLength(0);
+  });
+
+  it.each<Partial<ConversationArtifact>>([{ status: "stale" }, { visibility: "internal" }])(
+    "rejects an unavailable Artifact projection %o",
+    (update) => {
+      useWorkspaceStore.getState().setProjectActiveConversation("p1", "conversation-1");
+      useConversationStore.setState({ artifactsById: { [artifact.id]: { ...artifact, ...update } } });
+
+      expect(() => openWorkbenchReference(artifactReference, "conversation-1")).toThrow("成果已不可用");
+      expect(selectActiveDockTabs(useWorkspaceStore.getState())).toHaveLength(0);
+    },
+  );
 
   it("opens a project file through the same conversation command from the file tree and a reference", async () => {
     const store = useWorkspaceStore.getState();

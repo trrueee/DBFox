@@ -57,6 +57,19 @@ def test_builds_multiple_filter_operators() -> None:
     assert "`deleted_at` IS NULL" in sql
 
 
+@pytest.mark.parametrize("builder", [build_sql_backed_page_sql, build_sql_backed_count_sql])
+def test_postgres_representation_renders_product_dialect(builder) -> None:
+    result = builder(
+        base_sql='SELECT "Total" FROM public.orders',
+        dialect="postgresql",
+        columns=["Total"],
+        filters=[SqlBackedFilter(column="Total", operator="gte", value=20)],
+    )
+
+    assert 'SELECT "Total" FROM public.orders' in result.sql
+    assert '"Total" >= 20' in result.sql
+
+
 def test_builds_paginated_sql_from_readonly_union() -> None:
     result = build_sql_backed_page_sql(
         base_sql=(

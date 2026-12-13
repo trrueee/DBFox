@@ -9,6 +9,7 @@
 3. 使用 [`docs/architecture/implementation-map.md`](docs/architecture/implementation-map.md) 定位权威实现与测试。
 4. 检查项目、标准库、框架和官方组件是否已有成熟能力，再决定复用、最小适配或自研。
 5. 修改文档前阅读 [`docs/documentation-style-guide.md`](docs/documentation-style-guide.md)，并复用 [`docs/glossary.md`](docs/glossary.md) 中的统一术语。
+6. 路线图任务先从[执行状态](docs/roadmap/status.md)恢复，记录需求、任务、验收与证据，提交前运行 `python scripts/check_roadmap.py`。
 
 当前正式验证平台是 Windows x64。没有真实 Runner、构建产物和 smoke 证据时，不要声称 macOS 或 Linux 已通过。
 

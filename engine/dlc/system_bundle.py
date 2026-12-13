@@ -32,6 +32,7 @@ MAX_SYSTEM_DLC_PACKAGES = 16
 RETIRED_PRODUCT_DLC_IDS = frozenset({
     "dbfox.animation",
     "dbfox.comic",
+    "dbfox.ecommerce",
     "dbfox.game",
     "dbfox.github",
     "dbfox.music",

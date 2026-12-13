@@ -37,16 +37,37 @@ class DeleteBindingOutput(Contract):
 
 _FILE_PATH = "Path relative to the bound project root, such as src/main.py. Reuse a path returned by project search."
 _DIRECTORY_PATH = "Directory relative to the bound project root. Leave empty or use . for that root."
+_FILE_READ_LIMIT = 12_000
 
 
 class PathInput(Contract):
     path: str = Field(default="", max_length=1024, description=_DIRECTORY_PATH)
 
 
+class FileLineRange(Contract):
+    start: int = Field(ge=1, le=1_048_576, strict=True, description="First line, numbered from 1.")
+    end: int = Field(ge=1, le=1_048_576, strict=True, description="Last line, inclusive.")
+
+    @model_validator(mode="after")
+    def check_order(self) -> FileLineRange:
+        if self.end < self.start:
+            raise ValueError("The last line must be at or after the first line")
+        return self
+
+
 class FileReadInput(Contract):
     path: str = Field(min_length=1, max_length=1024, description=_FILE_PATH)
     offset: int = Field(default=0, ge=0, le=1_048_576, description="Zero-based Unicode character offset, not a line or byte offset. Reuse next_offset for subsequent pages.")
-    limit: int = Field(default=12_000, ge=1, le=12_000, description="Maximum Unicode characters to read, not lines. Omit for small files; content_truncated means more characters remain.")
+    limit: int = Field(default=_FILE_READ_LIMIT, ge=1, le=_FILE_READ_LIMIT, description="Maximum Unicode characters to read, not lines. Omit for small files; content_truncated means more characters remain.")
+    line_range: FileLineRange | None = Field(
+        default=None, description="Read and cite an exact line range. Omit offset and limit when selecting lines.",
+    )
+
+    @model_validator(mode="after")
+    def check_read_mode(self) -> FileReadInput:
+        if self.line_range is not None and (self.offset != 0 or self.limit != _FILE_READ_LIMIT):
+            raise ValueError("Choose line_range or character pagination")
+        return self
 
 
 class ProjectFileReadInput(FileReadInput):
@@ -67,7 +88,7 @@ class FileListOutput(Contract):
 
 class FileReadOutput(Contract):
     path: str
-    content: str = Field(max_length=12_000)
+    content: str = Field(max_length=_FILE_READ_LIMIT)
     content_truncated: bool
     size_bytes: int = Field(ge=0)
     sha256: str = Field(min_length=64, max_length=64)
@@ -207,6 +228,10 @@ class WorkspaceFileSnapshotPayload(BaseModel):
     truncated: bool = False
     workspace_id: str = Field(alias="workspaceId")
     workspace_version: str = Field(alias="workspaceVersion")
+
+
+class WorkspaceFileLineSnapshotPayload(WorkspaceFileSnapshotPayload):
+    line_range: FileLineRange = Field(alias="lineRange")
 
 
 class WorkspaceCodePatchPayload(BaseModel):

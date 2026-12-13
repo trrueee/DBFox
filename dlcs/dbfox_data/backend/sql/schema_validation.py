@@ -10,6 +10,8 @@ from sqlglot.errors import OptimizeError, ParseError, TokenError
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 from sqlglot.optimizer.scope import find_all_in_scope, traverse_scope
 
+from .parser import normalize_dialect
+
 
 class CatalogSchemaValidator:
     """Warn about tables the current catalog does not contain.
@@ -25,7 +27,7 @@ class CatalogSchemaValidator:
         dialect: str,
         lookup: Callable[[frozenset[str]], set[str] | None],
     ) -> None:
-        self._dialect = dialect
+        self._dialect = normalize_dialect(dialect)
         self._lookup = lookup
 
     def __call__(self, query: str | exp.Expression) -> list[str]:

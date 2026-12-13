@@ -319,7 +319,7 @@ def test_frozen_smoke_covers_schema_result_artifact_and_restart_contracts() -> N
         assert contract in source
 
 
-def test_frozen_smoke_covers_packaged_dlc_lifecycle_and_emits_evidence() -> None:
+def test_frozen_smoke_covers_product_modules_and_emits_evidence() -> None:
     root = Path(__file__).resolve().parents[3]
     source = (root / "desktop" / "scripts" / "smoke-sidecar.mjs").read_text(
         encoding="utf-8"
@@ -330,26 +330,19 @@ def test_frozen_smoke_covers_packaged_dlc_lifecycle_and_emits_evidence() -> None
 
     for contract in (
         "/api/v1/dlcs/packages/inspect",
-        "/api/v1/dlcs/publishers/trust",
-        "/api/v1/dlcs/acme.echo/enable",
-        "/api/v1/dlcs/acme.echo/disable",
-        "tampered_rejected",
-        "install_execution_blocked",
-        "enable_restart_active_exact_digest",
-        "side_by_side_install_preserved_selection",
-        "update_restart_active_exact_digest",
-        "rollback_restart_active_exact_digest",
-        "selected_and_active_delete_blocked",
-        "old_version_removed_explicitly",
-        "disable_restart_absent",
-        "executable_bytes_removed",
-        "data_retained",
-        "filter((item) => item.builtin)",
-        '["dbfox.data", "dbfox.workspace", "dbfox.visualization", "dbfox.ecommerce"]',
-        "dlc-packaged-e2e-${targetTriplet}.json",
+        "/api/v1/dlcs/install",
+        "expectedStatus: 410",
+        "/api/v1/dlcs/dbfox.ecommerce/${action}",
+        "legacy_installer_rejected",
+        "operations/binding.create",
+        "operations/files.read",
+        "workspace_file_reload",
+        "active.some((item) => !item.builtin)",
+        '["dbfox.data", "dbfox.visualization", "dbfox.workspace"]',
+        "product-sidecar-smoke-${targetTriplet}.json",
     ):
         assert contract in source
-    assert "reports/dlc-packaged-e2e-*.json" in workflow
+    assert "reports/product-sidecar-smoke-*.json" in workflow
 
 
 def test_frozen_smoke_runtime_uses_a_non_symlinked_checkout_parent() -> None:
@@ -607,6 +600,9 @@ def test_staged_engine_contains_build_provenance(tmp_path) -> None:
     )
 
     assert written == provenance
+    assert json.loads((staged / "product_modules.json").read_text(encoding="utf-8")) == list(
+        build_sidecar.PRODUCT_MODULE_DIRS
+    )
     modules = staged.parent / "dlcs"
     assert {item.name for item in modules.iterdir()} == set(build_sidecar.PRODUCT_MODULE_DIRS)
     for module in modules.iterdir():
@@ -619,6 +615,7 @@ def test_staged_engine_contains_build_provenance(tmp_path) -> None:
 def test_release_build_never_writes_frontend_dev_token(monkeypatch, tmp_path) -> None:
     binary = tmp_path / "dbfox-engine"
     binary.write_bytes(b"sidecar")
+    monkeypatch.setattr(build_sidecar, "ROOT", tmp_path)
     monkeypatch.setattr(build_sidecar, "_venv_python", lambda: "python")
     monkeypatch.setattr(build_sidecar, "sync_build_environment", lambda _python: None)
     monkeypatch.setattr(

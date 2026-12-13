@@ -97,6 +97,7 @@ def _fetch_and_serialize(
     max_rows: int = MAX_ROWS,
     *,
     row_mapper: Any = None,
+    max_columns: int = MAX_COLUMNS,
 ) -> FetchSerializationResult:
     if max_rows < 0:
         raise ValueError("max_rows must be non-negative")
@@ -121,7 +122,7 @@ def _fetch_and_serialize(
     fetch_ms = int((time.perf_counter() - fetch_started) * 1_000)
 
     serialization_started = time.perf_counter()
-    processed = serialize_rows(raw_rows, columns)
+    processed = serialize_rows(raw_rows, columns, max_columns=max_columns)
     if row_limit_exceeded:
         processed = SerializedRows(
             rows=processed.rows,

@@ -1,4 +1,5 @@
 import { registerWorkbookPreview } from "./workbook.js";
+import { registerTabularFilePreview } from "./tabular-file.js";
 
 const DLC_ID = "dbfox.data";
 const TABLE_VIEW_TYPE = "dbfox.data.catalog-table";
@@ -8,6 +9,7 @@ const EXPLORER_VIEW_TYPE = "dbfox.data.explorer";
 let host;
 let React;
 let openWorkbookSource;
+let openTabularFileSource;
 let dialogProjectId = null;
 const groupsByProject = new Map();
 const loadedProjects = new Set();
@@ -977,10 +979,11 @@ function parseSqlArtifact(payload) {
 
 function renderSqlArtifact(artifact, payload, context) {
   const sql = parseSqlArtifact(payload);
+  const openSource = sql.source?.format ? openTabularFileSource : openWorkbookSource;
   return React.createElement("div", null, sql.source && artifact.session_id ? React.createElement("button", {
     type: "button", className: "dbfox-data-source-link",
-    onClick: () => { try { openWorkbookSource(sql.source, artifact.session_id); } catch { context.onToast("原始文件暂不可预览。"); } },
-  }, `查看原始文件 · ${sql.source.sheet}`) : null, React.createElement(host.ui.CodeArtifact, {
+    onClick: () => { try { openSource(sql.source, artifact.session_id); } catch { context.onToast("原始文件暂不可预览。"); } },
+  }, sql.source.sheet ? `查看原始文件 · ${sql.source.sheet}` : "查看原始文件") : null, React.createElement(host.ui.CodeArtifact, {
     title: artifact.title,
     code: sql.sql,
     language: "sql",
@@ -1010,6 +1013,7 @@ export function register(extensionHost) {
   React = globalThis.__DBFOX_EXTENSION_HOST__?.React;
   if (!React) throw new Error("DBFox React host is unavailable");
   openWorkbookSource = registerWorkbookPreview(extensionHost, React);
+  openTabularFileSource = registerTabularFilePreview(extensionHost, React);
   ensureStylesheet();
   host.connectors.register({
     id: DLC_ID,
@@ -1087,7 +1091,7 @@ export function register(extensionHost) {
     surfaces: ["workspace"],
     artifactTypes: [
       { type: "dbfox.data.result_view", schemaVersions: [1, 2] },
-      { type: "dbfox.data.snapshot", schemaVersions: [1] },
+      { type: "dbfox.data.snapshot", schemaVersions: [1, 2] },
     ],
     parsePayload: (payload) => payload,
     render: renderSourceSqlArtifact,

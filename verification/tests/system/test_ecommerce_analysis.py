@@ -15,6 +15,7 @@ from dbfox_dlc_api import (
 from engine.agent.repositories.artifact import ArtifactRepository
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.references import ConversationInputReference
+from engine.api.agent_results import api_project_artifact
 from engine.attachments import ATTACHMENT_RESOURCE_KIND, AttachmentService
 from engine.dlc import BuiltinContributionSet, ContributionCompiler, DlcPackageService
 from engine.models import AgentRun, AgentToolInvocation, Project
@@ -329,6 +330,17 @@ def test_database_excel_to_verified_comparison_through_production_paths(tmp_path
             assert {r.artifact_id for r in report.relations} == {a.id for a in sources}
             assert len(db.scalars(select(AgentToolInvocation).where(AgentToolInvocation.run_id == comparison.run_id)).all()) == 1
             SessionRepository(db).release(lease=comparison_lease); db.commit()
+
+        installed_before_upgrade = service.registry.get_installed_dlc("dbfox.ecommerce")
+        assert installed_before_upgrade is not None and installed_before_upgrade.desired_enabled
+        upgraded = initialize_runtime_snapshot(storage_root=service.storage_root, builtin_modules=True)
+        assert "dbfox.ecommerce" in upgraded.retired_dlc_ids
+        assert all(item.owner_id != "dbfox.ecommerce" for item in upgraded.tools)
+        assert all(item.dlc_id != "dbfox.ecommerce" for item in upgraded.active_dlcs)
+        assert service.registry.get_installed_dlc("dbfox.ecommerce") == installed_before_upgrade
+        with factory() as db:
+            reopened = api_project_artifact("commerce-project", report.id, db)
+            assert reopened.model_dump(mode="json") == report.model_dump(mode="json")
     finally:
         set_active_runtime_snapshot(previous)
         metadata_engine.dispose()

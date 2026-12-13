@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import closing
+import csv
 from hashlib import sha256
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 from uuid import uuid4
 
 import pytest
@@ -19,7 +23,7 @@ from engine.agent.references import ConversationInputReference
 from engine.agent.repositories.artifact import ArtifactRepository
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.resource_refs import RequestedResourceRef, load_resource_refs
-from engine.api.agent_results import api_artifact_representation_read
+from engine.api.agent_results import api_artifact_representation_read, api_artifact_representation_stream
 from engine.attachments import ATTACHMENT_RESOURCE_KIND, AttachmentService
 from engine.dlc.api import DlcOperationContext
 from engine.models import AgentEvidenceRecord, AgentObservationRecord, AgentRun, AgentToolInvocation, Project
@@ -109,7 +113,9 @@ class ReleaseReviewProvider:
         for item in messages:
             if item.get("type") == "function_call_output":
                 self.outputs[item["call_id"]] = json.loads(item["output"])
-        step, owner, name, arguments = next(self.calls)
+        call = next(self.calls, None)
+        assert call is not None, {name: output for name, output in self.outputs.items() if output["status"] != "succeeded"}
+        step, owner, name, arguments = call
         wire = self.registry.provider_name_for_key(ToolKey(owner_id=owner, local_name=name))
         assert wire in {tool["name"] for tool in tools}
         yield from tool_call_events(call_id=step, tool_name=wire, arguments=arguments)
@@ -130,8 +136,28 @@ class ReleaseReviewProvider:
         yield "database", "dbfox.data", "sql_execute_readonly", {
             "database_id": database, "validation_artifact_id": self._facts("validate-release")["validation_artifact_id"],
         }
+        yield "capture", "dbfox.data", "dataset_materialize", {
+            "result_artifact_id": self.outputs["database"]["artifact_ids"][0],
+        }
+        dataset = self._facts("capture")["database_id"]
+        snapshot = self.outputs["capture"]["artifact_ids"][0]
+        yield "validate-dataset", "dbfox.data", "sql_validate", {
+            "database_id": dataset, "sql": "SELECT status FROM main.data",
+        }
+        yield "query-dataset", "dbfox.data", "sql_execute_readonly", {
+            "database_id": dataset, "validation_artifact_id": self._facts("validate-dataset")["validation_artifact_id"],
+        }
+        yield "visualize-dataset", "dbfox.visualization", "visualization_create", {
+            "title": "R17 发布状态", "insight": "记录一次发布状态的查询结果。",
+            "source": {"kind": "artifact", "artifactId": snapshot},
+            "blocks": [{"id": "status", "kind": "chart", "spec": {"data": {"name": "dbfox_source"}, "mark": "bar", "encoding": {
+                "x": {"field": "status", "type": "nominal"}, "y": {"aggregate": "count", "type": "quantitative"},
+            }}}],
+        }
         yield "find-notes", "dbfox.workspace", "file_search", {"query": "R17-notes"}
-        yield "notes", "dbfox.workspace", "file_read", {"path": self._facts("find-notes")["matches"][0]["path"]}
+        yield "notes", "dbfox.workspace", "file_read", {
+            "path": self._facts("find-notes")["matches"][0]["path"], "line_range": {"start": 2, "end": 2},
+        }
         yield "inspect-roster", "dbfox.data", "workbook_inspect", {"attachment_id": attachment}
         yield "prepare-roster", "dbfox.data", "workbook_prepare", {
             "attachment_id": attachment, "sheet": "Roster", "header_row": 1,
@@ -175,7 +201,8 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     notes = workspace / "R17-notes.md"
-    notes.write_text("发布前需核对数据库备份。\n", encoding="utf-8")
+    cited_line = "发布前需核对数据库备份。\r\n"
+    notes.write_bytes(("# R17 发布清单\r\n" + cited_line + "联系林岚。\r\n").encode("utf-8"))
 
     def configure(owner, operation, values):
         registered = snapshot.get_operation(owner, operation)
@@ -255,7 +282,7 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     calls = {item.provider_call_id: item for item in db_session.scalars(
         select(AgentToolInvocation).where(AgentToolInvocation.run_id == run.id),
     )}
-    assert len(calls) == 10 and all(item.status == "succeeded" for item in calls.values())
+    assert len(calls) == 14 and all(item.status == "succeeded" for item in calls.values())
     assert {ref.canonical() for ref in load_resource_refs(calls["database"].resource_refs_json)} == {(DATABASE_KIND, database_id)}
     assert {ref.canonical() for ref in load_resource_refs(calls["notes"].resource_refs_json)} == {(WORKSPACE_KIND, binding.id)}
     assert {ref.canonical() for ref in load_resource_refs(calls["prepare-roster"].resource_refs_json)} == {
@@ -265,10 +292,58 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     expected = {provider.outputs[step]["artifact_ids"][0] for step in ("database", "notes", "roster")}
     evidence = db_session.scalars(select(AgentEvidenceRecord).where(AgentEvidenceRecord.run_id == run.id)).all()
     assert {item.artifact_id for item in evidence} == expected
+    notes_artifact_id = provider.outputs["notes"]["artifact_ids"][0]
+    notes_evidence = next(item for item in evidence if item.artifact_id == notes_artifact_id)
     answer = json.loads(run.result_json)["answer"]
     assert all(text in answer["text"] for text in ("ready", "发布前需核对数据库备份", "林岚"))
     artifacts = {item.id: item for item in ArtifactRepository(db_session).list_for_run(run.id)}
+    notes_artifact = artifacts[notes_evidence.artifact_id]
+    assert notes_artifact.schema_version == 2
+    assert notes_artifact.payload["lineRange"] == {"start": 2, "end": 2}
+    assert provider.outputs["notes"]["facts"]["content"] == cited_line
+
+    def read_cited_lines(session_id=conversation.id, **parameters):
+        return api_artifact_representation_read(
+            notes_evidence.artifact_id, "dbfox.workspace.file.v1",
+            ArtifactRepresentationRequest(operation="read", parameters=parameters),
+            db=db_session, session_id=session_id,
+        )
+
+    async def download(artifact_id, representation, operation, expected_name=None):
+        response = api_artifact_representation_stream(
+            artifact_id, representation, ArtifactRepresentationRequest(operation=operation),
+            db=db_session, session_id=conversation.id,
+        )
+        if expected_name is not None:
+            assert expected_name in response.headers["content-disposition"]
+        chunks = [chunk.encode() if isinstance(chunk, str) else chunk async for chunk in response.body_iterator]
+        return b"".join(chunks)
+
+    excerpt = read_cited_lines()
+    assert excerpt.payload["content"] == cited_line
+    assert not excerpt.payload["content_truncated"]
+    assert excerpt.source_fingerprint == notes_artifact.payload["sha256"]
+    assert asyncio.run(download(
+        notes_artifact.id, "dbfox.workspace.file.v1", "download", expected_name="R17-notes-L2-2.md",
+    )) == cited_line.encode("utf-8")
+    with pytest.raises(HTTPException) as foreign_notes:
+        read_cited_lines(other.id)
+    assert foreign_notes.value.status_code == 404
+    with pytest.raises(HTTPException) as widened_notes:
+        read_cited_lines(offset=0)
+    assert widened_notes.value.status_code == 400
+    notes.write_bytes(b"changed\r\n")
+    with pytest.raises(HTTPException) as changed_notes:
+        read_cited_lines()
+    assert changed_notes.value.status_code == 409
     database_result = artifacts[provider.outputs["database"]["artifact_ids"][0]]
+    dataset_snapshot = artifacts[provider.outputs["capture"]["artifact_ids"][0]]
+    assert dataset_snapshot.type == "dbfox.data.snapshot" and dataset_snapshot.schema_version == 2
+    assert dataset_snapshot.payload["sourceResultArtifactId"] == database_result.id
+    assert dataset_snapshot.payload["queryFingerprint"] == database_result.payload["queryFingerprint"]
+    assert dataset_snapshot.payload["retention"] == "session"
+    assert provider.outputs["query-dataset"]["facts"]["rows"] == [{"status": "ready"}]
+    assert provider.outputs["visualize-dataset"]["facts"]["source_artifact_id"] == dataset_snapshot.id
     roster_result = artifacts[provider.outputs["roster"]["artifact_ids"][0]]
     assert roster_result.payload["source"]["attachment_id"] == source.object.id
     assert roster_result.payload["source"]["content_sha256"] == source.object.version
@@ -293,6 +368,25 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     live = result_page(database_result.id)
     assert live.consistency == "live_reexecution"
     assert live.payload["fields"][0]["values"] == ["hold"]
+    captured = result_page(dataset_snapshot.id)
+    assert captured.consistency == "durable_snapshot"
+    assert captured.payload["fields"][0]["values"] == ["ready"]
+    for forbidden in (None, other.id):
+        with pytest.raises(HTTPException) as error:
+            result_page(dataset_snapshot.id, forbidden)
+        assert error.value.status_code == 404
+
+    csv_export = workspace / "review-export.csv"
+    csv_export.write_bytes(asyncio.run(download(dataset_snapshot.id, "dbfox.dataframe.v1", "export.csv")))
+    with csv_export.open(newline="", encoding="utf-8") as stream:
+        assert list(csv.DictReader(stream)) == [{"status": "ready"}]
+    parquet_export = workspace / "review-export.parquet"
+    parquet_export.write_bytes(asyncio.run(download(dataset_snapshot.id, "dbfox.dataframe.v1", "export.parquet")))
+    process = subprocess.run(
+        [sys.executable, "-c", "import duckdb; print(duckdb.read_parquet('review-export.parquet').fetchall())"],
+        cwd=workspace, capture_output=True, text=True, check=True, timeout=15,
+    )
+    assert process.stdout.strip() == "[('ready',)]"
     db_session.refresh(observation)
     assert observation.model_output_json == observed_output
     assert "ready" in json.loads(db_session.get(AgentRun, run.id).result_json)["answer"]["text"]

@@ -7,7 +7,7 @@ const execFileAsync = promisify(execFile);
 const runtimeRoot = await mkdtemp(join(process.cwd(), ".electron-packaged-smoke-"));
 const executable = await findExecutable();
 const resultPath = join(runtimeRoot, "electron-smoke-result.json");
-const requiredSystemDlcIds = ["dbfox.data", "dbfox.ecommerce", "dbfox.visualization", "dbfox.workspace"];
+const requiredSystemDlcIds = ["dbfox.data", "dbfox.visualization", "dbfox.workspace"];
 let capturedOutput = "";
 let child;
 let succeeded = false;

@@ -429,7 +429,12 @@ class WorkspaceService:
                 raise WorkspaceError("Source path does not exist")
             if os.path.lexists(destination):
                 raise WorkspaceConflict("目标路径已存在，本次移动未执行。")
-            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.is_relative_to(source):
+                raise WorkspaceError("A path cannot be moved inside itself.")
+            try:
+                destination.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise WorkspaceError("The destination parent is not an available directory.") from exc
             try:
                 source.rename(destination)
             except FileExistsError as exc:

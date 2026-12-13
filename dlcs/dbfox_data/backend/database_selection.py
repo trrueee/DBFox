@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dbfox_dlc_api import ExtensionToolRunContext, ResourceScopeRef, ToolInputError
 
-from .contracts import DatabaseHandle, WorkbookDatabaseHandle, QuerySourceHandle
+from .contracts import DatabaseHandle, FileDatasetHandle, QuerySourceHandle
 from .resource_kind import DATABASE_RESOURCE_KIND
 
 
@@ -24,6 +24,6 @@ def select_database(
         if selected is None:
             raise ToolInputError("The selected database is not authorized for this Run.")
     resource = context.resource(selected)
-    if not isinstance(resource, (DatabaseHandle, WorkbookDatabaseHandle)):
+    if not isinstance(resource, (DatabaseHandle, FileDatasetHandle)):
         raise RuntimeError("dbfox.data database resource did not resolve to DatabaseHandle")
     return selected, resource

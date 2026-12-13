@@ -25,9 +25,8 @@ Electron `htmlPreview.ts` 只保存临时显示缓冲，`browserWorkbench.ts` �
 `workbench_open_url` 沿用既有 Tool Runtime 与单次展示回执，不产生新的 Agent 或 Artifact 状态。
 `workbench_open_project_file` 通过同一 Tool Runtime 按当前 Run 的授权绑定目录，并将目标写入会话 Dock。直接打开项目 HTML 默认展示源码。[项目文件工作面](./workbench-content.md#项目文件工作面)
 
-可选 Ecommerce `compare_targets` 由原有 RunLoop 调用，消费已授权 DataFrame 并产生比较报告，
-不注册固定经营页面、指标配置库或前端编排。范围见[领域边界](./ecommerce-workspace.md)及
-[验证记录](../quality/ecommerce-verification.md)。
+旧 Ecommerce 比较工具退出产品装配，已持久化的对比报告按原类型在成果工作面只读打开，
+来源由现有权限和导航合同处理。 [历史报告和经营口径](./ecommerce-workspace.md) · [验证记录](../quality/ecommerce-verification.md)
 
 结构化答案走 `AnswerSubmission` → `SubmitAnswerCommand` → 同一 Invocation / Observation →
 `RunRepository.submitted_answer_for_turn` → 原有 Completion / Terminalizer / Evidence → 正文引用
@@ -44,12 +43,12 @@ Workbench 导出后打开正式 Artifact 的调用链见[DLC 工件导航](./dlc
 
 ## 1. 分析范围
 
-对话 xlsx 附件链路：`useAttachmentInput` → 原生一次性文件授权 →
+对话表格附件链路为 `useAttachmentInput` → 原生一次性文件授权 →
 `engine/api/attachments.py` / `engine/attachments.py` → 持久 Input reference →
-`runtime_composition.discover_run_resources` → Data `workbook_inspect/workbook_prepare` →
+`runtime_composition.discover_run_resources` → Data 工作簿或表格文件检视与准备 →
 既有 `sql_validate/sql_execute_readonly` → Artifact / Representation。
-输入框与历史消息经 `attachmentDock.ts` 打开 Data `workbook.js`，使用 session Operation 按表读取
-原始格式。用例、预算、文件清单及实际验证见[实施记录](../archive/reviews/conversation-attachments-implementation.md)。
+输入框与历史消息经 `attachmentDock.ts` 打开 Data 的 `workbook.js` 或 `tabular-file.js`，
+通过 session Operation 预览已授权的原始附件。 [当前表格文件合同](data-sql-results.md#对话中的表格文件) · [工作簿实现记录](../archive/reviews/conversation-attachments-implementation.md)
 
 发布核对用例在同一个生产 Run 中组合数据库、项目文件和会话附件，经 `submit_answer` 持久化证据。SQLite 变体用于本地确定性回归，MySQL 变体复用 `agent-evaluation.yml` 的隔离数据库。验证包含历史结论、当前重查结果与会话附件副本的生命周期。[跨来源回归](../../verification/tests/system/test_cross_source_release_review.py)
 
@@ -66,7 +65,7 @@ Workbench 导出后打开正式 Artifact 的调用链见[DLC 工件导航](./dlc
 
 ## 2. 模块总图
 
-产品装配根把内置模块和可选签名扩展提交给统一的贡献注册。Core Kernel 继续拥有 Agent 运行、权限与持久化语义，业务规则由各能力模块维护。
+产品装配根把 Data、Workspace 和 Visualization 提交给统一的贡献注册。独立兼容验证环境可以显式装配签名扩展。Core Kernel 继续拥有 Agent 运行、权限与持久化语义，业务规则由各能力模块维护。
 
 ```mermaid
 flowchart TB
@@ -309,7 +308,7 @@ sequenceDiagram
     Engine-->>UI: ready
 ```
 
-启动持久化涵盖 migration、恢复扫描产生的状态变更和审计保留。装配根按应用内固定清单加载 Data、Workspace 和 Visualization。主进程和隔离 Worker 使用同一份内置源码摘要，工具与资源仍经过现有权限验证。旧安装登记与私有数据保留，内置能力由应用装配，退役模块退出运行时。初始化成功后才进入 ready，Coordinator 在 migration、模块装配和 audit prune 后启动。 [发布与旧版升级合同](../quality/release-validation-matrix.md#sidecar-与-dlc-合同)
+启动持久化涵盖 migration、恢复扫描产生的状态变更和审计保留。装配根、Frozen Sidecar 构建和 Vite 共用内置模块清单。Vite 在构建时按每个模块的 manifest 生成延迟加载入口。Renderer 收到后端激活投影后注册对应视图。主进程和隔离 Worker 使用同一份内置源码摘要，工具与资源仍经过现有权限验证。旧安装登记与私有数据保留，内置能力由应用装配，退役模块退出运行时。初始化成功后才进入 ready，Coordinator 在 migration、模块装配和 audit prune 后启动。 [内置模块清单](../../engine/product_modules.json) · [发布与旧版升级合同](../quality/release-validation-matrix.md#sidecar-与-dlc-合同)
 
 ### 5.2 数据源保存与测试管线
 

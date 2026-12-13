@@ -1,0 +1,2 @@
+# Optional dependencies for the Windows supervised Python analysis verification.
+pandas==3.1.2

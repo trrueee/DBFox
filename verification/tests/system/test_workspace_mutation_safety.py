@@ -445,6 +445,27 @@ def test_write_result_describes_committed_bytes_not_a_later_external_edit(worksp
     assert path.read_text(encoding="utf-8") == "later human revision"
 
 
+def test_move_rejects_a_destination_inside_source_without_creating_directories(workspace):
+    root, store, ref, module = workspace
+    source = root / "draft"
+    source.mkdir()
+    (source / "original.md").write_text("initial", encoding="utf-8")
+    with pytest.raises(module.WorkspaceError, match="inside itself"):
+        store.resolve(ref).move_path("draft", "draft/new/tree/moved")
+    assert [item.name for item in source.iterdir()] == ["original.md"]
+
+
+def test_move_rejects_regular_file_parent_with_a_safe_input_error(workspace):
+    root, store, ref, module = workspace
+    (root / "source.md").write_text("moving", encoding="utf-8")
+    (root / "occupied.md").write_text("existing", encoding="utf-8")
+    with pytest.raises(module.WorkspaceError, match="destination parent") as error:
+        store.resolve(ref).move_path("source.md", "occupied.md/new/destination.md")
+    assert str(root) not in str(error.value)
+    assert (root / "source.md").read_text(encoding="utf-8") == "moving"
+    assert (root / "occupied.md").read_text(encoding="utf-8") == "existing"
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows rename is explicitly no-replace")
 def test_move_cannot_overwrite_destination_created_after_preflight(workspace, monkeypatch):
     root, store, ref, module = workspace

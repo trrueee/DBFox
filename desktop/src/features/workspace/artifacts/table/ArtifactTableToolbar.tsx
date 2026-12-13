@@ -39,6 +39,7 @@ interface ArtifactTableToolbarProps {
   isLoading: boolean;
   onRefresh: () => void;
   onExport: () => void;
+  onExportParquet?: () => void;
   onCopy: () => void;
 }
 
@@ -56,6 +57,7 @@ export function ArtifactTableToolbar({
   isLoading,
   onRefresh,
   onExport,
+  onExportParquet,
   onCopy,
 }: ArtifactTableToolbarProps) {
   const [filterColumn, setFilterColumn] = useState(columns[0] ?? "");
@@ -221,9 +223,16 @@ export function ArtifactTableToolbar({
             </Popover>
             <ToolbarButton asChild>
               <Button type="button" variant="ghost" size="sm" className="artifact-table-toolbar-button" onClick={onExport}>
-                <DownloadSimpleIcon size={16} /> 导出
+                <DownloadSimpleIcon size={16} /> {onExportParquet ? "导出 CSV" : "导出"}
               </Button>
             </ToolbarButton>
+            {onExportParquet && (
+              <ToolbarButton asChild>
+                <Button type="button" variant="ghost" size="sm" className="artifact-table-toolbar-button" onClick={onExportParquet}>
+                  <DownloadSimpleIcon size={16} /> 导出 Parquet
+                </Button>
+              </ToolbarButton>
+            )}
             <ToolbarButton asChild>
               <Button type="button" variant="ghost" size="sm" className="artifact-table-toolbar-button" onClick={onCopy}>
                 <CopyIcon size={16} /> 复制

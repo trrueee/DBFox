@@ -276,7 +276,7 @@
 ### FND-10：删除章节留下序号缺口，随后上移/下移静默无效
 
 - **缺陷标题：** 删除章节留下序号缺口，随后上移/下移静默无效。
-- **位置：** [dlcs/dbfox.story/backend/store.py:827](../../dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:849](../../dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.delete_chapter / move_chapter`。
+- **位置：** [dlcs/dbfox.story/backend/store.py:827](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:849](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.delete_chapter / move_chapter`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 排序不变量｜中；**修复优先级：** 中。
 - **证据与复现：** A1/B2/C3删除B后，C上移查询seq=2不存在，成功返回但顺序仍为A1/C3。 原始证据：`desktop/output/functional-audit-20261106/phase2/story-order-history-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_story_order_history.py`。
@@ -290,7 +290,7 @@
 ### FND-11：故事初始化覆盖章节摘要，绕过外部修改/崩溃恢复版本
 
 - **缺陷标题：** 故事初始化覆盖章节摘要，绕过外部修改/崩溃恢复版本。
-- **位置：** [dlcs/dbfox.story/backend/store.py:188](../../dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:222](../../dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:993](../../dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore._initialize / _migrate_chapter_files / _reconcile_chapter`。
+- **位置：** [dlcs/dbfox.story/backend/store.py:188](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:222](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:993](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore._initialize / _migrate_chapter_files / _reconcile_chapter`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 启动恢复/版本历史｜高；**修复优先级：** 高。
 - **证据与复现：** 外部编辑合成章节后重新构造Store，当前内容已变化但历史仍只有旧版本；初始化把新hash写回，后续reconcile失去比较依据。 原始证据：`desktop/output/functional-audit-20261106/phase2/story-order-history-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_story_order_history.py`。
@@ -304,7 +304,7 @@
 ### FND-12：关系批量确认逐条提交，整体报错后仍留下部分确认
 
 - **缺陷标题：** 关系批量确认逐条提交，整体报错后仍留下部分确认。
-- **位置：** [dlcs/dbfox.story/backend/store.py:553](../../dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:571](../../dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.decide_edge / decide_batch`。
+- **位置：** [dlcs/dbfox.story/backend/store.py:553](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:571](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.decide_edge / decide_batch`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 事务/部分失败｜中；**修复优先级：** 中。
 - **证据与复现：** 第一条合法、第二条已不存在的批量请求抛错，第一条却已confirmed；响应不返回部分成功结果。 原始证据：`desktop/output/functional-audit-20261106/phase2/story-order-history-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_story_order_history.py`。
@@ -318,7 +318,7 @@
 ### FND-13：同名不同类型实体建立关系时默选第一条
 
 - **缺陷标题：** 同名不同类型实体建立关系时默选第一条。
-- **位置：** [dlcs/dbfox.story/backend/store.py:505](../../dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:509](../../dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.propose_relations`。
+- **位置：** [dlcs/dbfox.story/backend/store.py:505](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；[dlcs/dbfox.story/backend/store.py:509](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.story/backend/store.py)；符号：`StoryStateStore.propose_relations`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 领域身份/歧义｜中；**修复优先级：** 中。
 - **证据与复现：** 实体允许同项目内character和scene同名；关系接口只有name，fetchone未检查歧义，实际选中先创建实体。 原始证据：`desktop/output/functional-audit-20261106/phase2/story-order-history-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_story_order_history.py`。
@@ -332,7 +332,7 @@
 ### FND-14：乐谱历史hash全局唯一，合法反向编辑被当作无变化拒绝
 
 - **缺陷标题：** 乐谱历史hash全局唯一，合法反向编辑被当作无变化拒绝。
-- **位置：** [dlcs/dbfox.music/backend/store.py:89](../../dlcs/dbfox.music/backend/store.py)；[dlcs/dbfox.music/backend/store.py:234](../../dlcs/dbfox.music/backend/store.py)；符号：`MusicStore._initialize / commit_revision`。
+- **位置：** [dlcs/dbfox.music/backend/store.py:89](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.music/backend/store.py)；[dlcs/dbfox.music/backend/store.py:234](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.music/backend/store.py)；符号：`MusicStore._initialize / commit_revision`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 修订语义/去重约束｜中；**修复优先级：** 中。
 - **证据与复现：** 实际transpose +1提交revision2，再-1恢复原文档，commit拒绝且停在revision2；判断比较全部历史而非当前head。 原始证据：`desktop/output/functional-audit-20261106/phase2/music-semantics-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_music_semantics.py`。
@@ -346,7 +346,7 @@
 ### FND-15：乐谱峰值复音统计只数相同起点，忽略持续音重叠
 
 - **缺陷标题：** 乐谱峰值复音统计只数相同起点，忽略持续音重叠。
-- **位置：** [dlcs/dbfox.music/backend/score_ops.py:225](../../dlcs/dbfox.music/backend/score_ops.py)；[dlcs/dbfox.music/backend/score_ops.py:236](../../dlcs/dbfox.music/backend/score_ops.py)；符号：`score_ops.analyze / peak polyphony`。
+- **位置：** [dlcs/dbfox.music/backend/score_ops.py:225](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.music/backend/score_ops.py)；[dlcs/dbfox.music/backend/score_ops.py:236](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.music/backend/score_ops.py)；符号：`score_ops.analyze / peak polyphony`。
 - **结论状态：** 已确认缺陷。
 - **类型与严重程度：** 统计算法｜中；**修复优先级：** 中。
 - **证据与复现：** beat0持续4拍与beat1持续2拍实际同时发声2音，生产分析却输出peak polyphony=1，难度估计也消费该值。 原始证据：`desktop/output/functional-audit-20261106/phase2/music-semantics-repro.json`；`desktop/output/functional-audit-20261106/phase2/repro_music_semantics.py`。

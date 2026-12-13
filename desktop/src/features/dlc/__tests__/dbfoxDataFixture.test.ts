@@ -24,8 +24,11 @@ async function fixtureSource() {
   // sibling module, preserving the production module's real implementation.
   const workbook = (await readFile(resolve(fixturePath, "../workbook.js"), "utf8"))
     .replaceAll("export function ", "function ").replaceAll("export const ", "const ");
+  const tabular = (await readFile(resolve(fixturePath, "../tabular-file.js"), "utf8"))
+    .replaceAll("export function ", "function ");
   return (await readFile(fixturePath, "utf8"))
-    .replace('import { registerWorkbookPreview } from "./workbook.js";', workbook);
+    .replace('import { registerWorkbookPreview } from "./workbook.js";', workbook)
+    .replace('import { registerTabularFilePreview } from "./tabular-file.js";', tabular);
 }
 
 afterEach(() => {
@@ -124,6 +127,7 @@ describe("dbfox.data System DLC frontend fixture", () => {
     expect(contributions.connectors[0].onAdd).toBeTypeOf("function");
     expect(contributions.dockViews.map((item) => item.viewType)).toEqual([
       "dbfox.data.workbook",
+      "dbfox.data.tabular-file",
       "dbfox.data.explorer",
       "dbfox.data.catalog-table",
       "dbfox.data.sql-console",
@@ -141,6 +145,50 @@ describe("dbfox.data System DLC frontend fixture", () => {
       dialect: "sqlite",
       metadata: ["校验 passed"],
     });
+  });
+
+  it("loads a version-bound file preview and renders the original text identifiers", async () => {
+    initExtensionHostGlobalSdk();
+    const source = await fixtureSource();
+    const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#tabular-file`;
+    const module = await import(/* @vite-ignore */ moduleUrl) as DlcModule;
+    const attachmentId = "att_" + "1".repeat(32);
+    const version = "a".repeat(64);
+    const calls: unknown[][] = [];
+    const staged = createStagedExtensionHost("dbfox.data", {
+      openDockTab: vi.fn(),
+      invokeOperation: async <TOutput,>(...args: unknown[]) => {
+        calls.push(args);
+        return {
+          source: { attachment_id: attachmentId, content_sha256: version, format: "csv" },
+          columns: [{ name: "sku", type: "VARCHAR" }],
+          sample_rows: [{ sku: "0007" }],
+          truncated: true,
+        } as TOutput;
+      },
+    });
+    vi.stubGlobal("document", undefined);
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+
+    const dock = staged.getContributions().dockViews.find(item => item.viewType === "dbfox.data.tabular-file")!;
+    expect(dock.attachmentExtensions).toEqual(["csv", "json", "jsonl", "parquet"]);
+    const view = {
+      viewKey: "fixture-csv", viewType: dock.viewType, title: "orders.csv",
+      projectId: "project-a", sessionId: "session-a", stateKey: "scope-a", closeable: true,
+      target: { type: "object" as const, object: { kind: "dbfox.core.attachment", id: attachmentId, version } },
+    };
+    const scope = {
+      activeProjectId: "project-a", activeConversationId: "session-a", workbenchScopeId: "scope-a",
+      showToast: vi.fn(), onAsk: vi.fn(),
+    };
+    render(React.createElement(React.Fragment, null, dock.render(view, scope)));
+    expect(await screen.findByRole("cell", { name: "0007" })).toBeTruthy();
+    expect(screen.getByText("部分行或字段未显示")).toBeTruthy();
+    expect(calls[0].slice(0, 3)).toEqual([
+      "dbfox.data", "tabular_files.preview", { attachment_id: attachmentId, source_hash: version },
+    ]);
+    expect(calls[0][3]).toMatchObject({ projectId: "project-a", sessionId: "session-a" });
   });
 
   it("uses the Host Tree for async catalog loading, retry, row actions, and table selection", async () => {

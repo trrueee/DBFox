@@ -15,6 +15,7 @@ import {
 } from "../../../components/ui";
 import { classifyCellValue } from "../../../components/data-grid/cellValue";
 import { getUserErrorMessage } from "../../../lib/api/client";
+import type { DataFrameExportFormat } from "../dataFrame/dataFrameViewTypes";
 import type { ArtifactEnvelope } from "./types";
 import { ArtifactCard } from "./ArtifactCard";
 import { copyText, downloadBlobFile } from "./artifactActions";
@@ -29,6 +30,7 @@ interface TableArtifactViewProps {
   onToast: (message: string) => void;
   onOpenArtifact?: (artifact: ArtifactEnvelope<unknown>) => void;
   mode?: "inline" | "workspace";
+  canExportParquet?: boolean;
 }
 
 export function TableArtifactView({
@@ -36,6 +38,7 @@ export function TableArtifactView({
   onToast,
   onOpenArtifact,
   mode = "inline",
+  canExportParquet = false,
 }: TableArtifactViewProps) {
   const table = useArtifactTableData(artifact, mode);
 
@@ -44,13 +47,14 @@ export function TableArtifactView({
     onToast(ok ? "已复制 CSV" : "复制失败，请手动选择复制");
   };
 
-  const handleExport = async () => {
+  const handleExport = async (format: DataFrameExportFormat) => {
+    const label = format === "csv" ? "CSV" : "Parquet";
     try {
-      const blob = await table.exportAll();
-      const ok = downloadBlobFile(`${artifact.id}.csv`, blob);
-      onToast(ok ? "已导出 CSV" : "CSV 导出失败");
+      const blob = await table.exportAll(format);
+      const ok = downloadBlobFile(`${artifact.id}.${format}`, blob);
+      onToast(ok ? `已导出 ${label}` : `${label} 导出失败`);
     } catch {
-      onToast("CSV 导出失败");
+      onToast(`${label} 导出失败`);
     }
   };
 
@@ -73,7 +77,8 @@ export function TableArtifactView({
       onFiltersChange={table.setFilters}
       isLoading={table.isLoading}
       onRefresh={table.refresh}
-      onExport={() => void handleExport()}
+      onExport={() => void handleExport("csv")}
+      onExportParquet={canExportParquet ? () => void handleExport("parquet") : undefined}
       onCopy={() => void handleCopy()}
     />
   );
@@ -160,7 +165,7 @@ export function TableArtifactView({
         <CopyIcon size={16} />
         复制 CSV
       </Button>
-      <Button type="button" variant="outline" size="sm" className="artifact-table-action-button" onClick={() => void handleExport()}>
+      <Button type="button" variant="outline" size="sm" className="artifact-table-action-button" onClick={() => void handleExport("csv")}>
         <DownloadSimpleIcon size={16} />
         导出 CSV
       </Button>

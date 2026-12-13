@@ -7,6 +7,7 @@ import sqlglot
 from pydantic import BaseModel
 from sqlglot import exp
 
+from .parser import normalize_dialect
 from .readonly_query import ReadonlyQueryError, parse_single_readonly_query
 
 FilterOperator = Literal[
@@ -106,7 +107,7 @@ def build_sql_backed_page_sql(
     if offset is not None:
         query = query.offset(offset)
 
-    return SqlBackedQuery(sql=query.sql(dialect=dialect))
+    return SqlBackedQuery(sql=query.sql(dialect=normalize_dialect(dialect)))
 
 
 def build_sql_backed_count_sql(
@@ -132,7 +133,7 @@ def build_sql_backed_count_sql(
     query = sqlglot.select(exp.alias_(exp.Count(this=exp.Star()), "dbfox_count")).from_(
         filtered_expr.subquery("dbfox_count_source")
     )
-    return SqlBackedQuery(sql=query.sql(dialect=dialect))
+    return SqlBackedQuery(sql=query.sql(dialect=normalize_dialect(dialect)))
 
 
 def _parse_select(base_sql: str, dialect: str) -> exp.Query:

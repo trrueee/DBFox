@@ -72,10 +72,10 @@ def register_workbench_open(registry: ToolRegistry, broker: WorkbenchPresentatio
         OpenUrlTool,
     )
 
-    for tool in (OpenArtifactTool(broker), OpenUrlTool(broker), OpenProjectFileTool()):
-        registry.register(tool, owner="dbfox.workbench", provider_name=tool.name)
-    for tool in (DockPresentTool(), DockFocusTool(), DockCloseTool()):
-        registry.register(tool, owner=CORE_OWNER, provider_name=tool.name)
+    for open_tool in (OpenArtifactTool(broker), OpenUrlTool(broker), OpenProjectFileTool()):
+        registry.register(open_tool, owner="dbfox.workbench", provider_name=open_tool.name)
+    for dock_tool in (DockPresentTool(), DockFocusTool(), DockCloseTool()):
+        registry.register(dock_tool, owner=CORE_OWNER, provider_name=dock_tool.name)
 
 
 def local_execution_contributions(

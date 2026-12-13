@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -17,6 +19,7 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import sessionmaker
 
+from dlcs.dbfox_data.backend.sql.execution.csv_export import CsvExportService
 from engine.agent.artifact import artifact_payload_contracts
 from engine.agent.repositories.approval import ApprovalRepository
 from engine.agent.repositories.artifact import ArtifactRepository
@@ -27,7 +30,7 @@ from engine.local_execution.command import ExecutionError
 from engine.local_execution.contracts import ACTIVE_STATES, ExecutionScope, StartInput
 from engine.local_execution.records import LocalExecutionJob, LocalExecutionLog
 from engine.local_execution.representation import LOG_REPRESENTATION, RESULT_ARTIFACT
-from engine.models import AgentApproval, AgentRun, AgentSession, Project
+from engine.models import AgentApproval, AgentRun, AgentSession, AgentToolInvocation, Project
 from engine.representation import ArtifactRepresentationContext, ArtifactRepresentationError, ArtifactRepresentationRequest
 from engine.runtime_composition import (
     active_runtime_snapshot, authorize_artifact_session_resources, build_product_run_loop, build_product_tool_registry, compose_local_execution,
@@ -556,3 +559,227 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
             assert expired.source_fingerprint == evidence.source_fingerprint
     finally:
         loop.close()
+
+
+def test_authorized_workspace_tools_discover_edit_search_and_move_in_workers(workbench):
+    sessions, snapshot, _, project, scope, _ = workbench
+    source = project / "source.md"
+    occupied = project / "occupied.md"
+    occupied.write_text("existing", encoding="utf-8")
+    destination = project / "archive" / "moved.md"
+    registry = build_product_tool_registry(snapshot)
+    outputs = {}
+
+    def plan():
+        yield "discover", "dbfox.core", "project_resource_search", {"kinds": [scope.workspace.kind]}
+        [resource] = outputs["discover"]["facts"]["resources"]
+        assert (resource["id"], resource["version"]) == (scope.workspace.id, scope.workspace.version)
+        yield "write", "dbfox.workspace", "file_write", {"path": "source.md", "content": "initial"}
+        yield "read", "dbfox.workspace", "file_read", {"path": "source.md"}
+        yield "edit", "dbfox.workspace", "file_edit", {
+            "path": "source.md", "old_string": "initial", "new_string": "revision",
+            "expected_sha256": outputs["read"]["facts"]["sha256"],
+        }
+        yield "grep", "dbfox.workspace", "file_grep", {"query": "revision"}
+        assert [item["path"] for item in outputs["grep"]["facts"]["matches"]] == ["source.md"]
+        yield "conflict", "dbfox.workspace", "file_move", {"source_path": "source.md", "destination_path": "occupied.md"}
+        assert source.read_text(encoding="utf-8") == "revision" and occupied.read_text(encoding="utf-8") == "existing"
+        yield "move", "dbfox.workspace", "file_move", {"source_path": "source.md", "destination_path": "archive/moved.md"}
+        yield "read-moved", "dbfox.workspace", "file_read", {"path": "archive/moved.md"}
+        assert outputs["read-moved"]["facts"]["sha256"] == outputs["edit"]["facts"]["sha256"]
+
+    steps = iter(plan())
+
+    class ModelBoundary:
+        def stream(self, *, messages, tools, **_kwargs):
+            for item in messages:
+                if item.get("type") != "function_call_output" or item["call_id"] in outputs:
+                    continue
+                call_id = item["call_id"]
+                result = json.loads(item["output"])
+                if call_id == "conflict":
+                    assert (result["status"], result["error_code"]) == ("failed", "TOOL_INPUT_ERROR"), result
+                else:
+                    assert result["status"] == "succeeded", (call_id, result)
+                outputs[call_id] = result
+            step = next(steps, None)
+            if step is None:
+                yield from final_turn("The revised Workspace document is now archive/moved.md.")
+                return
+            call_id, owner, local_name, arguments = step
+            tool = registry.provider_name_for_key(ToolKey(owner_id=owner, local_name=local_name))
+            assert any(item.get("name") == tool for item in tools)
+            yield from tool_turn(call_id, tool, arguments)
+
+    with sessions.begin() as db:
+        repository = SessionRepository(db)
+        admission = repository.admit(
+            session_id=scope.session_id, resource_refs=(scope.workspace,), content="Prepare and move the project note.",
+            idempotency_key="workspace-atomic-tools", llm_credential_id="verification-only", api_base=None,
+            model_name="verification-only", request_payload={},
+        )
+        lease = repository.claim(session_id=scope.session_id, owner="workspace-verification", ttl_seconds=120)
+        repository.promote_next_input(lease=lease)
+    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
+    loop.model_factory = lambda _: ModelBoundary()
+    approved = []
+    try:
+        for _ in range(5):
+            loop.execute(lease=lease, run_id=admission.run_id)
+            with sessions.begin() as db:
+                run = db.get(AgentRun, admission.run_id)
+                if run.status == "completed":
+                    break
+                assert run.status == "waiting_approval", run.result_json
+                pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
+                arguments = json.loads(pending.requested_action_json)["arguments"]
+                assert not destination.exists()
+                if "destination_path" in arguments:
+                    assert source.read_text(encoding="utf-8") == "revision"
+                approved.append(pending.id)
+                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                repository = SessionRepository(db)
+                lease = repository.claim(session_id=scope.session_id, owner="workspace-resume", ttl_seconds=120)
+                repository.bind_run(lease=lease, run_id=admission.run_id)
+        assert len(set(approved)) == 4 and "read-moved" in outputs
+        assert not source.exists() and destination.read_text(encoding="utf-8") == "revision"
+        assert occupied.read_text(encoding="utf-8") == "existing"
+        with sessions() as db:
+            assert db.get(AgentRun, admission.run_id).status == "completed"
+            calls = {call.provider_call_id: call for call in db.scalars(select(AgentToolInvocation).filter_by(run_id=admission.run_id))}
+            assert calls["move"].status == "succeeded" and calls["conflict"].status == "failed"
+            assert json.loads(calls["move"].resource_refs_json) == [scope.workspace.model_dump(mode="json")]
+    finally:
+        loop.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DBFOX_ANALYSIS_PYTHON"), reason="Install the optional locked analysis environment")
+def test_pandas_analysis_uses_approved_workspace_command_and_publishes_evidence(workbench):
+    sessions, snapshot, broker, project, scope, _ = workbench
+    python = Path(os.environ["DBFOX_ANALYSIS_PYTHON"]).resolve(strict=True)
+    columns = ["sku", "region", "amount_cents"]
+    database = sqlite3.connect(":memory:")
+    try:
+        database.execute("CREATE TABLE orders (sku TEXT, region TEXT, amount_cents INTEGER)")
+        database.executemany("INSERT INTO orders VALUES (?, ?, ?)", [
+            ("0007", " North ", 100), ("0007", " North ", 20), ("0008", "north", 300),
+            ("0009", "North", None), ("0010", "South", 960),
+        ])
+        rows = database.execute("""
+            SELECT sku, TRIM(region) AS region, SUM(amount_cents) AS amount_cents
+            FROM orders GROUP BY sku, region ORDER BY sku
+        """).fetchall()
+    finally:
+        database.close()
+    (project / "orders.csv").write_text("".join(CsvExportService.stream_csv(
+        (dict(zip(columns, row, strict=True)) for row in rows), columns,
+    )), encoding="utf-8", newline="")
+    (project / "analyze.py").write_text('''\
+import json
+from pathlib import Path
+import sys
+
+import pandas as pd
+
+region = sys.stdin.readline().strip().casefold()
+orders = pd.read_csv("orders.csv", dtype={"sku": "string", "region": "string", "amount_cents": "Int64"})
+selected = orders.loc[orders["region"].str.casefold() == region]
+amounts = selected["amount_cents"]
+report = {
+    "region": region,
+    "sku": selected["sku"].tolist(),
+    "rows": len(selected),
+    "missing": int(amounts.isna().sum()),
+    "total_cents": int(amounts.sum(min_count=1)),
+    "median_cents": int(amounts.median()),
+}
+Path("report.json").write_text(json.dumps(report), encoding="utf-8")
+print(json.dumps(report))
+''', encoding="utf-8")
+    expected = {"region": "north", "sku": ["0007", "0008", "0009"], "rows": 3,
+                "missing": 1, "total_cents": 420, "median_cents": 210}
+    registry = build_product_tool_registry(snapshot)
+    outputs = {}
+
+    def plan():
+        yield "start", "command_start", {"argv": [str(python), "-u", "-I", "analyze.py"], "interactive": True}
+        job_id = outputs["start"]["facts"]["execution_job_id"]
+        yield "select", "command_stdin", {"job_id": job_id, "text": "north\n", "close": True}
+        assert outputs["select"]["facts"]["bytes_written"] == 6
+        cursor = 0
+        for attempt in range(5):
+            call_id = f"inspect-{attempt}"
+            yield call_id, "command_inspect", {"job_id": job_id, "after": cursor, "wait_seconds": 5}
+            job = outputs[call_id]["facts"]
+            if job["state"] == "exited" and job["output_finalized"]:
+                assert job["root_exit_code"] == job["active_processes"] == 0
+                break
+            cursor = job["next_cursor"]
+        else:
+            pytest.fail("Pandas Job did not settle with retained output")
+        yield "read-report", "file_read", {"path": "report.json"}
+        yield "result", "command_result", {"job_id": job_id, "related_artifact_ids": outputs["read-report"]["artifact_ids"]}
+
+    steps = iter(plan())
+
+    class ModelBoundary:
+        def stream(self, *, messages, tools, **_kwargs):
+            for item in messages:
+                if item.get("type") == "function_call_output":
+                    result = json.loads(item["output"])
+                    assert result["status"] == "succeeded", (item["call_id"], result)
+                    outputs[item["call_id"]] = result
+            step = next(steps, None)
+            if step is None:
+                yield from final_turn("The approved Python analysis produced report.json and retained Job evidence.")
+                return
+            call_id, name, arguments = step
+            wire = registry.provider_name_for_key(ToolKey(owner_id="dbfox.workspace", local_name=name))
+            assert any(tool.get("name") == wire for tool in tools)
+            yield from tool_turn(call_id, wire, arguments)
+
+    with sessions.begin() as db:
+        repository = SessionRepository(db)
+        admission = repository.admit(
+            session_id=scope.session_id, resource_refs=(scope.workspace,), content="Analyze North orders with the approved interpreter.",
+            idempotency_key="pandas-analysis", llm_credential_id="verification-only", api_base=None,
+            model_name="verification-only", request_payload={},
+        )
+        lease = repository.claim(session_id=scope.session_id, owner="pandas-verification", ttl_seconds=120)
+        repository.promote_next_input(lease=lease)
+    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
+    loop.model_factory = lambda _: ModelBoundary()
+    reviewed = []
+    try:
+        for _ in range(3):
+            loop.execute(lease=lease, run_id=admission.run_id)
+            with sessions.begin() as db:
+                run = db.get(AgentRun, admission.run_id)
+                if run.status == "completed":
+                    break
+                assert run.status == "waiting_approval", run.result_json
+                assert not (project / "report.json").exists()
+                pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
+                request = json.loads(pending.requested_action_json)
+                assert Path(request["review"]["executable"]) == python
+                assert Path(request["review"]["cwd"]) == project.resolve()
+                reviewed.append(request["arguments"])
+                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                repository = SessionRepository(db)
+                lease = repository.claim(session_id=scope.session_id, owner="pandas-resume", ttl_seconds=120)
+                repository.bind_run(lease=lease, run_id=admission.run_id)
+    finally:
+        loop.close()
+    assert len(reviewed) == 2 and reviewed[1]["text"] == "north\n"
+    assert json.loads((project / "report.json").read_text(encoding="utf-8")) == expected
+    job_id = outputs["start"]["facts"]["execution_job_id"]
+    with sessions() as db:
+        assert db.get(AgentRun, admission.run_id).status == "completed"
+        artifact = ArtifactRepository(db).get(outputs["result"]["artifact_ids"][0])
+        assert artifact.type == RESULT_ARTIFACT
+        assert [relation.artifact_id for relation in artifact.relations] == outputs["read-report"]["artifact_ids"]
+        authorize_artifact_session_resources(db, artifact, scope.session_id)
+        with pytest.raises(ArtifactRepresentationError):
+            authorize_artifact_session_resources(db, artifact, "another-session")
+    assert json.loads("".join(chunk.text for chunk in broker.page(scope, job_id, 0, 8).chunks
+                              if chunk.stream == "stdout")) == expected

@@ -12,7 +12,7 @@
 
 在 `creative/animation` 的 `1b175d7354d64c033b591d3ea4bb2c913ebd1139` 上新增 `dbfox.animation`。候选版本 **1.0.2**，签名包 digest 为 `840b1f4d4f00572f98633207bc7f6a29398a6722308e8ea3c73e6cc4d71fbc87`。未修改 Core/SDK；原有 Story、Workspace、Host、工程合同等 dirty baseline 未纳入本候选。
 
-实现了本域规范文档、20 个 typed 增量工具、SQLite CAS/receipt/undo/diff、固定版本 Artifact/Representation、Canvas 时间线与曲线编辑、键盘替代、片段/标记/时序/轨道编辑和原生下载。Three 只负责可丢弃的数值/播放投影。模型与运行限制见 [当前架构](../architecture/animation-dlc.md)；使用及构建见 [DLC README](../../dlcs/dbfox.animation/README.md)。
+实现了本域规范文档、20 个 typed 增量工具、SQLite CAS/receipt/undo/diff、固定版本 Artifact/Representation、Canvas 时间线与曲线编辑、键盘替代、片段/标记/时序/轨道编辑和原生下载。Three 只负责可丢弃的数值/播放投影。模型与运行限制见 [当前架构](../architecture/animation-dlc.md)；使用及构建见 [DLC README](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/dbfox.animation/README.md)。
 
 ## 验证结果
 
@@ -20,7 +20,7 @@
 | --- | --- |
 | Backend | 最终包 19 passed，5.21s。覆盖真实签名包激活/停用、事务/CAS/并发竞争/取消/receipt、无变化、版本与数据损坏、增量工作流、历史/undo/diff、固定 JSON，以及真实 Scene Representation 对象消费 |
 | Three | 5 passed。覆盖一小时间线上的 1ms 分辨率、混合原生插值、LoopOnce 重播、非破坏 clip 裁剪、marker；20,000 keys 与 10,000 次 seek 的 Node 数值探针约 11ms，此数值不是浏览器/GPU 性能结论 |
-| 生产 RunLoop | [12/12 类用例](../../verification/bench/capabilities/dbfox_animation/evidence/author-bench/report.md)通过。真实签名包、迁移后元数据库、Tool Runtime、资源冻结与 Artifact 生产；持续工作流 20 次工具调用，最大 2048 keys、provider 可见 observation 最大 8086 bytes。scorer 核对本域权威事实与运行时结果 |
+| 生产 RunLoop | [12/12 类用例](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_animation/evidence/author-bench/report.md)通过。真实签名包、迁移后元数据库、Tool Runtime、资源冻结与 Artifact 生产；持续工作流 20 次工具调用，最大 2048 keys、provider 可见 observation 最大 8086 bytes。scorer 核对本域权威事实与运行时结果 |
 | 前端 lint | `desktop npm run lint` 通过，0 errors；5 条既有 Host warnings。首次检查发现未加命名空间的样式类，最终 1.0.2 已统一 `dbfox-animation__*` |
 | 语法与静态检查 | DLC JS `node --check`、本域/bench/测试 pyflakes 通过；Electron Main/Preload 构建通过 |
 | 原生 UI | 实际 Electron Main/Preload/EngineSupervisor 与 Host Dock，未用 viewport 仿真替代；311/311 与 1432/1432 client/scroll width；控制台 0 errors、1 条既有 warning |
@@ -33,13 +33,13 @@
 
 ## 原生操作与证据链
 
-原生 QA 保留同一外部 runtime/profile，依次通过公开安装/选择入口更新 1.0.0 → 1.0.1 → 1.0.2，原文档和版本未重建。最终 [只读审计](../../verification/testkit/animation/evidence/native-audit.json) 核对 selected digest 与六个关键生产文件逐字节一致，并重新计算所有文档历史 hash。
+原生 QA 保留同一外部 runtime/profile，依次通过公开安装/选择入口更新 1.0.0 → 1.0.1 → 1.0.2，原文档和版本未重建。最终 [只读审计](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/animation/evidence/native-audit.json) 核对 selected digest 与六个关键生产文件逐字节一致，并重新计算所有文档历史 hash。
 
 1. 1.0.0 上用真实鼠标/键盘完成：Contact marker 4000→4200ms；clip 0..8000→500..7000ms；Bézier 第一手柄 .25/0→约 .290823/.2；contact key 4000→4499ms 拖动，再按一帧移动至 4533ms。小文档由 v7 变为 v12。到末尾播放后点击播放能重新开始；播放本身没有产生 owner 写入。
 2. 1.0.1 校正窄时间尺标签密度；原生打开 2048 keys 文档，工作台后代 DOM 为 428 个，键表分页 50 行。通过键表将 k0 的 value 改为 5，head 从 v11 到 v12，key 数量保持 2048。曲线/clip/marker Inspector 和宽窄截图保留为 `*-final.png`。
 3. 最终 1.0.2 复验命名空间 CSS、原生宽窄 Dock、加载原有 v12、导出与下载。通过 UI 创建 `Disposable native QA` 后用文档管理删除，活动列表移除；SQLite 新 revision 的 status 为 deleted，历史仍保留。截图 `*-v1-0-2.png` 属于最终候选。
 
-[测量与截图 hash](../../verification/testkit/animation/evidence/browser-measurements.json) 明确标注各阶段，避免把旧截图冒充最终包。原生截图：
+[测量与截图 hash](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/animation/evidence/browser-measurements.json) 明确标注各阶段，避免把旧截图冒充最终包。原生截图：
 
 ![最终宽工作台](../images/animation/animation-wide-v1-0-2.png)
 
@@ -71,4 +71,4 @@ python -m verification.bench.capabilities.dbfox_animation --output output/animat
 python -m verification.bench.capabilities.dbfox_animation.audit D:/Project/DBFox-worktrees/creative-program/animation-browser-runtime-v4 --output output/animation-independent-audit.json
 ```
 
-bench 输出目录须不存在，避免覆盖旧结果。原生重启方式见 [bench README](../../verification/bench/capabilities/dbfox_animation/README.md)，同一 profile 可用 `--reuse --accept-downloads`；使用 5191/19241 前应先确认无其他进程占用。
+bench 输出目录须不存在，避免覆盖旧结果。原生重启方式见 [bench README](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_animation/README.md)，同一 profile 可用 `--reuse --accept-downloads`；使用 5191/19241 前应先确认无其他进程占用。

@@ -1,6 +1,37 @@
-import { defineConfig, searchForWorkspaceRoot } from "vite";
+import { readFileSync } from "node:fs";
+import { defineConfig, normalizePath, searchForWorkspaceRoot, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "node:path";
+import productModuleDirs from "../engine/product_modules.json" with { type: "json" };
+
+const productModuleRoots = productModuleDirs.map((directory) =>
+  path.resolve(import.meta.dirname, "../dlcs", directory),
+);
+
+export function productFrontends(): Plugin {
+  const moduleId = "virtual:dbfox-product-frontends";
+  const resolvedId = "\0" + moduleId;
+  return {
+    name: "dbfox-product-frontends",
+    resolveId(id) {
+      if (id === moduleId) return resolvedId;
+    },
+    load(id) {
+      if (id !== resolvedId) return;
+      const entries = productModuleRoots.map((root) => {
+        const manifestPath = path.join(root, "manifest.template.json");
+        this.addWatchFile(manifestPath);
+        const { id: owner, entrypoints } = JSON.parse(readFileSync(manifestPath, "utf8"));
+        if (typeof owner !== "string" || typeof entrypoints?.frontend !== "string") {
+          throw new Error(`Product module ${root} must declare its ID and frontend entrypoint.`);
+        }
+        const entrypoint = normalizePath(path.resolve(root, entrypoints.frontend));
+        return `[${JSON.stringify(owner)}, () => import(${JSON.stringify(entrypoint)})]`;
+      });
+      return `export default new Map([\n${entries.join(",\n")}\n]);`;
+    },
+  };
+}
 
 export default defineConfig(({ command }) => ({
   // `.env.local` exists solely for the explicit browser-development entry.
@@ -10,7 +41,7 @@ export default defineConfig(({ command }) => ({
   // Relative base keeps assets valid under packaged desktop protocols.
   base: "./",
 
-  plugins: [react()],
+  plugins: [react(), productFrontends()],
 
   resolve: {
     alias: {
@@ -27,9 +58,7 @@ export default defineConfig(({ command }) => ({
     fs: {
       allow: [
         searchForWorkspaceRoot(import.meta.dirname),
-        path.resolve(import.meta.dirname, "../dlcs/dbfox_data/frontend"),
-        path.resolve(import.meta.dirname, "../dlcs/dbfox.workspace/frontend"),
-        path.resolve(import.meta.dirname, "../dlcs/dbfox.visualization/frontend"),
+        ...productModuleRoots.map((root) => path.join(root, "frontend")),
         path.resolve(import.meta.dirname, "../dlcs/dbfox.ecommerce/frontend"),
       ],
     },

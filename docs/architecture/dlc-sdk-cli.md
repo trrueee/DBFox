@@ -29,8 +29,9 @@ Context Artifact observation 可带 `run_status`，成功工具不等于整个�
 前端 Dock contribution 可声明 `attachmentExtensions`；DockTab 可带 `sessionId`，
 DockViewContext 提供 `workbenchScopeId`，Operation invoke options 可带 `sessionId`。
 Artifact envelope 的 `session_id` 用于私有来源的 Representation 分页与导出。
-格式选择来自当前已注册 contribution；本版 Data 只声明 `xlsx`。这些均为可选新增，
-旧 Project Operation 与 provider 合同继续通过 conformance，未新增 PDF/CSV 读取实现。
+格式选择来自当前已注册 contribution。Data 对工作簿声明 `xlsx`，对表格文件声明
+`csv`、`json`、`jsonl` 和 `parquet`。这些能力使用现有会话 Operation 和资源授权。
+[当前表格文件合同](data-sql-results.md#对话中的表格文件)
 
 DBFox exposes one backend import surface (`dbfox_dlc_api`), one frontend type
 surface (`sdk/frontend`), and one Host-owned package contract. The renderer

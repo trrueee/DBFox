@@ -6,7 +6,10 @@ from datetime import UTC, datetime
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from functools import cmp_to_key
+from collections.abc import Callable, Iterator
+import logging
 import time
+from traceback import extract_tb
 from typing import Any
 from uuid import uuid4
 
@@ -32,9 +35,13 @@ from .artifact_contracts import (
     RESULT_VIEW_ARTIFACT_TYPE,
     SNAPSHOT_ARTIFACT_TYPE,
     SQL_ARTIFACT_TYPE,
+    DatasetSnapshotArtifactPayload,
     SqlArtifactPayload,
 )
 from .connection import DataConnectionBoundary
+from .contracts import FileDatasetHandle, QuerySourceHandle, ResultDatasetSource
+from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_COLUMNS
+from .dataset_materialization import materialize_result
 from .query_identity import query_fingerprint
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .sql.execution.csv_export import CsvExportService
@@ -46,6 +53,9 @@ from .sql.sql_backed_view import (
     build_sql_backed_page_sql,
 )
 from .store import DataStateStore, StoredResultPage
+from .workbook_query import write_dataset_parquet
+
+logger = logging.getLogger(__name__)
 
 def _error(
     code: str,
@@ -220,7 +230,7 @@ class _LiveSource:
     database_id: str
     resource_version: str
     query_fingerprint: str
-    handle: Any
+    handle: QuerySourceHandle
 
 
 def _execution_latency_ms(result: Any) -> int:
@@ -248,21 +258,73 @@ class DataResultRepresentation:
                 "Artifact is not a Data Result or Snapshot.",
                 status_code=409,
             )
+        operations = [
+            ArtifactRepresentationOperation(
+                name="page", purpose="model_read" if artifact.type == SNAPSHOT_ARTIFACT_TYPE else None,
+            ),
+            ArtifactRepresentationOperation(name="export.csv", result_kind="stream", media_type="text/csv", purpose="file"),
+        ]
+        if self._is_dataset_snapshot(artifact):
+            operations.append(ArtifactRepresentationOperation(
+                name="export.parquet", result_kind="stream", media_type="application/vnd.apache.parquet", purpose="file",
+            ))
         return ArtifactRepresentationDescriptor(
             representation_type=DATAFRAME_REPRESENTATION_TYPE,
             version=1,
-            operations=(
-                ArtifactRepresentationOperation(
-                    name="page",
-                    purpose="model_read" if artifact.type == SNAPSHOT_ARTIFACT_TYPE else None,
-                ),
-                ArtifactRepresentationOperation(
-                    name="export.csv",
-                    result_kind="stream",
-                    media_type="text/csv",
-                    purpose="file",
-                ),
+            operations=tuple(operations),
+        )
+
+    @staticmethod
+    def _is_dataset_snapshot(artifact: Artifact) -> bool:
+        return artifact.type == SNAPSHOT_ARTIFACT_TYPE and artifact.schema_version == 2
+
+    def materialize(
+        self,
+        artifact: Artifact,
+        context: ArtifactRepresentationContext,
+        *,
+        invocation_id: str,
+        cancelled: Callable[[], bool],
+    ) -> FileDatasetHandle:
+        live = self._live_source(artifact, context)
+        return materialize_result(
+            self._store, self._connection, live.handle,
+            ResultDatasetSource(
+                result_artifact_id=artifact.id, sql_artifact_id=artifact.payload["sourceSqlArtifactId"],
+                query_fingerprint=live.query_fingerprint, resource=artifact.resource_refs[0],
             ),
+            sql=live.sql, parameters=live.parameters, session_id=artifact.session_id,
+            invocation_id=invocation_id, cancelled=cancelled,
+        )
+
+    def _dataset_source(self, artifact: Artifact, context: ArtifactRepresentationContext) -> _LiveSource:
+        try:
+            payload = DatasetSnapshotArtifactPayload.model_validate(artifact.payload)
+            dataset = self._store.get_file_dataset(payload.dataset_id)
+            result = context.artifact(payload.source_result_artifact_id)
+            source = dataset.source if dataset else None
+            if (dataset is None or not isinstance(source, ResultDatasetSource)
+                    or artifact.session_id != dataset.session_id or result.session_id != dataset.session_id
+                    or artifact.resource_refs != (source.resource,) or result.resource_refs != artifact.resource_refs
+                    or result.type != RESULT_VIEW_ARTIFACT_TYPE or result.schema_version != 2
+                    or result.payload.get("queryFingerprint") != source.query_fingerprint
+                    or result.payload.get("sourceSqlArtifactId") != source.sql_artifact_id
+                    or source.result_artifact_id != result.id or source.sql_artifact_id != payload.source_sql_artifact_id
+                    or source.query_fingerprint != payload.query_fingerprint or dataset.file_sha256 != payload.sha256
+                    or str(source.resource.version) != str(payload.datasource_generation)
+                    or dataset.byte_count != payload.byte_count or dataset.row_count != payload.row_count
+                    or dataset.created_at != payload.captured_at
+                    or {r.artifact_id for r in artifact.relations if r.relation.value == "derived_from"} != {result.id}
+                    or [column.name for column in dataset.columns] != payload.columns):
+                raise ValueError("Snapshot provenance is invalid")
+            self._store.resolve(source.resource)
+        except (ValueError, RuntimeError, OSError, KeyError) as exc:
+            raise _error("SOURCE_UNAVAILABLE", "The materialized dataset or its authorized source is unavailable.",
+                         status_code=409) from exc
+        return _LiveSource(
+            sql="SELECT * FROM main.data", parameters={}, dialect="duckdb", columns=payload.columns,
+            database_id=dataset.id, resource_version=str(payload.datasource_generation),
+            query_fingerprint=payload.query_fingerprint, handle=dataset,
         )
 
     def _load_snapshot(self, artifact: Artifact) -> StoredResultPage:
@@ -471,6 +533,11 @@ class DataResultRepresentation:
         sql: str,
     ) -> Any:
         try:
+            if isinstance(source.handle, FileDatasetHandle) and isinstance(source.handle.source, ResultDatasetSource):
+                return self._connection.execute_readonly(
+                    source.handle, sql, invocation_id=f"representation-{uuid4().hex}",
+                    max_columns=MAX_DATASET_COLUMNS,
+                )
             return self._connection.execute_readonly(
                 source.handle,
                 sql,
@@ -480,7 +547,7 @@ class DataResultRepresentation:
         except Exception as exc:
             raise _error(
                 "SOURCE_UNAVAILABLE",
-                "The live SQL source could not be read.",
+                "The DataFrame query source could not be read.",
                 status_code=503,
             ) from exc
 
@@ -491,7 +558,8 @@ class DataResultRepresentation:
         *,
         max_rows: int = 1_000,
     ) -> DataRepresentationRows:
-        if artifact.type == SNAPSHOT_ARTIFACT_TYPE or artifact.schema_version == 1:
+        dataset_snapshot = self._is_dataset_snapshot(artifact)
+        if not dataset_snapshot and (artifact.type == SNAPSHOT_ARTIFACT_TYPE or artifact.schema_version == 1):
             stored = self._load_snapshot(artifact)
             return DataRepresentationRows(
                 columns=stored.columns,
@@ -501,7 +569,7 @@ class DataResultRepresentation:
                 source_truncated=stored.source_truncated or len(stored.rows) > max_rows,
                 consistency="durable_snapshot",
             )
-        source = self._live_source(artifact, context)
+        source = self._dataset_source(artifact, context) if dataset_snapshot else self._live_source(artifact, context)
         try:
             query = build_sql_backed_page_sql(
                 base_sql=source.sql,
@@ -522,7 +590,7 @@ class DataResultRepresentation:
             source_version=source.resource_version,
             source_fingerprint=source.query_fingerprint,
             source_truncated=result.truncated or len(result.rows) > max_rows,
-            consistency="live_reexecution",
+            consistency="durable_snapshot" if dataset_snapshot else "live_reexecution",
         )
 
     def _execute_snapshot(
@@ -612,7 +680,7 @@ class DataResultRepresentation:
                 key=f"field_{index}",
                 name=column,
                 type=_field_type(artifact, column, [row.get(column) for row in rows],
-                                 database_type=column_types[index] if column_types else ""),
+                                 database_type=column_types[index] if column_types and index < len(column_types) else ""),
                 nullable=True,
                 values=[row.get(column) for row in rows],
             )
@@ -628,14 +696,15 @@ class DataResultRepresentation:
             source_truncated=source_truncated,
         ).model_dump(mode="json")
 
-    def _execute_live_request(
+    def _execute_sql_request(
         self,
         artifact: Artifact,
         request: ArtifactRepresentationRequest,
         context: ArtifactRepresentationContext,
     ) -> ArtifactRepresentationResult | ArtifactRepresentationStream:
-        source = self._live_source(artifact, context)
-        if request.operation == "export.csv":
+        dataset_snapshot = self._is_dataset_snapshot(artifact)
+        source = self._dataset_source(artifact, context) if dataset_snapshot else self._live_source(artifact, context)
+        if request.operation in {"export.csv", "export.parquet"}:
             export_request = DataFrameExportRequest.model_validate(request.parameters)
             try:
                 query = build_sql_backed_page_sql(
@@ -653,6 +722,8 @@ class DataResultRepresentation:
                     "The DataFrame export request is invalid.",
                     status_code=422,
                 ) from exc
+            if dataset_snapshot and isinstance(source.handle, FileDatasetHandle):
+                return self._export_dataset(source.handle, query.sql, request.operation)
             result = self._execute_live(source, query.sql)
             return ArtifactRepresentationStream(
                 chunks=CsvExportService.stream_csv(result.rows, source.columns),
@@ -729,8 +800,8 @@ class DataResultRepresentation:
                 source_truncated=result.truncated,
                 column_types=result.column_types,
             ),
-            consistency="live_reexecution",
-            original_observed_at=str(artifact.payload.get("executedAt") or "") or None,
+            consistency="durable_snapshot" if dataset_snapshot else "live_reexecution",
+            original_observed_at=str(artifact.payload.get("capturedAt" if dataset_snapshot else "executedAt") or "") or None,
             read_at=datetime.now(UTC).isoformat(),
             read_id=f"read_{uuid4().hex}",
             source_version=source.resource_version,
@@ -738,8 +809,39 @@ class DataResultRepresentation:
             warnings=(
                 "The live response exceeded the bounded DataFrame read window.",
             ) if result.truncated else (),
-            notices=("Re-executed the immutable SQL source against the current database.",),
+            notices=() if dataset_snapshot else ("Re-executed the immutable SQL source against the current database.",),
         )
+
+    def _export_dataset(self, dataset: FileDatasetHandle, sql: str, operation: str) -> ArtifactRepresentationStream:
+        if operation == "export.csv":
+            columns = [column.name for column in dataset.columns]
+            rows = self._connection.execute_readonly(dataset, sql, invocation_id=f"export_{uuid4().hex}",
+                                                     consume_cursor=lambda cursor: cursor.fetchall())
+            return ArtifactRepresentationStream(
+                chunks=CsvExportService.stream_csv((dict(zip(columns, row, strict=True)) for row in rows), columns),
+                media_type="text/csv", file_name="dbfox-dataset.csv",
+                metadata={"row-count": str(len(rows)), "source-truncated": "false"},
+            )
+        output = self._store.file_dataset_root / f"{dataset.id}.{uuid4().hex}.parquet"
+        try:
+            write_dataset_parquet(dataset, output, sql)
+            if output.stat().st_size > MAX_DATASET_BYTES:
+                raise ValueError("Parquet export exceeds the dataset byte limit")
+        except Exception as exc:
+            output.unlink(missing_ok=True)
+            failure = extract_tb(exc.__traceback__)[-1]
+            logger.warning("Parquet export failed in %s:%d (%s)", failure.name, failure.lineno, type(exc).__name__)
+            raise _error("PROVIDER_FAILURE", "The dataset could not be exported as Parquet.", status_code=503) from exc
+
+        def chunks() -> Iterator[bytes]:
+            try:
+                with output.open("rb") as stream:
+                    yield from iter(lambda: stream.read(64 * 1024), b"")
+            finally:
+                output.unlink(missing_ok=True)
+
+        return ArtifactRepresentationStream(chunks=chunks(), media_type="application/vnd.apache.parquet",
+                                            file_name="dbfox-dataset.parquet", metadata={})
 
     def execute(
         self,
@@ -754,6 +856,6 @@ class DataResultRepresentation:
                 f"DataFrame operation '{request.operation}' is unavailable.",
                 status_code=409,
             )
-        if artifact.type == SNAPSHOT_ARTIFACT_TYPE or artifact.schema_version == 1:
+        if not self._is_dataset_snapshot(artifact) and (artifact.type == SNAPSHOT_ARTIFACT_TYPE or artifact.schema_version == 1):
             return self._execute_snapshot(artifact, request)
-        return self._execute_live_request(artifact, request, context)
+        return self._execute_sql_request(artifact, request, context)

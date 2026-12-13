@@ -368,11 +368,14 @@ describe("TableArtifactView", () => {
     expect(onOpenArtifact).toHaveBeenCalledWith(artifact);
   });
 
-  it("exports sql-backed workspace results through the result export API", async () => {
+  it.each([
+    { operation: "export.csv", action: "导出", format: "CSV", canExportParquet: false },
+    { operation: "export.parquet", action: "导出 Parquet", format: "Parquet", canExportParquet: true },
+  ])("exports workspace results through $operation", async ({ operation, action, format, canExportParquet }) => {
     const artifact = makeSqlBackedArtifact();
     const onToast = vi.fn();
 
-    render(<TableArtifactView artifact={artifact} onToast={onToast} mode="workspace" />);
+    render(<TableArtifactView artifact={artifact} onToast={onToast} mode="workspace" canExportParquet={canExportParquet} />);
 
     await screen.findByText("2026-06-01");
     fireEvent.change(screen.getByPlaceholderText("搜索 SQL 结果..."), { target: { value: "daily" } });
@@ -392,13 +395,13 @@ describe("TableArtifactView", () => {
       ),
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "导出" }));
+    fireEvent.click(screen.getByRole("button", { name: action }));
 
     await waitFor(() =>
       expect(agentApi.streamArtifactRepresentation).toHaveBeenCalledWith(
         "result-view-1",
         DATAFRAME_REPRESENTATION_TYPE,
-        expect.objectContaining({ parameters: expect.objectContaining({
+        expect.objectContaining({ operation, parameters: expect.objectContaining({
           search: "daily",
           sort: [{ field: "order_count", direction: "desc" }],
         }) }),
@@ -406,7 +409,7 @@ describe("TableArtifactView", () => {
         "session-1",
       ),
     );
-    await waitFor(() => expect(onToast).toHaveBeenCalledWith("已导出 CSV"));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith(`已导出 ${format}`));
   });
 
   it("uses only the result artifact id for sql-backed pagination", async () => {

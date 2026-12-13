@@ -279,6 +279,30 @@ describe("dbfox.workspace System DLC frontend fixture", () => {
     expect(read).toHaveBeenCalledWith("saved-markdown", "dbfox.workspace.file.v1", { operation: "read" }, expect.any(AbortSignal));
   });
 
+  it("shows exactly the cited Markdown lines as source on the workspace surface", async () => {
+    initExtensionHostGlobalSdk();
+    vi.stubGlobal("document", undefined);
+    const source = await readFile(fixturePath, "utf8");
+    const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#line-range`) as DlcModule;
+    const staged = createStagedExtensionHost("dbfox.workspace");
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+    const view = staged.getContributions().artifactViews.find(item => item.id === "dbfox.workspace.file-snapshot")!;
+    const payload = { relativePath: "发布清单.md", sha256: "a".repeat(64), lineRange: { start: 2, end: 3 } };
+    const artifact = { id: "file-lines", type: "dbfox.workspace.file_snapshot", title: "发布清单.md", schema_version: 2, payload };
+    const excerpt = "## 发布前\r\n核对备份😀。\r\n";
+    const read = vi.fn().mockResolvedValue({ payload: { content: excerpt, content_truncated: false } });
+
+    render(React.createElement(React.Fragment, null, view.render(artifact, view.parsePayload(payload), {
+      surface: "workspace", onToast: vi.fn(), representations: { available: [], list: vi.fn(), read, stream: vi.fn() },
+    })));
+
+    expect(view.artifactTypes).toEqual([{ type: artifact.type, schemaVersions: [1, 2] }]);
+    expect((await screen.findByLabelText("发布清单.md 第 2–3 行")).textContent).toBe(excerpt);
+    expect(read).toHaveBeenCalledWith("file-lines", "dbfox.workspace.file.v1", { operation: "read" }, expect.any(AbortSignal));
+    expect(screen.queryByRole("heading", { name: "发布前" })).toBeNull();
+  });
+
   it("continues bounded Unicode reads without skipping characters and shares the exact file reference", async () => {
     initExtensionHostGlobalSdk();
     vi.stubGlobal("document", undefined);

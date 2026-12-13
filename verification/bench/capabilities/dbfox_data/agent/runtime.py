@@ -280,6 +280,7 @@ def run_real_provider(
     repetitions: int,
     work_dir: Path,
     local_model_profile: Path | None = None,
+    pi_sdk_root: Path | None = None,
 ) -> tuple[tuple[TrialRecord, ...], RealProviderIdentity]:
     """Run natural-language tasks through the production RunLoop.
 
@@ -295,6 +296,11 @@ def run_real_provider(
     if not 1 <= repetitions <= 5:
         raise ValueError("repetitions must be between 1 and 5")
 
+    if pi_sdk_root is not None:
+        if local_model_profile is None or any(len(case.prompts) != 1 for case in cases):
+            raise EvaluationConfigurationError("Pi comparison requires a local profile and single-prompt cases.")
+        from .pi_run import resolve_sdk
+        sdk = resolve_sdk(pi_sdk_root)
     metadata_path = configure_isolated_runtime(work_dir / "runtime")
     datasource_path = work_dir / "data-capability-bench.sqlite"
     seed_sqlite_database(
@@ -487,7 +493,11 @@ def run_real_provider(
         observer = Thread(target=observe_first_output, name="bench-first-stream-delta", daemon=True)
         observer.start()
         try:
-            loop.execute(lease=lease, run_id=admission.run_id)
+            if pi_sdk_root is None:
+                loop.execute(lease=lease, run_id=admission.run_id)
+            else:
+                from .pi_run import execute_pi
+                execute_pi(loop, lease, admission.run_id, local_model, sdk, work_dir)
         finally:
             finished.set()
             observer.join(timeout=1)

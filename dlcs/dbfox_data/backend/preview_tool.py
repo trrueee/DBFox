@@ -26,7 +26,7 @@ from dbfox_dlc_api import (
 
 from .artifact_contracts import SNAPSHOT_ARTIFACT_TYPE, SQL_ARTIFACT_TYPE
 from .connection import DataConnectionBoundary
-from .contracts import WorkbookDatabaseHandle
+from .contracts import FileDatasetHandle, WorkbookSource
 from .database_selection import select_database
 from .query_identity import query_fingerprint
 from .resource_kind import DATABASE_RESOURCE_KIND
@@ -75,12 +75,13 @@ class DataPreviewTool(BaseTool[DataPreviewInput, DataPreviewOutput]):
     ) -> ToolOutcome[DataPreviewOutput]:
         started = time.perf_counter()
         resource_ref, handle = select_database(context, tool_input.database_id)
-        if isinstance(handle, WorkbookDatabaseHandle):
+        if isinstance(handle, FileDatasetHandle):
             # This tool's durable sample store is owned by connection profiles.
             # Workbook rows already have immutable source SQL and file previews.
+            inspect_tool = "workbook_inspect" if isinstance(handle.source, WorkbookSource) else "tabular_file_inspect"
             raise ToolInputError(
-                "Use workbook_inspect for workbook samples, or sql_validate followed by "
-                "sql_execute_readonly for exact workbook rows."
+                f"Use {inspect_tool} for file samples, or sql_validate followed by "
+                "sql_execute_readonly for exact dataset rows."
             )
         try:
             table, catalog_columns = self._store.resolve_catalog_table(

@@ -189,6 +189,12 @@ def test_mysql_harness_uses_production_tool_and_connection_contract(
         (RequestedResourceRef(kind="dbfox.data.database", id=database_id),),
         snapshot=snapshot,
     )
+    overview = invoke("catalog.overview", {"database_id": database_id})
+    assert overview.dialect == "mysql"
+    assert overview.resource_version == resource_refs[0].version
+    assert set(overview.capabilities) == {
+        "sql_queryable", "schema_discoverable", "tabular_readable", "exportable",
+    }
 
     aggregate = SessionRepository(db_session).create(
         project_id=project_id,

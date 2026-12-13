@@ -412,7 +412,7 @@ if (!primaryInstance) {
           dlcId: item.dlc_id,
           assetUrl: `dlc-asset://localhost/${item.package_digest.replace(/^sha256[:-]/i, "")}/frontend/${item.frontend_entrypoint?.replace(/^\/+/, "").replace(/^frontend\//, "")}`,
         }));
-      const requiredSystemDlcs = ["dbfox.data", "dbfox.ecommerce", "dbfox.visualization", "dbfox.workspace"];
+      const requiredSystemDlcs = ["dbfox.data", "dbfox.visualization", "dbfox.workspace"];
       if (!requiredSystemDlcs.every((dlcId) => frontendTargets.some((item) => item.dlcId === dlcId))) {
         throw new Error("Packaged runtime did not activate every required system DLC frontend");
       }

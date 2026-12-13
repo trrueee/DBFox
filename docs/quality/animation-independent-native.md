@@ -113,9 +113,9 @@ All linked screenshots were independently opened and visually inspected:
 - [2048 keys at 960px](../images/animation-independent/large-narrow.png)
 - [2048 keys at 1440px](../images/animation-independent/large-wide.png)
 
-[Reproduction steps and owned fixture](../../verification/testkit/animation_native_independent/README.md),
-[download/layout/CSP evidence](../../verification/testkit/animation_native_independent/evidence.json),
-and [read-only canonical audit](../../verification/testkit/animation_native_independent/audit.py)
+[Reproduction steps and owned fixture](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/animation_native_independent/README.md),
+[download/layout/CSP evidence](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/animation_native_independent/evidence.json),
+and [read-only canonical audit](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/animation_native_independent/audit.py)
 are committed separately from product code. The canonical audit passed, as did
 fixture JS syntax and Python pyflakes. This run does not count the author's
 19 backend or 12 capability cases as independent native tests, and does not

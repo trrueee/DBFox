@@ -5,26 +5,33 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 from pathlib import Path
+import re
+from time import time
 from typing import Any
 from uuid import uuid4
 
-from dbfox_dlc_api import ProjectResourceDescriptor, ResourceScopeRef, json_dumps
+from dbfox_dlc_api import ATTACHMENT_RESOURCE_KIND, ProjectResourceDescriptor, ResourceScopeRef, json_dumps
 
+from .connection_primitives import existing_regular_file
 from .contracts import (
     BackupRecord,
     ConnectionProfile,
     DatabaseHandle,
     DatabaseResource,
+    FileDatasetHandle,
     ProfileWithDatabases,
+    ResultDatasetSource,
 )
 from .inventory import SchemaInventory, SyncResult
 from .resource_kind import DATABASE_RESOURCE_KIND
 
 
 _NETWORK_PROVIDERS = frozenset({"mysql", "postgresql"})
+_FILE_DATASET_ID = re.compile(r"(?:wb|tab|dataset)_[a-f0-9]{32}")
+_SNAPSHOT_FILE = re.compile(r"dataset_[a-f0-9]{32}(?:\.duckdb|\.[a-f0-9]{32}\.(?:tmp(?:\.wal)?|parquet))")
 
 
 def _clean_optional(value: str | None) -> str | None:
@@ -143,6 +150,7 @@ class DataStateStore:
         data_path.mkdir(parents=True, exist_ok=True)
         self.database_path = data_path / "state.sqlite3"
         self._initialize()
+        self.collect_abandoned_snapshots()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
@@ -157,11 +165,6 @@ class DataStateStore:
     def _initialize(self) -> None:
         with self._connect() as connection, connection:
             connection.execute("PRAGMA journal_mode = WAL")
-            connection.execute("""CREATE TABLE IF NOT EXISTS workbook_datasets (
-                id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project_id TEXT NOT NULL,
-                source_attachment_id TEXT NOT NULL, source_sha256 TEXT NOT NULL,
-                scope_version TEXT NOT NULL, handle_json TEXT NOT NULL
-            )""")
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS connection_profiles (
@@ -354,8 +357,22 @@ class DataStateStore:
                     connection.execute("UPDATE database_resources SET catalog_revision = 0, catalog_refreshed_at = NULL, catalog_source_version = NULL")
                     connection.execute("DELETE FROM catalog_tables")
                     connection.execute("PRAGMA user_version = 5")
-            elif version > 5:
+            if version > 6:
                 raise RuntimeError("Data state schema is newer than this DBFox build")
+            if version < 6:
+                if not connection.in_transaction:
+                    connection.execute("BEGIN IMMEDIATE")
+                if int(connection.execute("PRAGMA user_version").fetchone()[0]) < 6:
+                    connection.execute("""CREATE TABLE IF NOT EXISTS file_datasets (
+                        id TEXT PRIMARY KEY, session_id TEXT NOT NULL, project_id TEXT NOT NULL,
+                        handle_json TEXT NOT NULL
+                    )""")
+                    connection.execute("CREATE INDEX IF NOT EXISTS ix_file_datasets_session ON file_datasets(session_id)")
+                    connection.execute("CREATE TABLE IF NOT EXISTS retired_dataset_sessions (id TEXT PRIMARY KEY)")
+                    if connection.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'workbook_datasets'").fetchone():
+                        connection.execute("INSERT INTO file_datasets SELECT id, session_id, project_id, handle_json FROM workbook_datasets")
+                        connection.execute("DROP TABLE workbook_datasets")
+                    connection.execute("PRAGMA user_version = 6")
 
     @staticmethod
     def _profile(row: sqlite3.Row) -> ConnectionProfile:
@@ -430,14 +447,14 @@ class DataStateStore:
         self,
         database_id: str,
         resource_version: str,
-    ) -> DatabaseHandle:
+    ) -> DatabaseHandle | FileDatasetHandle:
         """Resolve the exact database generation already fenced by an Artifact."""
 
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             if resource_version != workbook.scope_version:
                 raise ValueError("Workbook source version has changed")
-            self.check_workbook_files(workbook)
+            self._check_dataset_scope(workbook)
             return workbook
         database = self.get_database(database_id)
         if database is None:
@@ -616,7 +633,7 @@ class DataStateStore:
         )
 
     def catalog_state(self, database_id: str, *, expected_resource_version: str | None = None) -> dict[str, Any]:
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             return {"database_id": workbook.id, "database_name": workbook.display_name, "dialect": "duckdb",
                     "catalog_revision": 1, "refreshed_at": workbook.created_at, "table_count": 1,
@@ -683,7 +700,7 @@ class DataStateStore:
         name_filter: str | None,
         expected_resource_version: str | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             match = not after and (not name_filter or name_filter.casefold() in "data")
             return ([workbook.catalog_table()] if match else []), False
@@ -729,7 +746,7 @@ class DataStateStore:
         *,
         expected_resource_version: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             if name not in ("data", "main.data"):
                 raise KeyError("Table is unavailable in this workbook dataset")
@@ -797,7 +814,7 @@ class DataStateStore:
 
         if not names:
             return set()
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             workbook_table_names = {"data", "main.data"}
             return {name for name in names if name.casefold() in workbook_table_names}
@@ -852,7 +869,7 @@ class DataStateStore:
         tokens: tuple[str, ...],
         limit: int,
     ) -> list[dict[str, Any]]:
-        workbook = self.get_workbook(database_id)
+        workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             return [{"type": "column", "schema_name": "main", "table_name": "data",
                      "column_name": c.name, "name": "data." + c.name, "score": 1.0,
@@ -1571,11 +1588,11 @@ class DataStateStore:
     def resolve(self, ref: ResourceScopeRef):
         if ref.kind != DATABASE_RESOURCE_KIND:
             raise KeyError(f"Unexpected resource kind: {ref.kind}")
-        workbook = self.get_workbook(ref.id)
+        workbook = self.get_file_dataset(ref.id)
         if workbook is not None:
             if ref.version != workbook.scope_version:
                 raise ValueError("Workbook resource version does not match its frozen scope")
-            self.check_workbook_files(workbook)
+            self._check_dataset_scope(workbook)
             return workbook
         database = self.get_database(str(ref.id))
         if database is None:
@@ -1588,58 +1605,154 @@ class DataStateStore:
             raise ValueError(f"Database resource '{ref.id}' version does not match authorized scope")
         return DatabaseHandle(profile=profile, database=database, scope_version=version)
 
-    def get_workbook(self, dataset_id: str):
-        from .contracts import WorkbookDatabaseHandle
+    @property
+    def file_dataset_root(self) -> Path:
+        root = self.database_path.parent / "workbooks"
+        if root.is_symlink() or root.is_junction():
+            raise ValueError("Dataset storage is outside the Data owner directory")
+        return root
+
+    def get_file_dataset(self, dataset_id: str) -> FileDatasetHandle | None:
         with self._connect() as db:
-            row = db.execute("SELECT handle_json FROM workbook_datasets WHERE id = ?", (dataset_id,)).fetchone()
-        return WorkbookDatabaseHandle.model_validate_json(row[0]) if row else None
+            row = db.execute("SELECT handle_json FROM file_datasets WHERE id = ?", (dataset_id,)).fetchone()
+        if row is None:
+            return None
+        handle = FileDatasetHandle.model_validate_json(row[0])
+        if (handle.id != dataset_id or not _FILE_DATASET_ID.fullmatch(dataset_id)
+                or handle.path != self.file_dataset_root / f"{dataset_id}.duckdb"):
+            raise ValueError("Dataset storage reference is invalid")
+        return handle
 
     @staticmethod
-    def check_workbook_files(handle) -> None:
-        import hashlib
-        for path, expected in ((handle.path, handle.file_sha256), (handle.source_path, handle.source.content_sha256)):
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
-                raise ValueError("Workbook source or derived data is unavailable or changed")
+    def check_file_dataset(handle: FileDatasetHandle) -> None:
+        files = [(handle.path, handle.file_sha256)]
+        if not isinstance(handle.source, ResultDatasetSource):
+            if handle.source_path is None:
+                raise ValueError("Dataset source is unavailable")
+            files.append((handle.source_path, handle.source.content_sha256))
+        for path, expected in files:
+            try:
+                regular_file = existing_regular_file(str(path), label="Dataset")
+                if path == handle.path and handle.byte_count is not None and regular_file.stat().st_size != handle.byte_count:
+                    raise ValueError("Dataset file size has changed")
+                with regular_file.open("rb") as stream:
+                    digest = file_digest(stream, "sha256").hexdigest()
+            except OSError as exc:
+                raise ValueError("Dataset source or derived data is unavailable") from exc
+            if digest != expected:
+                raise ValueError("Dataset source or derived data has changed")
 
-    def publish_workbook(self, handle, temporary: Path):
+    def _check_dataset_scope(self, handle: FileDatasetHandle) -> None:
+        for _ in range(8):
+            self.check_file_dataset(handle)
+            source = handle.source
+            if not isinstance(source, ResultDatasetSource):
+                return
+            parent = self.get_file_dataset(source.resource.id)
+            if parent is None:
+                database = self.resolve_project_database(handle.project_id, source.resource.id)
+                if database.scope_version != source.resource.version:
+                    raise ValueError("Dataset source generation has changed")
+                return
+            if (parent.session_id != handle.session_id or parent.project_id != handle.project_id
+                    or parent.scope_version != source.resource.version):
+                raise ValueError("Dataset source is outside its authorized scope")
+            handle = parent
+        raise ValueError("Dataset provenance exceeds the allowed depth")
+
+    def publish_file_dataset(self, handle: FileDatasetHandle, temporary: Path) -> FileDatasetHandle:
         """Publish the closed file under the owner's existing SQLite write boundary."""
-        from .contracts import WorkbookDatabaseHandle
-        with self._connect() as db, db:
+        root = self.file_dataset_root
+        if (not _FILE_DATASET_ID.fullmatch(handle.id) or handle.path != root / f"{handle.id}.duckdb"
+                or temporary.parent != root or temporary.is_symlink()):
+            raise ValueError("Dataset publication is outside owner storage")
+        with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = db.execute("SELECT handle_json FROM workbook_datasets WHERE id = ?", (handle.id,)).fetchone()
+            if db.execute("SELECT 1 FROM retired_dataset_sessions WHERE id = ?", (handle.session_id,)).fetchone():
+                raise ValueError("Dataset conversation has been retired")
+            prior = db.execute("SELECT handle_json FROM file_datasets WHERE id = ?", (handle.id,)).fetchone()
             if prior is not None:
-                current = WorkbookDatabaseHandle.model_validate_json(prior[0])
+                current = FileDatasetHandle.model_validate_json(prior[0])
                 try:
-                    self.check_workbook_files(current)
+                    self.check_file_dataset(current)
                 except ValueError:
-                    pass
+                    if isinstance(current.source, ResultDatasetSource):
+                        raise
                 else:
                     temporary.unlink(missing_ok=True)
                     return current
-            temporary.replace(handle.path)
-            db.execute("INSERT OR REPLACE INTO workbook_datasets VALUES (?, ?, ?, ?, ?, ?, ?)", (
-                handle.id, handle.session_id, handle.project_id, handle.source.attachment_id,
-                handle.source.content_sha256, handle.scope_version, handle.model_dump_json(),
+            db.execute("INSERT OR REPLACE INTO file_datasets VALUES (?, ?, ?, ?)", (
+                handle.id, handle.session_id, handle.project_id, handle.model_dump_json(),
             ))
+            temporary.replace(handle.path)
+            try:
+                db.commit()
+            except BaseException:
+                # Keep the writer lock while removing this unindexed file so a retry cannot publish over it.
+                if prior is None and db.in_transaction:
+                    handle.path.unlink(missing_ok=True)
+                raise
         return handle
 
-    def session_workbooks(self, context):
-        from dbfox_dlc_api import ATTACHMENT_RESOURCE_KIND
-        visible = {(ref.id, str(ref.version)) for ref in context.resource_refs if ref.kind == ATTACHMENT_RESOURCE_KIND}
+    def session_file_datasets(self, context):
+        visible = set(context.resource_refs)
         with self._connect() as db:
-            rows = db.execute("SELECT id, source_attachment_id, source_sha256, scope_version, handle_json FROM workbook_datasets WHERE session_id = ? AND project_id = ?", (context.session_id, context.project_id)).fetchall()
-        return tuple(ProjectResourceDescriptor(kind=DATABASE_RESOURCE_KIND, id=row["id"], version=row["scope_version"],
-                                              name=self.get_workbook(row["id"]).display_name)
-                     for row in rows if (row["source_attachment_id"], row["source_sha256"]) in visible)
+            rows = db.execute("SELECT handle_json FROM file_datasets WHERE session_id = ? AND project_id = ?", (context.session_id, context.project_id)).fetchall()
+        handles = [FileDatasetHandle.model_validate_json(row[0]) for row in rows]
+        authorized: set[ResourceScopeRef] = set(visible)
+        remaining = handles
+        for _ in range(8):
+            pending = []
+            for handle in remaining:
+                source = handle.source
+                if isinstance(source, ResultDatasetSource):
+                    available = source.resource in authorized
+                    if not available:
+                        try:
+                            database = self.resolve_project_database(context.project_id, source.resource.id)
+                        except KeyError:
+                            pass
+                        else:
+                            available = str(source.resource.version) == database.scope_version
+                else:
+                    available = ResourceScopeRef(kind=ATTACHMENT_RESOURCE_KIND, id=source.attachment_id,
+                                                 version=source.content_sha256) in visible
+                if available:
+                    authorized.add(ResourceScopeRef(kind=DATABASE_RESOURCE_KIND, id=handle.id, version=handle.scope_version))
+                else:
+                    pending.append(handle)
+            if len(pending) == len(remaining):
+                break
+            remaining = pending
+        return tuple(ProjectResourceDescriptor(kind=DATABASE_RESOURCE_KIND, id=handle.id, version=handle.scope_version,
+                                               name=handle.display_name)
+                     for handle in handles if ResourceScopeRef(kind=DATABASE_RESOURCE_KIND, id=handle.id,
+                                                              version=handle.scope_version) in authorized)
+
+    def collect_abandoned_snapshots(self) -> None:
+        root = self.file_dataset_root
+        if not root.is_dir():
+            return
+        cutoff = time() - 24 * 60 * 60
+        with self._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            tracked = {row[0] for row in db.execute("SELECT id FROM file_datasets")}
+            for path in root.iterdir():
+                if _SNAPSHOT_FILE.fullmatch(path.name) is None or path.stem in tracked:
+                    continue
+                try:
+                    if path.lstat().st_mtime < cutoff and not path.is_dir():
+                        path.unlink()
+                except (FileNotFoundError, PermissionError):
+                    continue
 
     def retire_session(self, session_id: str) -> None:
         with self._connect() as db, db:
-            rows = db.execute("SELECT id FROM workbook_datasets WHERE session_id = ?", (session_id,)).fetchall()
-            for row in rows:
-                handle = self.get_workbook(row["id"])
-                if handle is not None:
-                    expected_root = (self.database_path.parent / "workbooks").resolve()
-                    if handle.path.parent.resolve() != expected_root:
-                        raise ValueError("Workbook cleanup path is outside owner storage")
-                    handle.path.unlink(missing_ok=True)
-            db.execute("DELETE FROM workbook_datasets WHERE session_id = ?", (session_id,))
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("INSERT OR IGNORE INTO retired_dataset_sessions VALUES (?)", (session_id,))
+            rows = db.execute("SELECT id FROM file_datasets WHERE session_id = ?", (session_id,)).fetchall()
+            db.execute("DELETE FROM file_datasets WHERE session_id = ?", (session_id,))
+        for row in rows:
+            dataset_id = row[0]
+            if _FILE_DATASET_ID.fullmatch(dataset_id):
+                (self.file_dataset_root / f"{dataset_id}.duckdb").unlink(missing_ok=True)

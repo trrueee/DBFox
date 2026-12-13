@@ -132,6 +132,7 @@
     },
     "@hey-api/json-schema-ref-parser": {
       "js-yaml": "4.3.2"
-    }
+    },
+    "cross-spawn": "7.1.1"
   }
 }

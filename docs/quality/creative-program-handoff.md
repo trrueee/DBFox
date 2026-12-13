@@ -8,7 +8,7 @@
 >
 > 适用范围：已恢复开发的 Creative DLC Program；原始任务、当前状态和历史交接索引
 
-用户已于 2026-09-07 明确恢复完整原始任务，并授权撤回自定义工具目录、重新设计与开发。下文暂停记录和交接时状态保留用于追溯；实时实施状态见[机器状态](../../dlcs/program-status.json)。原始 20 项能力与组合验收范围保持不变。
+用户已于 2026-09-07 明确恢复完整原始任务，并授权撤回自定义工具目录、重新设计与开发。下文暂停记录和交接时状态保留用于追溯；实时实施状态见[机器状态](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/program-status.json)。原始 20 项能力与组合验收范围保持不变。
 
 ## 1. 先读这一页
 
@@ -23,7 +23,7 @@
 3. [分任务接手指令](creative-handoff/task-packets.md)：可复制给不同 AI 的具体任务。
 4. 对应 `creative-handoff/lead-*.md`：第一波每个 DLC 原有完整 Lead 模板。
 5. [原始完整任务](creative-handoff/original-program-brief.md)：全部 20 项、组合目录和最终成功标准。它定义范围；本文定义接手时的事实状态。
-6. [工作树清单](creative-handoff/workspace-inventory.md)、[机器状态](../../dlcs/program-status.json)、对应质量报告。
+6. [工作树清单](creative-handoff/workspace-inventory.md)、[机器状态](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/dlcs/program-status.json)、对应质量报告。
 
 ## 2. 已完成到哪里
 

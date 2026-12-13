@@ -68,7 +68,8 @@ class CatalogOverviewTool(
     group = "catalog"
     description = (
         "Return a bounded overview of the selected database catalog, including "
-        "refresh state, revision, table count, and schema summaries."
+        "resource version, supported source operations, refresh state, revision, "
+        "table count, and schema summaries."
     )
     input_model = DatabaseTargetInput
     output_model = CatalogOverviewOutput
@@ -100,7 +101,9 @@ class CatalogOverviewTool(
             summary=f"数据库目录概览已获取，共 {int(output.get('table_count') or 0)} 张表。",
             facts={
                 "database_id": output.get("database_id"),
+                "resource_version": output.get("resource_version"),
                 "dialect": output.get("dialect"),
+                "capabilities": output.get("capabilities"),
                 "catalog_status": output.get("catalog_status"),
                 "table_count": output.get("table_count"),
                 "catalog_revision": output.get("catalog_revision"),

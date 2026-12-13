@@ -49,7 +49,7 @@ def test_core_working_set_and_evidence_are_projected(db_session) -> None:
     )
     sources: list[object] = []
 
-    projected = ContextAssembler(db_session)._session_memory(session, sources)
+    projected, _ = ContextAssembler(db_session)._session_memory_and_compaction(session, sources)
 
     assert projected["version"] == 1
     assert projected["working_set"] == {
@@ -72,7 +72,7 @@ def test_missing_memory_produces_no_envelope(db_session) -> None:
     session = _session(db_session)
     sources: list[object] = []
 
-    projected = ContextAssembler(db_session)._session_memory(session, sources)
+    projected, _ = ContextAssembler(db_session)._session_memory_and_compaction(session, sources)
 
     assert projected == {}
     assert sources[-1].included is False
@@ -82,7 +82,7 @@ def test_corrupt_memory_is_ignored(db_session) -> None:
     session = _session(db_session, memory="{not-json")
     sources: list[object] = []
 
-    projected = ContextAssembler(db_session)._session_memory(session, sources)
+    projected, _ = ContextAssembler(db_session)._session_memory_and_compaction(session, sources)
 
     assert projected == {}
     assert sources[-1].included is False
@@ -112,7 +112,7 @@ def test_oversized_memory_is_trimmed_to_the_prompt_envelope(db_session) -> None:
     )
     sources: list[object] = []
 
-    projected = ContextAssembler(db_session)._session_memory(session, sources)
+    projected, _ = ContextAssembler(db_session)._session_memory_and_compaction(session, sources)
 
     assert projected
     assert len(json.dumps(projected, ensure_ascii=False).encode("utf-8")) <= 4_096
@@ -132,7 +132,7 @@ def test_legacy_field_types_cannot_break_the_context_build(db_session) -> None:
         "stable_context": {"evidence_references": True},
     })
 
-    projected = ContextAssembler(db_session)._session_memory(session, [])
+    projected, _ = ContextAssembler(db_session)._session_memory_and_compaction(session, [])
 
     assert projected["working_set"] == {
         "selected_artifact_id": "artifact_selected",

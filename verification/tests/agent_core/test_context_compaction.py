@@ -26,6 +26,7 @@ from engine.agent.repositories.run import RunRepository
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.run import RunLimits
 from engine.db import Base
+from engine.models import Project
 
 
 def _make_session_factory():
@@ -177,13 +178,19 @@ def test_macro_compactor_llm_and_deterministic_fallback() -> None:
 def test_compaction_summary_persists_and_injects_as_untrusted_user_context() -> None:
     session_factory = _make_session_factory()
     with session_factory() as db:
+        db.add(Project(id="proj-1", name="Compaction project"))
+        db.commit()
         repo = SessionRepository(db)
-        session = repo.create_session(project_id="proj-1", title="Compaction test")
-        admitted = repo.admit_input(
+        session = repo.create(project_id="proj-1", title="Compaction test")
+        admitted = repo.admit(
             session_id=str(session.id),
+            resource_refs=(),
             content="Analyze revenue",
             idempotency_key="k1",
+            llm_credential_id=None,
+            api_base=None,
             model_name="gpt-4o",
+            request_payload={},
         )
         summary = CompactionSummary(
             source="llm",

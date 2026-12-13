@@ -425,7 +425,11 @@ def authorize_artifact_session_resources(db: Session, artifact: Any, session_id:
     if session_id is not None and session_id != artifact.session_id:
         raise ArtifactRepresentationError("NOT_FOUND", "Artifact is unavailable in this conversation.", status_code=404)
     snap = get_active_runtime_snapshot()
-    if any(item.session_scoped for item in snap.artifact_representations_for(artifact.type)):
+    # Data Snapshot v2 owns a private conversation file even when its source is a Project database.
+    requires_session = (artifact.type == "dbfox.data.snapshot" and artifact.schema_version == 2) or any(
+        item.session_scoped for item in snap.artifact_representations_for(artifact.type)
+    )
+    if requires_session:
         from engine.attachments import AttachmentError, require_session
         if session_id is None:
             raise ArtifactRepresentationError("NOT_FOUND", "Artifact requires its conversation scope.", status_code=404)

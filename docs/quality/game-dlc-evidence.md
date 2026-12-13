@@ -20,7 +20,7 @@
 
 正常升级后的最终前端包 `82996d3da0630568941ac7de0ab1c2d7ce0acddd4c5ee44459f83d268d679dff` 重新读取 6 份旧 Artifact，v1/v2/v3 均保持 exact fingerprint；固定预览宽/窄可播放暂停重置，canvas 适配 Dock。原生 Studio 又验证 single-step、pause/reset、drag v3→v4、undo v5。公共原始分页重建规范 JSON 并独立重算 hash：v4 仅狐狸 transform.x +80，其余字节对应内容不变；v5 与 v3 相同。原生 DownloadItem 完成 4365 字节，下载 bundle 与 v3 相同。新包再次通过真实 ActionRun Playtest 与原生键盘输入录制/松开→正式 claim→结果工件。
 
-12 类 capability + 10-request stress 共 13/13，通过完整签名包、生产工厂和默认预算；stress 的 27 实体完整生存游戏保留 stable IDs，包含模糊请求无修改、stale 拒绝、Human 后 Agent 和 undo。范围与详细说明见 [Bench](../../verification/bench/capabilities/dbfox_game/README.md)、[可复现 testkit](../../verification/testkit/game_studio/README.md)，证据在 `verification/testkit/game_studio/evidence/`，实际规范内容在 `canonical-audit.json`，原生截图在 `docs/images/game/`。
+12 类 capability + 10-request stress 共 13/13，通过完整签名包、生产工厂和默认预算；stress 的 27 实体完整生存游戏保留 stable IDs，包含模糊请求无修改、stale 拒绝、Human 后 Agent 和 undo。范围与详细说明见 [Bench](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/bench/capabilities/dbfox_game/README.md)、[可复现 testkit](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_studio/README.md)，证据在 `verification/testkit/game_studio/evidence/`，实际规范内容在 `canonical-audit.json`，原生截图在 `docs/images/game/`。
 
 剩余发布门禁：独立 Verification/Adversarial；root 新 Core 上的真实 Pixel→Game composition 与 DERIVED_FROM exact source 证明。当前 Pixel 测试只证明公开 Representation 边界，不能声称真组合完成。前端 Device fixture 也不能替代本节原生证据。completion 继续 false。
 
@@ -74,6 +74,6 @@ Native schema 调查发现 Host 使用 `pydantic_function_tool` 和 strict=true�
 
 `/root/game_host_fix` 修复独立验收发现的具体问题：库内仅 `setGameId` 会在 Host 切到 Artifact 后丢掉游戏定位。现复用已有 `dockViews.open` 与 `target.object/authority/locator`，创建和库选择打开具体作品标签；主选中实体/场景由 Host 保存定位。没有 Core/SDK/数据库变更、依赖、DLC 镜像 store 或兼容层。表单草稿仍服从 Host 切标签卸载语义，本补丁不宣称跨卸载保留。
 
-完整安装包 digest `7a9b3429174ecbbaa6dbcfe4e9bf5230825a55bf45a38ba65c755a619ba21134`，实际 Electron 43.4.1/生产 Main、Preload、EngineSupervisor、CSP，独立作者 profile。UI 创建 `Host Fix Fox` 并添加狐狸示例到 v2；创建后标题是具体作品名。库选择→选狐狸→60 tick 正式 Playtest→Artifact→具体作品 tab，重新挂载后 Game UUID、v2 和狐狸 Inspector 一致。真实执行结果见 [导航证据](../../verification/testkit/game_studio/evidence/game-navigation.json)，可复验脚本 `browser-game-navigation.cjs`。
+完整安装包 digest `7a9b3429174ecbbaa6dbcfe4e9bf5230825a55bf45a38ba65c755a619ba21134`，实际 Electron 43.4.1/生产 Main、Preload、EngineSupervisor、CSP，独立作者 profile。UI 创建 `Host Fix Fox` 并添加狐狸示例到 v2；创建后标题是具体作品名。库选择→选狐狸→60 tick 正式 Playtest→Artifact→具体作品 tab，重新挂载后 Game UUID、v2 和狐狸 Inspector 一致。真实执行结果见 [导航证据](https://github.com/trrueee/DBFox/blob/3866998595a2b6799d7f41a535a55f53ba6742c7/verification/testkit/game_studio/evidence/game-navigation.json)，可复验脚本 `browser-game-navigation.cjs`。
 
 新增 React 导航回归覆盖创建/选择后的 Host open，以及带定位的 editor 卸载再挂载；既有 7 个 Game 前端边界测试通过。初轮自动化等待被 overflow 收起的 tab 超时，之后走真实“更多标签”菜单；一次断言误写 `executed_ticks`，按公开合同改为 `ticks_completed`。这些是验证脚本错误，实际 ActionRun 均完成，无产品数据回滚或伪造 report。本节是修复作者证据，最终独立复验仍归 Director。
