@@ -12,7 +12,11 @@
 随后从产品 API 读取同一个报告，对照完整 Artifact 和保留的安装记录。桌面单测验证只读视图、
 正常来源导航和阻断报告显示。 [历史经营口径](../architecture/ecommerce-workspace.md) · [本轮验收证据](../roadmap/evidence/int-02.md)
 
-## 确定性与组合检查
+## 当前回归
+
+独立扩展源码及其旧工具测试已退役。当前检查使用 `test_system_dlc_bootstrap.py` 与 `historicalSalesTargetView.test.tsx`，验证升级后旧包不激活，原工件可读取、报告只读、来源可导航。
+
+## 历史确定性与组合证据（从指定基线复核）
 
 旧版签名夹具的验证基线为 Windows x64 和 CPython 3.14.6：
 
@@ -33,7 +37,7 @@ Tool Runtime、Data 隔离 Worker 和持久 Artifact 均真实运行，只有模
 | 来源授权 | 消费方必须重新授权相同版本；跨会话、未提交附件及缺少权限拒绝 |
 | 持久成果 | 正式结算报告和两侧来源关系；历史来源可从 Dock 规范读取 |
 
-前端 `dbfoxEcommerceFixture.test.tsx` 验证旧签名夹具的注册面、阻断报告的金额显示，以及产品
+当时的前端夹具验证旧签名夹具的注册面、阻断报告的金额显示，以及产品
 成果工作面只读读取历史报告和导航来源。
 
 ## 尚未验证或未实现

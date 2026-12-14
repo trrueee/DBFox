@@ -31,6 +31,29 @@ def conversation_snapshot(
     before_item_sequence: int | None = None,
     before_run_sequence: int | None = None,
 ) -> dict[str, Any] | None:
+    # sqlite3's legacy transaction mode does not start a read transaction for
+    # SELECT. Without one a concurrent WAL writer can advance Runs/Items after
+    # the Session cursor was read. Keep this read boundary local to projection.
+    if db.get_bind().dialect.name == "sqlite":
+        connection = db.connection()
+        if not getattr(connection.connection.driver_connection, "in_transaction", False):
+            with connection.begin_nested():
+                return _read_snapshot(
+                    db, session_id, item_limit, run_limit, before_item_sequence, before_run_sequence,
+                )
+    return _read_snapshot(
+        db, session_id, item_limit, run_limit, before_item_sequence, before_run_sequence,
+    )
+
+
+def _read_snapshot(
+    db: Session,
+    session_id: str,
+    item_limit: int,
+    run_limit: int,
+    before_item_sequence: int | None,
+    before_run_sequence: int | None,
+) -> dict[str, Any] | None:
     aggregate = db.get(AgentSession, session_id)
     if aggregate is None or aggregate.deleted_at is not None:
         return None

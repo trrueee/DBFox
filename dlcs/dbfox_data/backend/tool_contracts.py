@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from dbfox_dlc_api import Field, ToolInputModel, ToolOutputModel
 from pydantic import JsonValue, model_validator
 
+from .catalog_pack import Method
 from .contracts import DataSourceCapability
 from .inventory import InspectedColumnObject, InspectedTable
 
@@ -148,6 +149,10 @@ class SchemaSearchOutput(ToolOutputModel):
 
 
 class SchemaInspectInput(DatabaseTargetInput):
+    method: Method | None = Field(default=None, description=(
+        "Optional method notes: commerce-analysis for metrics/funnels, commerce-modeling "
+        "for grains and quality checks, commerce-review for a business review. Not query evidence."
+    ))
     targets: list[Identifier] = Field(
         min_length=1,
         max_length=5,
@@ -172,7 +177,10 @@ class SchemaInspection(ToolOutputModel):
 
 
 class SchemaInspectOutput(ToolOutputModel):
+    catalog_knowledge: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
+    method: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     inspections: list[SchemaInspection]
+    published_guide: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     catalog_revision: int = Field(ge=0)
 
 

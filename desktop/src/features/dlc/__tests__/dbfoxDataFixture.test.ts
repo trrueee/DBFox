@@ -13,6 +13,8 @@ import {
 } from "../extensionHost";
 import { useDlcStore } from "../extensionStore";
 import type { DlcModule } from "../types";
+import type { ArtifactEnvelope, ArtifactRepresentationDescriptor, ArtifactRepresentationResult } from "../../workspace/artifacts/types";
+import { matchingArtifactViews } from "../../workspace/artifacts/artifactViewRegistry";
 
 const fixturePath = resolve(
   process.cwd(),
@@ -26,7 +28,10 @@ async function fixtureSource() {
     .replaceAll("export function ", "function ").replaceAll("export const ", "const ");
   const tabular = (await readFile(resolve(fixturePath, "../tabular-file.js"), "utf8"))
     .replaceAll("export function ", "function ");
+  const published = (await readFile(resolve(fixturePath, "../published-window.js"), "utf8"))
+    .replaceAll("export function ", "function ");
   return (await readFile(fixturePath, "utf8"))
+    .replace('import { registerPublishedWindow } from "./published-window.js";', () => published)
     .replace('import { registerWorkbookPreview } from "./workbook.js";', workbook)
     .replace('import { registerTabularFilePreview } from "./tabular-file.js";', tabular);
 }
@@ -135,6 +140,7 @@ describe("dbfox.data System DLC frontend fixture", () => {
     expect(contributions.artifactViews.map((item) => item.id)).toEqual([
       "dbfox.data.sql",
       "dbfox.data.source-sql",
+      "dbfox.data.published-window",
     ]);
     expect(contributions.artifactViews[0].parsePayload({
       sql: "SELECT 1",
@@ -348,5 +354,137 @@ describe("dbfox.data System DLC frontend fixture", () => {
     fireEvent.click(screen.getByRole("button", { name: "creatorhub" }));
     fireEvent.click(await screen.findByRole("treeitem", { name: "orders" }));
     await waitFor(() => expect(openDockTab).toHaveBeenCalledWith(expect.objectContaining({ target: expect.objectContaining({ locator: "creatorhub.orders" }) }), true));
+  });
+});
+
+// Captured synthetic API contract from test_published_window.py. Set the
+// optional path to replay freshly generated responses from a different run.
+type WindowReceipt = {
+  artifact: ArtifactEnvelope;
+  descriptor: ArtifactRepresentationDescriptor[];
+  request: { artifact_id: string; binding_sha256: string; revision: number;
+    selection: {start: string; end: string; measure: string} };
+  saved: WindowReceipt["request"];
+  result: ArtifactRepresentationResult & {
+    payload: { binding: { project_id: string; projection_sha256: string; inputs: Record<string,string> };
+      fields: Array<{name: string; values: string[]}>; source_truncated: boolean; }
+  };
+};
+
+async function windowFixture() {
+  const raw = process.env.DBFOX_WINDOW_TRACE;
+  const trace = raw ? JSON.parse(await readFile(raw, "utf8")) : null;
+  const fixture: WindowReceipt = trace?.initial ?? JSON.parse(await readFile(
+    resolve(process.cwd(), "src/features/dlc/__tests__/fixtures/published-window.json"), "utf8",
+  ));
+  const { artifact, descriptor, result, saved } = fixture;
+  initExtensionHostGlobalSdk();
+  const source = await fixtureSource();
+  const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#window`) as DlcModule;
+  const invoke = vi.fn<(...args: unknown[]) => Promise<unknown>>().mockResolvedValue(saved);
+  const staged = createStagedExtensionHost("dbfox.data", {
+    openDockTab: vi.fn(),
+    invokeOperation: async <TOutput,>(...args: unknown[]) => await invoke(...args) as TOutput,
+  });
+  vi.stubGlobal("document", undefined);
+  await module.register?.(staged.host);
+  vi.unstubAllGlobals();
+  const views = staged.getContributions().artifactViews;
+  const view = matchingArtifactViews(artifact, descriptor, "workspace", views)
+    .find((x) => x.id === "dbfox.data.published-window")!;
+  const read = vi.fn().mockResolvedValue(result);
+  const mount = (current = artifact) => render(React.createElement(React.Fragment, null,
+    view.render(current, view.parsePayload(current.payload), {
+      surface: "workspace", onToast: vi.fn(),
+      representations: { available: descriptor, list: vi.fn(), read, stream: vi.fn() },
+    })));
+  const reopened = trace?.reopen.result ?? { ...result, payload: { ...result.payload, ...saved } };
+  return { fixture, views, mount, read, invoke, reopened };
+}
+
+describe("approved published calendar view", () => {
+  it("filters locally, saves only a versioned choice and reopens the persisted interval", async () => {
+    const { mount, read, invoke, fixture, reopened } = await windowFixture();
+    const { artifact, request, result } = fixture;
+    const { binding } = result.payload;
+    const page = mount();
+    expect((await screen.findByLabelText("合计")).textContent).toBe("8,100 分");
+    expect(screen.getByText(binding.inputs.orders)).toBeTruthy();
+    expect(screen.getByText(binding.projection_sha256)).toBeTruthy();
+    expect(screen.getByText(/筛选日期不改变退款截止日/)).toBeTruthy();
+    expect(read).toHaveBeenCalledWith(artifact.id, "dbfox.dataframe.v1",
+      { operation: "published.window", parameters: {} }, expect.any(AbortSignal));
+    const save = () => screen.getByRole("button", { name: "保存视图" }) as HTMLButtonElement;
+    expect(save().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("指标"), { target: { value: "cash_net_cent" } });
+    expect(screen.getByLabelText("合计").textContent).toBe("7,600 分");
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2026-10-02" } });
+    expect(screen.getByLabelText("合计").textContent).toBe("3,700 分");
+    expect(screen.queryByText("2026-10-03")).toBeNull();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(invoke).not.toHaveBeenCalled();
+    fireEvent.click(save());
+    await screen.findByText(/已保存 · v1/);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("dbfox.data", "published.save", request,
+      { projectId: binding.project_id, sessionId: artifact.session_id, signal: expect.any(AbortSignal) });
+    expect(save().disabled).toBe(true);
+    page.unmount();
+    read.mockResolvedValueOnce(reopened);
+    mount();
+    expect((await screen.findByLabelText("合计")).textContent).toBe("3,700 分");
+    expect((screen.getByLabelText("结束日期") as HTMLInputElement).value).toBe("2026-10-02");
+    expect((screen.getByLabelText("指标") as HTMLSelectElement).value).toBe("cash_net_cent");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears stale amounts and never silently retries an uncertain save", async () => {
+    const { mount, read, invoke } = await windowFixture();
+    invoke.mockRejectedValueOnce(new Error("conflict"));
+    mount();
+    await screen.findByLabelText("合计");
+    fireEvent.change(screen.getByLabelText("开始日期"), { target: { value: "2026-10-05" } });
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2026-10-04" } });
+    expect(screen.getByRole("alert").textContent).toContain("有效日期");
+    expect(screen.queryByLabelText("合计")).toBeNull();
+    expect((screen.getByText("保存视图") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("结束日期"), { target: { value: "2026-10-05" } });
+    expect(screen.getByLabelText("合计").textContent).toBe("0 分");
+    fireEvent.click(screen.getByText("保存视图"));
+    await screen.findByText(/保存未确认/);
+    expect(screen.queryByLabelText("合计")).toBeNull();
+    fireEvent.click(screen.getByText("重新读取"));
+    expect((await screen.findByLabelText("合计")).textContent).toBe("8,100 分");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects wrong scope, wrong generation, truncated or incomplete responses without showing old rows", async () => {
+    const { mount, fixture, read, invoke } = await windowFixture();
+    const first = mount({ ...fixture.artifact, session_id: "other" });
+    await screen.findByRole("alert");
+    first.unmount();
+    const { result } = fixture;
+    const missingDay = structuredClone(result);
+    missingDay.payload.fields[0].values[3] = "2026-10-05";
+    for (const bad of [missingDay, { ...result, source_version: "1:2" },
+      { ...result, payload: { ...result.payload, source_truncated: true } }]) {
+      read.mockResolvedValueOnce(bad);
+      const view = mount();
+      await screen.findByRole("alert");
+      expect(screen.queryByLabelText("合计")).toBeNull();
+      view.unmount();
+    }
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("uses exact integer addition beyond Number precision, including negative days", async () => {
+    const { mount, fixture } = await windowFixture();
+    fixture.result.payload.fields.find((f) => f.name === "cohort_net_cent")!.values =
+      ["9007199254740993", "-9007199254740992", "0", "0", "0", "0", "-10"];
+    mount();
+    expect((await screen.findByLabelText("合计")).textContent).toBe("-9 分");
+    expect(screen.getByText("-10")).toBeTruthy();
   });
 });

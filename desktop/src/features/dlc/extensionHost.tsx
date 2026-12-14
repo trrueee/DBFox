@@ -433,6 +433,14 @@ export function createStagedExtensionHost(
         if (!contribution.artifactTypes?.length && !contribution.representationTypes?.length) {
           throw new Error(`[DLC ${dlcId}] Invalid Artifact View registration: missing selector`);
         }
+        const required = contribution.requiredOperation;
+        if (required !== undefined && (
+          !required || typeof required.name !== "string" || !required.name.trim()
+          || typeof required.representationType !== "string" || !required.representationType.trim()
+          || (required.resultKind !== "json" && required.resultKind !== "stream")
+        )) {
+          throw new Error(`[DLC ${dlcId}] Invalid Artifact View registration: bad operation selector`);
+        }
         const safeContribution: ArtifactViewContribution<unknown> = {
           ...contribution,
           render(

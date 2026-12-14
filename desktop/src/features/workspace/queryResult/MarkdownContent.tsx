@@ -1,5 +1,5 @@
 import ReactMarkdown from "react-markdown";
-import type { Components } from "react-markdown";
+import type { Components, ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { createContext, useContext, useState, type ReactNode } from "react";
@@ -23,7 +23,7 @@ const BASE_MARKDOWN_COMPONENTS: Components = {
   strong: ({ children }) => <strong className="hifi-md-strong">{children}</strong>,
   em: ({ children }) => <em className="hifi-md-em">{children}</em>,
   code: ({ children }) => <code className="hifi-md-code">{children}</code>,
-  pre: ({ children }) => <pre className="hifi-md-pre">{children}</pre>,
+  pre: MarkdownPre,
   blockquote: ({ children }) => <blockquote className="hifi-md-quote">{children}</blockquote>,
   table: ({ children }) => <div className="hifi-md-table-wrap"><table className="hifi-md-table">{children}</table></div>,
   img: () => null,
@@ -56,10 +56,30 @@ function shortCitationLabel(label: string): string {
 // The renderer types stay stable while their callbacks/metadata change. Inline
 // function components here would remount focused links and embedded views.
 const MarkdownRenderingContext = createContext<{
+  source: string;
   citations: MarkdownCitation[];
   renderCitation: (citation: MarkdownCitation, index: number) => ReactNode;
   renderArtifact?: (artifactId: string) => ReactNode;
+  renderInlineView?: (spec: string) => ReactNode;
 } | null>(null);
+
+// Only a standalone, closed fence can opt in. Inspect original Markdown, not
+// decoded descendants: escaped, nested, unterminated or repeated examples stay code.
+function MarkdownPre({ children, node }: ExtraProps & { children?: ReactNode }) {
+  const context = useContext(MarkdownRenderingContext);
+  const start = node?.position?.start;
+  const end = node?.position?.end.offset;
+  if (context?.renderInlineView && start?.column === 1 && start.offset != null && end != null) {
+    const { source } = context;
+    const marker = "```dbfox-ui-v1";
+    if (source.startsWith(marker, start.offset) && source.indexOf(marker) === source.lastIndexOf(marker)) {
+      const match = /^```dbfox-ui-v1\r?\n([^\r\n]{1,512})\r?\n```$/.exec(source.slice(start.offset, end));
+      const view = match && context.renderInlineView(match[1]);
+      if (view) return view;
+    }
+  }
+  return <pre className="hifi-md-pre">{children}</pre>;
+}
 
 function MarkdownLink({ children, href }: { children?: ReactNode; href?: string }) {
   const context = useContext(MarkdownRenderingContext);
@@ -100,6 +120,7 @@ export function MarkdownContent({
   onCitation,
   onEvidence,
   renderArtifact,
+  renderInlineView,
   artifacts = [],
 }: {
   content: string;
@@ -110,6 +131,7 @@ export function MarkdownContent({
   onCitation?: (artifactId: string) => void;
   onEvidence?: (evidenceId: string) => void;
   renderArtifact?: (artifactId: string) => ReactNode;
+  renderInlineView?: (spec: string) => ReactNode;
   artifacts?: readonly Pick<ConversationArtifact, "id" | "type" | "title">[];
 }) {
   const allowedArtifactEmbeds = artifactRefs.map((item) => item.artifact_id);
@@ -141,7 +163,7 @@ export function MarkdownContent({
     </Tooltip>;
   };
   return (
-    <MarkdownRenderingContext.Provider value={{ citations, renderCitation, renderArtifact }}>
+    <MarkdownRenderingContext.Provider value={{ source: content, citations, renderCitation, renderArtifact, renderInlineView: streaming ? undefined : renderInlineView }}>
     <TooltipProvider delayDuration={350}><div className={`hifi-markdown-content ${className}`.trim()}>
       <ReactMarkdown
         components={MARKDOWN_COMPONENTS}

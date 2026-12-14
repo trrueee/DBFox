@@ -73,7 +73,18 @@ export function matchingArtifactViews(
       ));
       const representationMatch = !view.representationTypes?.length
         || view.representationTypes.every((type) => representationTypes.has(type));
-      return artifactMatch && representationMatch;
+      const required = view.requiredOperation;
+      const operationMatch = required === undefined || Boolean(
+        required?.name && required?.representationType
+        && (required.resultKind === "json" || required.resultKind === "stream")
+        && representations.some((descriptor) => (
+          descriptor.representation_type === required.representationType
+          && descriptor.operations.some((operation) => (
+            operation.name === required.name && operation.result_kind === required.resultKind
+          ))
+        )),
+      );
+      return artifactMatch && representationMatch && operationMatch;
     })
     .sort((left, right) => (
       (right.priority ?? 0) - (left.priority ?? 0)

@@ -256,9 +256,9 @@ requirements:
     priority: required
     disposition: active
     baseline: partial
-    observation: "产品继续使用现有贡献、Worker 和历史成果合同。旧签名路径只供显式装配的兼容环境使用。"
+    observation: "产品继续使用现有贡献、Worker 和历史成果合同。独立电商源码已移除；其历史报告继续通过产品宿主只读显示。"
     source: [{section: "37", start: 648, end: 648}, {section: "37", start: 654, end: 655}, {section: "03", start: 55, end: 60}, {section: "03", start: 96, end: 96}]
-    implementation_refs: ["desktop/src/features/dlc/extensionLoader.ts","engine/runtime_composition.py","engine/dlc/system_bundle.py","dlcs/dbfox.ecommerce/frontend/report-view.js"]
+    implementation_refs: ["desktop/src/features/dlc/extensionLoader.ts","engine/runtime_composition.py","engine/dlc/system_bundle.py","desktop/src/features/workspace/artifacts/historicalSalesTargetView.js"]
     acceptance:
       - id: INT-004-A1
         result: passed

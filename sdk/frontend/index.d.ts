@@ -280,6 +280,12 @@ export interface ArtifactViewContribution<TPayload> {
   surfaces: readonly ArtifactViewSurface[];
   artifactTypes?: readonly ArtifactTypeSelector[];
   representationTypes?: readonly string[];
+  /** AND selector on a single advertised representation; this does not grant read access. */
+  requiredOperation?: {
+    readonly representationType: string;
+    readonly name: string;
+    readonly resultKind: "json" | "stream";
+  };
   parsePayload(value: unknown): TPayload;
   render(
     artifact: ArtifactEnvelope<unknown>,

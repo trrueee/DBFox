@@ -12,6 +12,15 @@ const fixturePath = resolve(
   "../dlcs/dbfox.visualization/frontend/index.js",
 );
 
+async function fixtureSource() {
+  // The fixture imports data: URLs. Preserve the actual sibling module without
+  // relying on a filesystem-relative base URL.
+  const reports = (await readFile(resolve(fixturePath, "../reports.js"), "utf8"))
+    .replace("export function registerReports", "function registerReports");
+  return (await readFile(fixturePath, "utf8"))
+    .replace('import { registerReports } from "./reports.js";', () => reports);
+}
+
 function moduleUrl(source: string): string {
   return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 }
@@ -22,7 +31,7 @@ describe("dbfox.visualization System DLC frontend fixture", () => {
   it("owns its inline/workspace Visualization Artifact View", async () => {
     initExtensionHostGlobalSdk();
     vi.stubGlobal("document", undefined);
-    const source = await readFile(fixturePath, "utf8");
+    const source = await fixtureSource();
     expect(source).not.toMatch(/\bstyle\s*:\s*\{/);
     expect(source).not.toContain(".style.");
     expect(source).not.toContain("innerHTML");
@@ -43,6 +52,7 @@ describe("dbfox.visualization System DLC frontend fixture", () => {
       "dbfox.visualization.document",
       "dbfox.visualization.authored-dataset",
       "dbfox.visualization.legacy-data-chart",
+      "dbfox.visualization.compose",
     ]);
     const view = contributions.artifactViews[0];
     expect(view.id).toBe("dbfox.visualization.document");

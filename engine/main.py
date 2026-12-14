@@ -179,15 +179,28 @@ async def lifespan(application: FastAPI) -> Any:
 
         workbench_presentations = WorkbenchPresentationBroker()
         application.state.workbench_presentations = workbench_presentations
-        agent_coordinator = SessionCoordinator(
-            session_factory=SessionLocal,
-            run_loop=build_product_run_loop(
+        from engine.pi_host.admission import selected
+
+        if pi_mode := selected(SessionLocal):
+            from engine.pi_host.bridge import PiChatExecutor
+
+            agent_coordinator = SessionCoordinator(
                 session_factory=SessionLocal,
-                snapshot=runtime_snapshot,
-                workbench_presentations=workbench_presentations,
-                local_model=local_model,
-            ),
-        )
+                run_loop=PiChatExecutor(
+                    session_factory=SessionLocal, snapshot=runtime_snapshot, local_model=local_model,
+                    catalog=pi_mode == "catalog",
+                ),
+            )
+        else:
+            agent_coordinator = SessionCoordinator(
+                session_factory=SessionLocal,
+                run_loop=build_product_run_loop(
+                    session_factory=SessionLocal,
+                    snapshot=runtime_snapshot,
+                    workbench_presentations=workbench_presentations,
+                    local_model=local_model,
+                ),
+            )
         agent_coordinator.start()
         application.state.agent_coordinator = agent_coordinator
 

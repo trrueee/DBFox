@@ -1,0 +1,78 @@
+{
+  "schema": "dbfox.preflight-plan/1",
+  "status": "blocked_no_authorized_weights_template_or_compute",
+  "deployment_target": "Pi 1.10.0 / local Responses endpoint / six-tool application contract",
+  "backbone_candidates": [
+    {
+      "name": "Qwen/Qwen3-8B",
+      "revision": null,
+      "license_review": "required",
+      "role": "primary tool-capable candidate; capability not yet tested here"
+    },
+    {
+      "name": "Qwen/Qwen3-4B",
+      "revision": null,
+      "license_review": "required",
+      "role": "separate resource-constrained pilot, never the same comparison arm"
+    }
+  ],
+  "training": {
+    "framework": "Transformers + PEFT + TRL SFTTrainer",
+    "objective": "completion-only SFT; test LoRA, then QLoRA if needed",
+    "revisions_locked": false,
+    "proposal": {
+      "seed": 20261214,
+      "lora_r": 8,
+      "lora_alpha": 16,
+      "learning_rate": 0.0001,
+      "max_seq_length": 8192,
+      "packing": false,
+      "completion_only_loss": true,
+      "max_epochs": 1,
+      "per_device_train_batch_size": 1,
+      "gradient_accumulation_steps": 4,
+      "max_experimental_steps": 12,
+      "quantized_if_required": "NF4; separate ablation"
+    }
+  },
+  "preconditions": {
+    "independent_split_signed_off": false,
+    "licenses_and_revision_pinned": false,
+    "template_roundtrip_verified": false,
+    "human_review_complete": false,
+    "actual_baseline_done": false,
+    "gpu_and_storage_authorized": false,
+    "payments_authorized": false
+  },
+  "provisional_evaluation_limits": {
+    "repetitions_per_case_per_arm": 3,
+    "context_tokens": 32768,
+    "max_output_tokens_per_turn": 4096,
+    "max_total_tokens": 131072,
+    "max_calls": 12,
+    "max_turns": 14,
+    "max_elapsed_seconds": 120,
+    "approved_external_spend": 0,
+    "allow_remote_calls": false
+  },
+  "research_records": [
+    {
+      "kind": "schema-linking, tool-selection, SQL, aggregation, validation, repair, clarification",
+      "evidence": "observed product tools with deterministic reference only"
+    },
+    {
+      "kind": "ETL staging diagnostic",
+      "evidence": "read-only duplicate-key audit, no writes"
+    },
+    {
+      "kind": "feature modeling, ETL authoring, quality-repair, backfill, job recovery",
+      "evidence": "pending new authorized runtime and verified executions"
+    }
+  ],
+  "release_criteria": [
+    "paired blind task outcomes before/after",
+    "report all failures, exclusions, intervention, token, latency and untrusted output",
+    "zero authorization or evidence regressions",
+    "never release on generated-data loss alone"
+  ]
+}

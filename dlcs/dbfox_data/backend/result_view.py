@@ -42,6 +42,7 @@ from .connection import DataConnectionBoundary
 from .contracts import FileDatasetHandle, QuerySourceHandle, ResultDatasetSource
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_COLUMNS
 from .dataset_materialization import materialize_result
+from . import published_window
 from .query_identity import query_fingerprint
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .sql.execution.csv_export import CsvExportService
@@ -268,6 +269,8 @@ class DataResultRepresentation:
             operations.append(ArtifactRepresentationOperation(
                 name="export.parquet", result_kind="stream", media_type="application/vnd.apache.parquet", purpose="file",
             ))
+        if artifact.type == RESULT_VIEW_ARTIFACT_TYPE and published_window.supports(self._store, artifact):
+            operations.append(ArtifactRepresentationOperation(name=published_window.OPERATION))
         return ArtifactRepresentationDescriptor(
             representation_type=DATAFRAME_REPRESENTATION_TYPE,
             version=1,
@@ -856,6 +859,18 @@ class DataResultRepresentation:
                 f"DataFrame operation '{request.operation}' is unavailable.",
                 status_code=409,
             )
+        if request.operation == published_window.OPERATION:
+            if request.parameters:
+                raise _error("INVALID_REQUEST", "Published views take no query parameters.", status_code=422)
+            binding = published_window.checked_binding(self._store, artifact)
+            page = ArtifactRepresentationRequest(operation="page", parameters={
+                "page": 1, "page_size": 366, "count_mode": "exact",
+                "sort": [{"field": binding[0].day_field, "direction": "asc"}],
+            })
+            represented = self._execute_sql_request(artifact, page, context)
+            if not isinstance(represented, ArtifactRepresentationResult):
+                raise _error("PROVIDER_FAILURE", "Date view requires a page.", status_code=409)
+            return published_window.window_page(self._store, artifact, binding, represented)
         if not self._is_dataset_snapshot(artifact) and (artifact.type == SNAPSHOT_ARTIFACT_TYPE or artifact.schema_version == 1):
             return self._execute_snapshot(artifact, request)
         return self._execute_sql_request(artifact, request, context)

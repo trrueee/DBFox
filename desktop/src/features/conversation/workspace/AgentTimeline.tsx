@@ -32,6 +32,8 @@ import {
   isPrimaryConversationArtifact,
 } from "./conversationArtifactSelectors";
 import { ArtifactSources } from "./ArtifactSources";
+import { bindSnapshot } from "./inlineSnapshot";
+import { InlineSnapshotView } from "./InlineSnapshotView";
 import { RunOutcome } from "./RunOutcome";
 
 interface AgentTimelineProps {
@@ -145,6 +147,8 @@ export function AgentTimeline({
             <AssistantMessage
               key={item.id}
               item={item as AssistantMessageItem}
+              accepted={item === finalAnswer && run.status === "completed" && !run.cancel_requested
+                && run.session_id === item.session_id && run.id === item.run_id}
               unaccepted={run.status === "failed" && item.payload.phase !== "commentary"}
               artifacts={artifacts}
               onSelectArtifact={onSelectArtifact}
@@ -331,12 +335,14 @@ function InputReceipt({ delivery }: { delivery: UserMessageItem["payload"]["deli
 
 function AssistantMessage({
   item,
+  accepted,
   unaccepted = false,
   artifacts,
   onSelectArtifact,
   onOpenEvidence,
 }: {
   item: AssistantMessageItem;
+  accepted: boolean;
   unaccepted?: boolean;
   artifacts: ConversationArtifact[];
   onSelectArtifact?: (artifactId: string) => void;
@@ -386,6 +392,10 @@ function AssistantMessage({
             if (evidence) onOpenEvidence(evidence);
           } : undefined}
           renderArtifact={renderArtifact}
+          renderInlineView={accepted ? spec => {
+            const binding = bindSnapshot(spec, item, artifacts);
+            return binding ? <InlineSnapshotView key={binding.key} binding={binding} /> : null;
+          } : undefined}
           artifacts={artifacts}
         />
       </MessageContent>

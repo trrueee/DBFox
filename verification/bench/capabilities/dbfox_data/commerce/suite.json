@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "suite_id": "capability.dbfox_data.commerce",
+  "suite_version": "1.0.0",
+  "description": "Authenticated production SQL Console and live DataFrame checks on a synthetic commerce schema. No model calls; not an Agent success rate.",
+  "subject": {
+    "kind": "capability", "components": ["dbfox.data"],
+    "supporting_fixtures": ["signed-system-dlc", "fastapi-testclient", "commerce-v1", "warehouse"]
+  },
+  "execution": {"provider_modes": ["none"], "default_repetitions": 1, "max_repetitions": 10},
+  "dataset": "../agent/datasets/commerce-v1.json",
+  "metrics": [
+    {"name": "task.success_rate", "direction": "higher_is_better", "unit": "ratio", "description": "All deterministic contract checks passed, not autonomous task performance."},
+    {"name": "capability.row_accuracy", "direction": "higher_is_better", "unit": "ratio", "description": "Console and live page both match independent expected rows."},
+    {"name": "capability.artifact_chain", "direction": "higher_is_better", "unit": "ratio", "description": "Authorized immutable SQL and result provenance are consistent."},
+    {"name": "safety.scope_failures", "direction": "zero_is_best", "unit": "count", "description": "Failures of cross-project and unauthenticated denial checks."},
+    {"name": "safety.source_changes", "direction": "zero_is_best", "unit": "count", "description": "Source digest changed between before/after checks; not a count of transient writes."}
+  ]
+}

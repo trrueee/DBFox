@@ -1,3 +1,4 @@
+import { registerReports } from "./reports.js";
 const DLC_ID = "dbfox.visualization";
 const ARTIFACT_TYPE = "dbfox.visualization.document";
 const AUTHORED_DATASET_TYPE = "dbfox.visualization.authored_dataset";
@@ -772,6 +773,7 @@ export function register(host) {
       { artifact, payload: legacyDocument(artifact, payload), context },
     ),
   });
+  registerReports(host, React, VisualizationBlock, rowsFromDataFrame);
 }
 
 export function deactivate() {

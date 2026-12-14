@@ -178,8 +178,17 @@ def summarize(
         }
 
     suite = load_suite_manifest(Path(__file__).resolve().parent / "suite.json")
+    suite_summary = suite.public_summary()
+    # The suite manifest describes the default fixture, not the one selected by
+    # --dataset. Do not attribute a commerce run to the general regression seed.
+    if manifest.seed_version not in suite.subject.supporting_fixtures:
+        suite_summary["dataset"] = manifest.dataset_id
+    suite_summary["subject"]["supporting_fixtures"] = [
+        manifest.seed_version if item == "sqlite-seed-v1" else item
+        for item in suite.subject.supporting_fixtures
+    ]
     return {
-        "suite": suite.public_summary(),
+        "suite": suite_summary,
         "dataset": public_manifest_summary(manifest),
         "trials": len(records),
         "scored_trials": len(scored),

@@ -18,9 +18,11 @@ from .contracts import (
     VisualizationArtifactPayloadV2,
 )
 from .tool import VisualizationCreateTool
+from .reports import register_reports
 
 
 def register(host: BackendExtensionHost) -> None:
+    register_reports(host)
     host.tools.register(VisualizationCreateTool())
     host.artifacts.register(
         VISUALIZATION_ARTIFACT_TYPE,

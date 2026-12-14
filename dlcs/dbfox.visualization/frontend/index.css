@@ -463,3 +463,82 @@
   .dbfox-visualization__chart-actions button,
   .dbfox-visualization__error button { transition: none; }
 }
+
+/* Report editing keeps the Workbench's existing surfaces and chart renderer. */
+.dbfox-compose {
+  align-content: start;
+  min-height: 0;
+  font-size: var(--ui-font-body);
+}
+
+.dbfox-compose__line, .dbfox-compose__tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dbfox-compose__line > span, .dbfox-compose__source {
+  color: var(--color-text-secondary);
+  font-size: var(--ui-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.dbfox-compose__line > span { margin-inline-end: auto; }
+
+.dbfox-compose :is(input, select, button, textarea) {
+  border: 1px solid var(--color-border);
+  background: var(--surface-panel);
+  border-radius: var(--radius-control);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--ui-font-caption);
+  min-height: var(--density-control-height-sm);
+  padding-inline: 8px;
+  max-width: 100%;
+}
+
+.dbfox-compose :is(button, select, summary) { cursor: pointer; }
+.dbfox-compose :is(button, select):disabled { cursor: default; opacity: .45; }
+.dbfox-compose button:not(:disabled):hover { background: var(--color-primary-soft); }
+.dbfox-compose :is(input, select, button, textarea, summary):focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.dbfox-compose .dbfox-compose__title {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--ui-font-title);
+  border-color: transparent;
+  background: transparent;
+  padding-inline: 0;
+}
+
+.dbfox-compose .dbfox-compose__title:hover { border-color: var(--color-border); }
+.dbfox-compose__line > select { max-width: min(220px, 100%); }
+.dbfox-compose__line > button:last-child {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.dbfox-compose__part {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 4px;
+}
+
+.dbfox-compose__tools { justify-content: end; gap: 4px; }
+.dbfox-compose__tools > button { color: var(--color-text-secondary); background: transparent; border-color: transparent; }
+.dbfox-compose__part strong { overflow-wrap: anywhere; }
+.dbfox-compose__note { display: grid; gap: 6px; }
+.dbfox-compose__note textarea { padding-block: 10px; resize: vertical; min-width: 0; }
+.dbfox-compose__source { border-top: 1px solid var(--color-border); padding-top: 12px; overflow-wrap: anywhere; }
+
+@container (max-width: 580px) {
+  .dbfox-compose .dbfox-visualization__grid { grid-template-columns: minmax(0, 1fr); }
+}

@@ -1,4 +1,5 @@
 import { registerWorkbookPreview } from "./workbook.js";
+import { registerPublishedWindow } from "./published-window.js";
 import { registerTabularFilePreview } from "./tabular-file.js";
 
 const DLC_ID = "dbfox.data";
@@ -1096,6 +1097,7 @@ export function register(extensionHost) {
     parsePayload: (payload) => payload,
     render: renderSourceSqlArtifact,
   });
+  registerPublishedWindow(host, React, ResultGrid);
 }
 
 export function deactivate() {

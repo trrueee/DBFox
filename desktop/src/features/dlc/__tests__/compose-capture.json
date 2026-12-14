@@ -1,0 +1,473 @@
+{
+  "open": {
+    "report_id": "7b5108a163d40d38216ab638f00caac81200d5f3ee7d17040e94166a6d16d5be",
+    "artifact_id": "artifact_0c18aefdd6644f64bc67c7de67e1b496",
+    "artifact_version": 1,
+    "session_id": "b212e36d-afbb-4e8b-b50d-aced33281a54",
+    "project_id": "ec257323-634c-41f7-832e-0b3548544b16",
+    "run_id": "run_7173bbf9277b40b3a2cfa3797ba40818",
+    "binding": "38b8c2ebc24a54b9ae12c9123bfe3da81b66413b1a8bf28b0f0b10d531c6c9f2",
+    "revision": 0,
+    "head": 0,
+    "based_on": 0,
+    "saved_at": null,
+    "saved_read_id": null,
+    "design": {
+      "title": "结果分析",
+      "columns": 2,
+      "parts": [
+        "n0",
+        "rows"
+      ],
+      "selection": null,
+      "note": ""
+    },
+    "catalog": [
+      {
+        "id": "rows",
+        "span": 1,
+        "kind": "table",
+        "title": "明细",
+        "description": null,
+        "fields": [
+          "day",
+          "dept",
+          "cents",
+          "rowkey",
+          "large"
+        ],
+        "limit": 22
+      },
+      {
+        "id": "note",
+        "span": 1,
+        "kind": "text",
+        "title": "备注",
+        "text": "用户备注",
+        "tone": "neutral"
+      },
+      {
+        "id": "n0",
+        "span": 1,
+        "kind": "metric",
+        "label": "day · 非空数",
+        "field": "day",
+        "value": null,
+        "aggregation": "count",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "n1",
+        "span": 1,
+        "kind": "metric",
+        "label": "dept · 非空数",
+        "field": "dept",
+        "value": null,
+        "aggregation": "count",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "n2",
+        "span": 1,
+        "kind": "metric",
+        "label": "cents · 非空数",
+        "field": "cents",
+        "value": null,
+        "aggregation": "count",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "s2",
+        "span": 1,
+        "kind": "metric",
+        "label": "cents · 按整数合计",
+        "field": "cents",
+        "value": null,
+        "aggregation": "sum",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "bar_0_2",
+        "span": 1,
+        "kind": "chart",
+        "title": "柱形 · day / cents",
+        "description": null,
+        "grammar": "vega-lite",
+        "spec": {
+          "data": {
+            "name": "dbfox_source"
+          },
+          "mark": {
+            "type": "bar",
+            "tooltip": true
+          },
+          "encoding": {
+            "x": {
+              "field": "day",
+              "type": "nominal",
+              "sort": null
+            },
+            "y": {
+              "field": "cents",
+              "type": "quantitative"
+            }
+          }
+        },
+        "min_height": 280
+      },
+      {
+        "id": "line_0_2",
+        "span": 1,
+        "kind": "chart",
+        "title": "折线 · day / cents",
+        "description": null,
+        "grammar": "vega-lite",
+        "spec": {
+          "data": {
+            "name": "dbfox_source"
+          },
+          "mark": {
+            "type": "line",
+            "tooltip": true
+          },
+          "encoding": {
+            "x": {
+              "field": "day",
+              "type": "nominal",
+              "sort": null
+            },
+            "y": {
+              "field": "cents",
+              "type": "quantitative"
+            }
+          }
+        },
+        "min_height": 280
+      },
+      {
+        "id": "bar_3_2",
+        "span": 1,
+        "kind": "chart",
+        "title": "柱形 · rowkey / cents",
+        "description": null,
+        "grammar": "vega-lite",
+        "spec": {
+          "data": {
+            "name": "dbfox_source"
+          },
+          "mark": {
+            "type": "bar",
+            "tooltip": true
+          },
+          "encoding": {
+            "x": {
+              "field": "rowkey",
+              "type": "nominal",
+              "sort": null
+            },
+            "y": {
+              "field": "cents",
+              "type": "quantitative"
+            }
+          }
+        },
+        "min_height": 280
+      },
+      {
+        "id": "line_3_2",
+        "span": 1,
+        "kind": "chart",
+        "title": "折线 · rowkey / cents",
+        "description": null,
+        "grammar": "vega-lite",
+        "spec": {
+          "data": {
+            "name": "dbfox_source"
+          },
+          "mark": {
+            "type": "line",
+            "tooltip": true
+          },
+          "encoding": {
+            "x": {
+              "field": "rowkey",
+              "type": "nominal",
+              "sort": null
+            },
+            "y": {
+              "field": "cents",
+              "type": "quantitative"
+            }
+          }
+        },
+        "min_height": 280
+      },
+      {
+        "id": "n3",
+        "span": 1,
+        "kind": "metric",
+        "label": "rowkey · 非空数",
+        "field": "rowkey",
+        "value": null,
+        "aggregation": "count",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "n4",
+        "span": 1,
+        "kind": "metric",
+        "label": "large · 非空数",
+        "field": "large",
+        "value": null,
+        "aggregation": "count",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      },
+      {
+        "id": "s4",
+        "span": 1,
+        "kind": "metric",
+        "label": "large · 按整数合计",
+        "field": "large",
+        "value": null,
+        "aggregation": "sum",
+        "format": "integer",
+        "unit": null,
+        "emphasis": "neutral"
+      }
+    ],
+    "read": {
+      "representation_type": "dbfox.dataframe.v1",
+      "representation_version": 1,
+      "operation": "page",
+      "payload": {
+        "fields": [
+          {
+            "key": "field_0",
+            "name": "day",
+            "type": "string",
+            "nullable": true,
+            "semantic_type": null,
+            "unit": null,
+            "values": [
+              "2026-10-01",
+              "2026-10-02",
+              "2026-10-03",
+              "2026-10-04",
+              "2026-10-05",
+              "2026-10-06",
+              "2026-10-07",
+              "2026-10-08",
+              "2026-10-09",
+              "2026-10-10",
+              "2026-10-11",
+              "2026-10-12",
+              "2026-10-13",
+              "2026-10-14",
+              "2026-10-15",
+              "2026-10-16",
+              "2026-10-17",
+              "2026-10-18",
+              "2026-10-19",
+              "2026-10-20",
+              "2026-10-21",
+              "2026-10-22"
+            ]
+          },
+          {
+            "key": "field_1",
+            "name": "dept",
+            "type": "string",
+            "nullable": true,
+            "semantic_type": null,
+            "unit": null,
+            "values": [
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西",
+              "东",
+              "西"
+            ]
+          },
+          {
+            "key": "field_2",
+            "name": "cents",
+            "type": "string",
+            "nullable": true,
+            "semantic_type": null,
+            "unit": null,
+            "values": [
+              "1",
+              "2",
+              "3",
+              "4",
+              "5",
+              "6",
+              "7",
+              "8",
+              "9",
+              "10",
+              "11",
+              "12",
+              "13",
+              "14",
+              "15",
+              "16",
+              "17",
+              "18",
+              "19",
+              "20",
+              "21",
+              null
+            ]
+          },
+          {
+            "key": "field_3",
+            "name": "rowkey",
+            "type": "string",
+            "nullable": true,
+            "semantic_type": null,
+            "unit": null,
+            "values": [
+              "0001",
+              "0002",
+              "0003",
+              "0004",
+              "0005",
+              "0006",
+              "0007",
+              "0008",
+              "0009",
+              "0010",
+              "0011",
+              "0012",
+              "0013",
+              "0014",
+              "0015",
+              "0016",
+              "0017",
+              "0018",
+              "0019",
+              "0020",
+              "0021",
+              "0022"
+            ]
+          },
+          {
+            "key": "field_4",
+            "name": "large",
+            "type": "string",
+            "nullable": true,
+            "semantic_type": null,
+            "unit": null,
+            "values": [
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993",
+              "9007199254740993"
+            ]
+          }
+        ],
+        "page": 1,
+        "page_size": 500,
+        "row_count": 22,
+        "has_next_page": false,
+        "latency_ms": 0,
+        "source_truncated": false
+      },
+      "consistency": "live_reexecution",
+      "original_observed_at": "2026-12-14T00:37:08.379778+00:00",
+      "read_at": "2026-12-14T00:37:08.690380+00:00",
+      "read_id": "read_4a659ab86cf649ae80162c71fc5e903e",
+      "source_version": "1:1",
+      "source_fingerprint": "query_3ec55d9aef88ec2fffabbbe008b03688830b306e3fc134ce6f4117a90332f1f9",
+      "warnings": [],
+      "notices": [
+        "Re-executed the immutable SQL source against the current database."
+      ]
+    }
+  },
+  "first": {
+    "revision": 1,
+    "head": 1,
+    "saved_at": "2026-12-14T00:37:08.792483+00:00",
+    "saved_read_id": "read_4d44f164d2c34b028a560a24afb640bf",
+    "design": {
+      "title": "结果分析",
+      "columns": 2,
+      "parts": [
+        "s2",
+        "rows"
+      ],
+      "selection": null,
+      "note": ""
+    }
+  },
+  "second": {
+    "revision": 2,
+    "head": 2,
+    "based_on": 1,
+    "saved_at": "2026-12-14T00:37:08.851088+00:00",
+    "saved_read_id": "read_1f8d473bfee24bf3843e54a5cd01aeda",
+    "design": {
+      "title": "按部门复核",
+      "columns": 1,
+      "parts": [
+        "bar_0_2",
+        "s2",
+        "note"
+      ],
+      "selection": {
+        "column": 1,
+        "row": 0
+      },
+      "note": "金额按分"
+    }
+  }
+}

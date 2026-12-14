@@ -59,7 +59,6 @@ export default defineConfig(({ command }) => ({
       allow: [
         searchForWorkspaceRoot(import.meta.dirname),
         ...productModuleRoots.map((root) => path.join(root, "frontend")),
-        path.resolve(import.meta.dirname, "../dlcs/dbfox.ecommerce/frontend"),
       ],
     },
     watch: {

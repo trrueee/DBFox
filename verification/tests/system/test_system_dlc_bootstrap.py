@@ -326,17 +326,23 @@ def test_release_builder_emits_exact_first_party_capability_package_pins(
     assert "visualization_create" in {item.tool.name for item in snapshot.tools}
 
 
-def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, db_session, client):
+@pytest.mark.parametrize(("retired_id", "artifact_type"), (
+    ("dbfox.music", "dbfox.music.score_revision"),
+    ("dbfox.ecommerce", "dbfox.ecommerce.target_comparison"),
+))
+def test_upgrade_retires_modules_without_erasing_history(
+    tmp_path, monkeypatch, db_session, client, retired_id, artifact_type,
+):
     from engine.agent.repositories.session import SessionRepository
     from engine.models import AgentArtifactRecord, Project
 
     key_path = tmp_path / "release-key.pem"
     write_keypair(key_path, password=None)
     old_bundle = tmp_path / "old-system-dlcs"
-    retired_source = tmp_path / "legacy-music"
+    retired_source = tmp_path / "legacy-package"
     (retired_source / "backend").mkdir(parents=True)
     manifest = read_manifest_template(WORKSPACE_DLC_SOURCE)
-    manifest.update(id="dbfox.music", permissions=[], entrypoints={"backend": "backend/entry.py"})
+    manifest.update(id=retired_id, permissions=[], entrypoints={"backend": "backend/entry.py"})
     (retired_source / "manifest.template.json").write_text(json.dumps(manifest), encoding="utf-8")
     (retired_source / "backend" / "entry.py").write_text("def register(host):\n    pass\n", encoding="utf-8")
     old_manifest = build_system_dlc_bundle(
@@ -351,15 +357,15 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     old_snapshot = initialize_runtime_snapshot(
         storage_root, system_dlc_dir=old_bundle, system_dlc_manifest=old_manifest
     )
-    assert {"dbfox.music"} <= {item.dlc_id for item in old_snapshot.active_dlcs}
+    assert {retired_id} <= {item.dlc_id for item in old_snapshot.active_dlcs}
     registry = InstalledDlcRegistry(storage_root)
-    music_record = registry.get_installed_dlc("dbfox.music")
-    assert music_record is not None and music_record.desired_enabled
-    music_data = storage_root / "data" / "dbfox.music" / "state.sqlite3"
-    music_data.parent.mkdir(parents=True, exist_ok=True)
-    music_data.write_bytes(b"historical private data")
-    original_music_data = music_data.read_bytes()
-    archive = old_bundle / "dbfox.music.dbfox-dlc"
+    legacy_record = registry.get_installed_dlc(retired_id)
+    assert legacy_record is not None and legacy_record.desired_enabled
+    legacy_data = storage_root / "data" / retired_id / "state.sqlite3"
+    legacy_data.parent.mkdir(parents=True, exist_ok=True)
+    legacy_data.write_bytes(b"historical private data")
+    original_legacy_data = legacy_data.read_bytes()
+    archive = old_bundle / f"{retired_id}.dbfox-dlc"
     release_key = SystemDlcBundleManifest.model_validate_json(old_manifest.read_text(encoding="utf-8"))
     DlcTrustStore(storage_root=storage_root).add_trusted_key(release_key.publisher_public_key)
 
@@ -372,14 +378,16 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
         idempotency_key="historical-run", llm_credential_id=None, api_base=None,
         model_name=None, request_payload={},
     )
-    artifact_type = "dbfox.music.score_revision"
+    historical_payload = ({"status": "blocked", "request": {"metric_label": "Sales"},
+                "sources": [], "issues": [], "findings": [], "limitations": []}
+               if retired_id == "dbfox.ecommerce" else {
+                   "scoreId": "score-1", "revision": 1, "contentHash": "sha256:" + "0" * 64,
+                   "title": "Historical score", "tempo": 120, "key": "C", "meter": "4/4", "measureCount": 1,
+               })
     db_session.add(AgentArtifactRecord(
-        id="historical-score", run_id=run.run_id, session_id=conversation.id,
+        id="historical-result", run_id=run.run_id, session_id=conversation.id,
         type=artifact_type, title="Historical score", summary="Saved by the old app",
-        payload_json=json.dumps({
-            "scoreId": "score-1", "revision": 1, "contentHash": "sha256:" + "0" * 64,
-            "title": "Historical score", "tempo": 120, "key": "C", "meter": "4/4", "measureCount": 1,
-        }),
+        payload_json=json.dumps(historical_payload),
         presentation_json="{}",
     ))
     db_session.commit()
@@ -390,12 +398,12 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     assert {item.dlc_id for item in upgraded.active_dlcs} == {
         "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
-    assert "dbfox.music" in upgraded.retired_dlc_ids
+    assert retired_id in upgraded.retired_dlc_ids
     assert "dbfox.ecommerce" in upgraded.retired_dlc_ids
     assert upgraded.activation_failures == ()
     assert not any(item.owner_id in upgraded.retired_dlc_ids for item in upgraded.tools)
-    assert registry.get_installed_dlc("dbfox.music") == music_record
-    assert music_data.read_bytes() == original_music_data
+    assert registry.get_installed_dlc(retired_id) == legacy_record
+    assert legacy_data.read_bytes() == original_legacy_data
 
     listed = client.get("/api/v1/dlcs")
     assert listed.status_code == 410
@@ -404,12 +412,12 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     assert {item["dlc_id"] for item in activation.json()["active_dlcs"] if item["builtin"]} == {
         "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
-    assert music_record.selected_digest not in {
+    assert legacy_record.selected_digest not in {
         item["package_digest"] for item in activation.json()["active_dlcs"]
     }
     paths = (
-        ("get", "/api/v1/dlcs/dbfox.music", None),
-        ("post", "/api/v1/dlcs/dbfox.music/enable", {}),
+        ("get", f"/api/v1/dlcs/{retired_id}", None),
+        ("post", f"/api/v1/dlcs/{retired_id}/enable", {}),
         ("post", "/api/v1/dlcs/packages/inspect", {"archive_path": str(archive)}),
         ("post", "/api/v1/dlcs/install", {"archive_path": str(archive)}),
     )
@@ -424,8 +432,9 @@ def test_upgrade_retires_modules_without_erasing_history(tmp_path, monkeypatch, 
     assert [(item["type"], item["summary"]) for item in artifacts.json()] == [
         (artifact_type, "Saved by the old app"),
     ]
+    assert artifacts.json()[0]["payload"] == historical_payload
     views = client.get(
-        "/api/v1/artifacts/historical-score/representations",
+        "/api/v1/artifacts/historical-result/representations",
         params={"session_id": conversation.id},
     )
     assert views.status_code == 200

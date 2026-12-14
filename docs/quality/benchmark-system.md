@@ -32,7 +32,8 @@ verification/bench/
 ├── capabilities/
 │   └── dbfox_data/
 │       ├── direct/                  # operations/resources/catalog, no LLM
-│       └── agent/                   # 60-case Data agent dataset/scorer/runtime
+│       ├── agent/                   # Data agent datasets/scorer/runtime
+│       └── commerce/                # commerce SQL + Artifact regression, no LLM
 └── composition/
     └── data_workspace/              # one Run, two frozen capability resources
 ```
@@ -83,6 +84,14 @@ Data scorer 校准、离线 replay 和真实 Provider 重复运行仍由该 capa
 
 后续 Composition suite 只在具有真实数据集、资源组合和 scorer 时创建，不增加空目录或占位 Runner。Composition scorer 负责最终目标、跨能力 handoff、Artifact lineage 和 authority，不能把单 DLC 的领域规则复制到 Framework。
 
+### 3.7 `capability.dbfox_data.commerce`
+
+使用同一份[公开电商开发集](../../verification/bench/capabilities/dbfox_data/agent/datasets/commerce-v1.json)，分别验证数据执行与未来的 Agent 行为。它不是隐藏测试集，也不创建电商 DLC。统计口径包含本地时间与 UTC 边界、订单/退款粒度、收支与原单净额、跨表放大以及文本 SKU。SKU 用例显式要求精确文本比较，不能将数值 7 当作 `0007`。真实 Provider 与确定性执行共用仓库内固定白名单种子，拒绝未知 `seed_version`。
+
+确定性执行使用桌面 SQL 控制台的鉴权 HTTP 接口、只读校验、查询、安全工件、结果工件及表格实时重读，以手工预期行独立核对黄金 SQL。每条查询检查跨项目与缺失令牌的拒绝行为，以及源文件的前后摘要。SKU 用例额外从第二个数据库查询库存，**只由评测端 Python** 按文本键合并两组结果，区分零库存与未找到库存；这不验证原生跨库查询。每轮在独立项目和新源库上重建样本。结果按用例计分，不以请求数为分母。
+
+不启动桌面或完整应用生命周期，不读取模型凭据，不衡量模型能力。若单独运行真实 Agent 对照，使用原有 `capability.dbfox_data.agent` 加参数 `--dataset verification/bench/capabilities/dbfox_data/agent/datasets/commerce-v1.json`。该对照只使用订单库，不含第二个库存库或评测端合并。原始 60 题与电商题须分开报告，重复运行不能当成不同样本。
+
 ## 4. Tests 与 Bench
 
 ```text
@@ -110,6 +119,9 @@ python -m verification.bench run core.authority.scripted
 
 # 不经过 LLM 的 Data DirectBench
 python -m verification.bench run capability.dbfox_data.direct
+
+# 电商开发集：固定 SQL 经正式接口执行，非模型成绩
+python -m verification.bench run capability.dbfox_data.commerce --repetitions 3
 
 # Core + Data + Workspace 的真实组合链
 python -m verification.bench run composition.data_workspace.scripted

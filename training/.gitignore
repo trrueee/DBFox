@@ -1,0 +1,4 @@
+/datasets/
+/checkpoints/
+/runs/
+__pycache__/

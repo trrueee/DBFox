@@ -428,6 +428,13 @@ DataSource mapper 或 requested-resource fallback。`SchemaInventory` 与 `SyncR
 检索，不复制 legacy FTS fallback 链。Legacy Core Catalog 暂时只服务默认启用的旧 Data composition，
 删除条件是 Preview/Result/Backup/Restore 完成迁移并切换 production snapshot。
 
+`schema_search` v2 的数据库搜索在同一只读快照中核对授权句柄、来源代次与 Catalog 修订，
+一次处理至多四条查询。库更换或目录在读取期间刷新时拒绝交付旧批次。按数据库筛选表与列，
+在本地 SQLite 中先按限定名、对象名、完整注释、去分隔符标识符、词项子串分级，再稳定排序和取前 K。
+下划线不作任意字符；中英文别称须存在于名称或注释，不推断同义词。返回命中字段和理由，
+不传回原始注释。`score` 仅用于同批相对排序，不是置信度。文件数据集仍按原有列名规则检索。
+这是有界输出，不是固定查询开销；没有增加全文索引或数据库迁移。
+
 第八步已迁移结构化 `data_preview`。System Data Tool 先从 Data-owned catalog 精确解析表与列，未初始化、
 未知或歧义对象直接拒绝；projection/filter/order identifier 必须属于同一 DatabaseResource 的 catalog。
 SQL 只由 Data-owned `build_select` 生成，operator 来自封闭枚举，value 只以 `dbfox_pN` 参数进入现有

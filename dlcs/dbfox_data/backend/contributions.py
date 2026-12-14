@@ -53,6 +53,8 @@ from .artifact_contracts import (
 from .store import DataStateStore
 from .connection import DataConnectionBoundary
 from .backup import DataBackupService
+from .catalog_knowledge import operations as knowledge_operations
+from .catalog_pack import pack_operation
 from .catalog_tools import (
     CatalogOverviewTool,
     CatalogRefreshTool,
@@ -62,7 +64,10 @@ from .catalog_tools import (
 )
 from .tools import SqlExecuteReadonlyTool, SqlValidateTool
 from .preview_tool import DataPreviewTool
+from .dataset_reconcile import DatasetReconcileTool
+from .dataset_compute import compute_operations
 from .result_tool import DatasetMaterializeTool, ResultInspectTool, ResultProfileTool
+from .published_window import save_operation
 from .result_view import DataResultRepresentation
 from .tool_contracts import (
     CatalogOverviewOutput,
@@ -155,6 +160,7 @@ def register(host: BackendExtensionHost) -> None:
     host.tools.register(ResultInspectTool(result_representation))
     host.tools.register(ResultProfileTool(result_representation))
     host.tools.register(DatasetMaterializeTool(result_representation, connection))
+    host.tools.register(DatasetReconcileTool(store, connection))
     host.agent_guidance.register(CapabilityGuidanceSpec(
         id="workbook_analysis",
         version="1",
@@ -576,10 +582,14 @@ def register(host: BackendExtensionHost) -> None:
             scope="project",
             credential_references=_profile_credential_references,
         ),
+        *compute_operations(store),
+        save_operation(store),
         DlcOperationSpec(name="profiles.delete", input_model=ProfileIdInput, output_model=DeleteOutput, handler=delete_profile, scope="project"),
         DlcOperationSpec(name="databases.add", input_model=AddDatabaseInput, output_model=DatabaseResource, handler=add_database, scope="project"),
         DlcOperationSpec(name="databases.update", input_model=UpdateDatabaseInput, output_model=DatabaseResource, handler=update_database, scope="project"),
         DlcOperationSpec(name="databases.delete", input_model=DatabaseIdInput, output_model=DeleteOutput, handler=delete_database, scope="project"),
+        pack_operation(),
+        *knowledge_operations(store),
         DlcOperationSpec(name="catalog.overview", input_model=DatabaseIdInput, output_model=CatalogOverviewOutput, handler=catalog_overview, scope="project"),
         DlcOperationSpec(name="catalog.tables", input_model=SchemaListInput, output_model=SchemaListOutput, handler=catalog_tables, scope="project"),
         DlcOperationSpec(name="catalog.table", input_model=CatalogTableInput, output_model=CatalogTableDetail, handler=catalog_table, scope="project"),

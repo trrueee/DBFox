@@ -19,16 +19,22 @@ from .connection_primitives import existing_regular_file
 from .contracts import (
     BackupRecord,
     ConnectionProfile,
+    ComputeBundleSource,
+    ComputeResultSource,
     DatabaseHandle,
     DatabaseResource,
     FileDatasetHandle,
     ProfileWithDatabases,
+    ManagedDatasetSource,
+    ReconciledDatasetSource,
     ResultDatasetSource,
 )
+from . import catalog_knowledge
 from .inventory import SchemaInventory, SyncResult
 from .resource_kind import DATABASE_RESOURCE_KIND
 
 
+MAX_CATALOG_TOKENS = 32
 _NETWORK_PROVIDERS = frozenset({"mysql", "postgresql"})
 _FILE_DATASET_ID = re.compile(r"(?:wb|tab|dataset)_[a-f0-9]{32}")
 _SNAPSHOT_FILE = re.compile(r"dataset_[a-f0-9]{32}(?:\.duckdb|\.[a-f0-9]{32}\.(?:tmp(?:\.wal)?|parquet))")
@@ -213,6 +219,14 @@ class DataStateStore:
                     updated_at TEXT NOT NULL,
                     UNIQUE(connection_profile_id, database_name)
                 );
+                CREATE TABLE IF NOT EXISTS published_window_settings (
+                    artifact_id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    database_id TEXT NOT NULL REFERENCES database_resources(id) ON DELETE CASCADE,
+                    binding_sha256 TEXT NOT NULL,
+                    revision INTEGER NOT NULL CHECK(revision > 0),
+                    selection TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS ix_database_resources_profile
                     ON database_resources(connection_profile_id, created_at, id);
                 """
@@ -373,6 +387,7 @@ class DataStateStore:
                         connection.execute("INSERT INTO file_datasets SELECT id, session_id, project_id, handle_json FROM workbook_datasets")
                         connection.execute("DROP TABLE workbook_datasets")
                     connection.execute("PRAGMA user_version = 6")
+            catalog_knowledge.initialize(connection)
 
     @staticmethod
     def _profile(row: sqlite3.Row) -> ConnectionProfile:
@@ -866,79 +881,141 @@ class DataStateStore:
     def search_catalog(
         self,
         database_id: str,
+        queries: list[tuple[str, tuple[str, ...]]],
+        limit: int,
+        *,
+        expected_resource_version: str,
+    ) -> tuple[int, list[list[dict[str, Any]]]]:
+        """Search the whole batch against one authorized revision, not one per term."""
+        workbook = self.get_file_dataset(database_id)
+        if workbook is not None:
+            if workbook.scope_version != expected_resource_version:
+                raise ValueError("Dataset resource version changed")
+            return 1, [
+                [{"type": "column", "schema_name": "main", "table_name": "data",
+                  "column_name": c.name, "name": "data." + c.name, "score": 1.0,
+                  "reasons": ["catalog_name_match"], "matched_fields": ["column_name"]}
+                 for c in workbook.columns if any(t in c.name.casefold() for t in tokens)][:limit]
+                for _, tokens in queries
+            ]
+
+        def revision(connection: sqlite3.Connection) -> int:
+            row = connection.execute(
+                """
+                SELECT d.catalog_revision, d.catalog_source_version
+                  FROM database_resources d
+                  JOIN connection_profiles p ON p.id = d.connection_profile_id
+                 WHERE d.id = ? AND d.status = 'active' AND p.status = 'active'
+                   AND (p.connection_generation || ':' || d.resource_generation) = ?
+                """,
+                (database_id, expected_resource_version),
+            ).fetchone()
+            if row is None:
+                raise ValueError("Database resource version is unavailable")
+            return int(row["catalog_revision"]) if row["catalog_source_version"] == expected_resource_version else 0
+
+        with self._connect() as connection:
+            connection.execute("BEGIN")
+            current = revision(connection)
+            if not current:
+                return 0, [[] for _ in queries]
+            epoch = catalog_knowledge.clock(connection, database_id)
+            batches = []
+            for query, tokens in queries:
+                results = self._rank_catalog(connection, database_id, query, tokens, limit)
+                if epoch is not None:
+                    # Confirmed aliases outrank normalized names, not exact physical names.
+                    results = catalog_knowledge.rank_with_aliases(
+                        connection, database_id, query, results, limit, 3 * (1 + 7 * MAX_CATALOG_TOKENS),
+                    )
+                batches.append(results)
+            connection.commit()
+            # A refresh or rebind may have committed while we read a WAL snapshot.
+            if (revision(connection) != current
+                    or epoch != catalog_knowledge.clock(connection, database_id)):
+                raise ValueError("Catalog changed during search")
+            return current, batches
+
+    @staticmethod
+    def _rank_catalog(
+        connection: sqlite3.Connection,
+        database_id: str,
+        query: str,
         tokens: tuple[str, ...],
         limit: int,
     ) -> list[dict[str, Any]]:
-        workbook = self.get_file_dataset(database_id)
-        if workbook is not None:
-            return [{"type": "column", "schema_name": "main", "table_name": "data",
-                     "column_name": c.name, "name": "data." + c.name, "score": 1.0,
-                     "reasons": ["catalog_name_match"], "matched_fields": ["column_name"]}
-                    for c in workbook.columns if any(t.casefold() in c.name.casefold() for t in tokens)][:limit]
         if not tokens:
             return []
-        token_patterns = tuple(f"%{token.casefold()}%" for token in tokens)
-        table_clauses = " OR ".join(
-            "lower(t.table_name || ' ' || coalesce(t.comment, '')) LIKE ?"
-            for _ in tokens
+        # The only generated SQL fragments are internal parameter names. INSTR
+        # treats underscores literally. Never alphabetically truncate before scoring.
+        params = {f"word{i}": token for i, token in enumerate(tokens)}
+        where = " OR ".join(f"instr(leaf, :{p}) OR instr(note, :{p})" for p in params)
+        # Only complete normalized identifiers bridge snake/kebab/camel case.
+        normalized = ":compact <> '' AND replace(replace(leaf, '_', ''), '-', '') = :compact"
+        # No token scores above 7. Keep exact tiers comparable across a batch.
+        weights = " + ".join(
+            f"""(CASE WHEN leaf = :{p} THEN 6 WHEN instr(leaf, :{p}) THEN 4
+                      WHEN instr(note, :{p}) THEN 1 ELSE 0 END
+                 + (column_name IS NOT NULL AND lower(table_name) = :{p}))"""
+            for p in params
         )
-        column_clauses = " OR ".join(
-            "lower(c.column_name || ' ' || coalesce(c.comment, '')) LIKE ?"
-            for _ in tokens
-        )
-        candidate_limit = min(limit * 3, 60)
-        with self._connect() as connection:
-            table_rows = connection.execute(
-                f"""
+        rows = connection.execute(
+            f"""
+            WITH objects AS (
                 SELECT 'table' AS type, t.schema_name, t.table_name,
-                       NULL AS column_name, t.table_name AS name, t.comment
+                       NULL AS column_name, t.table_name AS name,
+                       lower(t.table_name) AS leaf, lower(coalesce(t.comment, '')) AS note
                   FROM catalog_tables t
-                 WHERE t.database_resource_id = ? AND ({table_clauses})
-                 ORDER BY t.schema_name, t.table_name
-                 LIMIT ?
-                """,
-                (database_id, *token_patterns, candidate_limit),
-            ).fetchall()
-            column_rows = connection.execute(
-                f"""
-                SELECT 'column' AS type, t.schema_name, t.table_name,
-                       c.column_name,
-                       t.table_name || '.' || c.column_name AS name,
-                       c.comment
-                  FROM catalog_columns c
-                  JOIN catalog_tables t ON t.id = c.table_id
-                 WHERE t.database_resource_id = ? AND ({column_clauses})
-                 ORDER BY t.schema_name, t.table_name, c.ordinal_position
-                 LIMIT ?
-                """,
-                (database_id, *token_patterns, candidate_limit),
-            ).fetchall()
-        ranked: list[dict[str, Any]] = []
-        for row in (*table_rows, *column_rows):
-            item = dict(row)
-            searchable = " ".join(
-                str(item.get(key) or "")
-                for key in ("name", "comment")
-            ).casefold()
-            name = str(item.get("name") or "").casefold()
-            name_hits = sum(token.casefold() in name for token in tokens)
-            text_hits = sum(token.casefold() in searchable for token in tokens)
-            item["score"] = float(name_hits * 3 + text_hits)
-            item["reasons"] = ["catalog_name_or_comment_match"]
-            item["matched_fields"] = [
-                "column_name" if item["type"] == "column" else "table_name"
-            ]
-            item.pop("comment", None)
-            ranked.append(item)
-        ranked.sort(
-            key=lambda item: (
-                -float(item["score"]),
-                str(item["type"]),
-                str(item["schema_name"]),
-                str(item["name"]),
+                 WHERE t.database_resource_id = :database
+                UNION ALL
+                SELECT 'column', t.schema_name, t.table_name, c.column_name,
+                       t.table_name || '.' || c.column_name,
+                       lower(c.column_name), lower(coalesce(c.comment, ''))
+                  FROM catalog_tables t JOIN catalog_columns c ON c.table_id = t.id
+                 WHERE t.database_resource_id = :database
+            ),
+            matches AS (
+                SELECT *, CASE
+                    WHEN lower(schema_name || '.' || name) = :query THEN 5
+                    WHEN lower(name) = :query OR leaf = :query THEN 4
+                    WHEN note = :query THEN 3
+                    WHEN {normalized} THEN 2
+                    ELSE 0 END AS tier
+                  FROM objects
             )
-        )
-        return ranked[:limit]
+            SELECT type, schema_name, table_name, column_name, name, note, tier,
+                   tier * :stride + ({weights}) AS score
+              FROM matches
+             WHERE ({where}) OR ({normalized})
+             ORDER BY score DESC, schema_name, name, type, table_name, column_name
+             LIMIT :cap
+            """,
+            {**params, "query": query.casefold(), "compact": "".join(tokens).replace("_", ""),
+             "database": database_id, "cap": limit, "stride": 1 + 7 * MAX_CATALOG_TOKENS},
+        ).fetchall()
+        ranked = []
+        for row in rows:
+            item = dict(row)
+            note, tier = item.pop("note"), item.pop("tier")
+            leaf = (item["column_name"] or item["table_name"]).casefold()
+            fields = []
+            if tier == 5:
+                fields.append("schema_name")
+            column = item["type"] == "column"
+            if column and (item["table_name"].casefold() in tokens or tier == 5):
+                fields.append("table_name")
+            if tier in (2, 4, 5) or any(token in leaf for token in tokens):
+                fields.append("column_name" if column else "table_name")
+            if any(token in note for token in tokens):
+                fields.append("comment")
+            item["matched_fields"] = fields
+            item["reasons"] = [{
+                5: "qualified_name", 4: "exact_name", 3: "exact_comment",
+                2: "normalized_name", 0: "literal_match",
+            }[tier]]
+            item["score"] = float(item["score"])
+            ranked.append(item)
+        return ranked
 
     def save_query_result(
         self,
@@ -1626,7 +1703,7 @@ class DataStateStore:
     @staticmethod
     def check_file_dataset(handle: FileDatasetHandle) -> None:
         files = [(handle.path, handle.file_sha256)]
-        if not isinstance(handle.source, ResultDatasetSource):
+        if not isinstance(handle.source, ManagedDatasetSource):
             if handle.source_path is None:
                 raise ValueError("Dataset source is unavailable")
             files.append((handle.source_path, handle.source.content_sha256))
@@ -1642,23 +1719,68 @@ class DataStateStore:
             if digest != expected:
                 raise ValueError("Dataset source or derived data has changed")
 
-    def _check_dataset_scope(self, handle: FileDatasetHandle) -> None:
-        for _ in range(8):
-            self.check_file_dataset(handle)
-            source = handle.source
-            if not isinstance(source, ResultDatasetSource):
+    def _check_dataset_scope(self, handle: FileDatasetHandle, *, publishing: bool = False) -> None:
+        # Check *every* parent even when a captured SQL result wraps a job.
+        edges = 0
+        checked: dict[str, int] = {}
+
+        def visit(handle: FileDatasetHandle, depth: int) -> None:
+            nonlocal edges
+            edges += 1
+            if depth >= 8 or edges > 32:
+                raise ValueError("Dataset provenance exceeds the allowed budget")
+            if checked.get(handle.id, -1) >= depth:
                 return
+            checked[handle.id] = depth
+            if depth or not publishing:
+                self.check_file_dataset(handle)
+            source = handle.source
+            if isinstance(source, ComputeBundleSource):
+                version = source.output_version(handle.project_id, handle.session_id)
+                if (handle.scope_version != version or handle.id != "dataset_" + version[:32]
+                        or not handle.compute_program
+                        or sha256(handle.compute_program.encode()).hexdigest() != source.program_sha256
+                        or len({item.resource.id for item in source.inputs}) != len(source.inputs)
+                        or len({item.alias for item in source.inputs}) != len(source.inputs)):
+                    raise ValueError("Computed dataset provenance is invalid")
+                for item in source.inputs:
+                    parent = self.get_file_dataset(item.resource.id)
+                    if (item.resource.kind != DATABASE_RESOURCE_KIND or parent is None
+                            or parent.project_id != handle.project_id or parent.session_id != handle.session_id
+                            or parent.scope_version != item.resource.version
+                            or parent.file_sha256 != item.input_sha256 or parent.row_count != item.input_rows):
+                        raise ValueError("Computation input is unavailable or changed")
+                    visit(parent, depth + 1)
+                return
+            if not isinstance(source, ManagedDatasetSource):
+                return
+            if source.resource.kind != DATABASE_RESOURCE_KIND:
+                raise ValueError("Dataset source kind is invalid")
             parent = self.get_file_dataset(source.resource.id)
+            if isinstance(source, ComputeResultSource):
+                if parent is None or parent.source != source.computation:
+                    raise ValueError("Computation origin has changed")
+            if isinstance(source, ReconciledDatasetSource):
+                version = source.output_version(handle.project_id, handle.session_id)
+                if (handle.scope_version != version or handle.id != "dataset_" + version[:32]
+                        or parent is None or not isinstance(parent.source, ResultDatasetSource)
+                        or parent.file_sha256 != source.input_sha256 or parent.row_count != source.input_rows
+                        or parent.source.sql_artifact_id != source.sql_artifact_id
+                        or parent.source.result_artifact_id != source.result_artifact_id
+                        or parent.source.query_fingerprint != source.query_fingerprint):
+                    raise ValueError("Reconciled dataset provenance is invalid")
             if parent is None:
                 database = self.resolve_project_database(handle.project_id, source.resource.id)
-                if database.scope_version != source.resource.version:
+                if (database.scope_version != source.resource.version
+                        or database.profile.status != "active" or database.database.status != "active"):
                     raise ValueError("Dataset source generation has changed")
                 return
             if (parent.session_id != handle.session_id or parent.project_id != handle.project_id
                     or parent.scope_version != source.resource.version):
                 raise ValueError("Dataset source is outside its authorized scope")
-            handle = parent
-        raise ValueError("Dataset provenance exceeds the allowed depth")
+            visit(parent, depth + 1)
+
+        visit(handle, 0)
 
     def publish_file_dataset(self, handle: FileDatasetHandle, temporary: Path) -> FileDatasetHandle:
         """Publish the closed file under the owner's existing SQLite write boundary."""
@@ -1666,17 +1788,29 @@ class DataStateStore:
         if (not _FILE_DATASET_ID.fullmatch(handle.id) or handle.path != root / f"{handle.id}.duckdb"
                 or temporary.parent != root or temporary.is_symlink()):
             raise ValueError("Dataset publication is outside owner storage")
+        if isinstance(handle.source, ReconciledDatasetSource):
+            self._check_dataset_scope(handle, publishing=True)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource)):
+                # Hold the writer fence across final generation and digest checks.
+                self._check_dataset_scope(handle, publishing=True)
             if db.execute("SELECT 1 FROM retired_dataset_sessions WHERE id = ?", (handle.session_id,)).fetchone():
                 raise ValueError("Dataset conversation has been retired")
             prior = db.execute("SELECT handle_json FROM file_datasets WHERE id = ?", (handle.id,)).fetchone()
             if prior is not None:
                 current = FileDatasetHandle.model_validate_json(prior[0])
+                if isinstance(handle.source, ManagedDatasetSource) and (
+                    current.scope_version != handle.scope_version or current.project_id != handle.project_id
+                    or current.session_id != handle.session_id or current.source != handle.source
+                    or current.compute_program != handle.compute_program
+                    or current.path != handle.path or current.id != handle.id
+                ):
+                    raise ValueError("Concurrent dataset publication has inconsistent provenance")
                 try:
                     self.check_file_dataset(current)
                 except ValueError:
-                    if isinstance(current.source, ResultDatasetSource):
+                    if isinstance(current.source, ManagedDatasetSource):
                         raise
                 else:
                     temporary.unlink(missing_ok=True)
@@ -1705,15 +1839,18 @@ class DataStateStore:
             pending = []
             for handle in remaining:
                 source = handle.source
-                if isinstance(source, ResultDatasetSource):
+                if isinstance(source, ComputeBundleSource):
+                    available = all(item.resource in authorized for item in source.inputs)
+                elif isinstance(source, ManagedDatasetSource):
                     available = source.resource in authorized
-                    if not available:
+                    if not available and isinstance(source, ResultDatasetSource):
                         try:
                             database = self.resolve_project_database(context.project_id, source.resource.id)
                         except KeyError:
                             pass
                         else:
-                            available = str(source.resource.version) == database.scope_version
+                            available = (str(source.resource.version) == database.scope_version
+                                         and database.profile.status == "active" and database.database.status == "active")
                 else:
                     available = ResourceScopeRef(kind=ATTACHMENT_RESOURCE_KIND, id=source.attachment_id,
                                                  version=source.content_sha256) in visible
@@ -1749,6 +1886,7 @@ class DataStateStore:
     def retire_session(self, session_id: str) -> None:
         with self._connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
+            db.execute("DELETE FROM published_window_settings WHERE session_id = ?", (session_id,))
             db.execute("INSERT OR IGNORE INTO retired_dataset_sessions VALUES (?)", (session_id,))
             rows = db.execute("SELECT id FROM file_datasets WHERE session_id = ?", (session_id,)).fetchall()
             db.execute("DELETE FROM file_datasets WHERE session_id = ?", (session_id,))

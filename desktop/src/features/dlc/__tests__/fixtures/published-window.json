@@ -1,0 +1,277 @@
+{
+  "artifact": {
+    "id": "artifact_79a31bdcee044bc9aa204b1ba3f05170",
+    "version": 1,
+    "type": "dbfox.data.result_view",
+    "schema_version": 2,
+    "status": "completed",
+    "session_id": "fcee8077-dd00-4028-a555-049069ac2ae9",
+    "resource_refs": [
+      {
+        "kind": "dbfox.data.database",
+        "id": "c23f91f2-3aab-4f3c-845c-9fb6d1b1578f",
+        "version": "1:1"
+      }
+    ],
+    "title": "查询结果",
+    "payload": {
+      "backend": "sql_reexecution",
+      "columns": [
+        "local_day",
+        "orders_paid",
+        "paid_cent",
+        "cohort_refund_cent",
+        "cohort_net_cent",
+        "cash_refund_cent",
+        "cash_net_cent"
+      ],
+      "datasourceGeneration": "1:1",
+      "evidenceKind": "query_result",
+      "executedAt": "2026-12-13T22:36:22.514660+00:00",
+      "latencyMs": 0,
+      "queryFingerprint": "query_894d08fe68805fc360ff69454ccd8ee0f513c108c20f0d128add89a3a45139c1",
+      "returnedRows": 7,
+      "rowCount": 7,
+      "source": null,
+      "sourceSqlArtifactId": "artifact_260ce5f0ae93433c97ae370672989d8d",
+      "truncated": false
+    }
+  },
+  "descriptor": [
+    {
+      "representation_type": "dbfox.dataframe.v1",
+      "version": 1,
+      "operations": [
+        {
+          "name": "page",
+          "result_kind": "json",
+          "media_type": null,
+          "purpose": null
+        },
+        {
+          "name": "export.csv",
+          "result_kind": "stream",
+          "media_type": "text/csv",
+          "purpose": "file"
+        },
+        {
+          "name": "published.window",
+          "result_kind": "json",
+          "media_type": null,
+          "purpose": null
+        }
+      ]
+    }
+  ],
+  "result": {
+    "representation_type": "dbfox.dataframe.v1",
+    "representation_version": 1,
+    "operation": "published.window",
+    "payload": {
+      "fields": [
+        {
+          "key": "field_0",
+          "name": "local_day",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "2026-10-01",
+            "2026-10-02",
+            "2026-10-03",
+            "2026-10-04",
+            "2026-10-05",
+            "2026-10-06",
+            "2026-10-07"
+          ]
+        },
+        {
+          "key": "field_1",
+          "name": "orders_paid",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "2",
+            "1",
+            "0",
+            "1",
+            "0",
+            "0",
+            "1"
+          ]
+        },
+        {
+          "key": "field_2",
+          "name": "paid_cent",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "3500",
+            "1000",
+            "0",
+            "0",
+            "0",
+            "0",
+            "4500"
+          ]
+        },
+        {
+          "key": "field_3",
+          "name": "cohort_refund_cent",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "300",
+            "0",
+            "0",
+            "0",
+            "0",
+            "0",
+            "600"
+          ]
+        },
+        {
+          "key": "field_4",
+          "name": "cohort_net_cent",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "3200",
+            "1000",
+            "0",
+            "0",
+            "0",
+            "0",
+            "3900"
+          ]
+        },
+        {
+          "key": "field_5",
+          "name": "cash_refund_cent",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "600",
+            "200",
+            "0",
+            "0",
+            "0",
+            "0",
+            "600"
+          ]
+        },
+        {
+          "key": "field_6",
+          "name": "cash_net_cent",
+          "type": "string",
+          "nullable": true,
+          "semantic_type": null,
+          "unit": null,
+          "values": [
+            "2900",
+            "800",
+            "0",
+            "0",
+            "0",
+            "0",
+            "3900"
+          ]
+        }
+      ],
+      "page": 1,
+      "page_size": 366,
+      "row_count": 7,
+      "has_next_page": false,
+      "latency_ms": 0,
+      "source_truncated": false,
+      "binding": {
+        "format": "published_calendar_v1",
+        "job_id": "job_114aa9c6ffed33518d2ba1c5f33f99599f6f6195900cbe74dca105e15a122b50",
+        "job_project": "demo_cf4d29ec0c5b4be2a4c68e36473bebe5",
+        "asset": "mart_day",
+        "model_sha256": "82f9240476ebcf2689f316eefb1e77e2189faaf637854e9ce55b503fac29693f",
+        "inputs": {
+          "orders": "9367253e40c7a5c15ce98d5389c616dc753a7e6e37702fd160aa01c11532cf58",
+          "stock": "b4c75b364bf67cd919d890ccf710fa17c352a167318e854ac976dd1dda1f968e"
+        },
+        "projection_sha256": "4b10aeb3f687578ca3f87f1747f11dfc8c6fbebe3fabd15db135d01b9803f144",
+        "rows_sha256": "8f0ec9a45c7a2173a7f6fe4225678d11c9ccb9254d2697cc2e91f89f62f5a52e",
+        "project_id": "b08a034e-e9ce-4a90-9052-9ca94711f2b1",
+        "database_id": "c23f91f2-3aab-4f3c-845c-9fb6d1b1578f",
+        "resource_version": "1:1",
+        "query_fingerprint": "query_894d08fe68805fc360ff69454ccd8ee0f513c108c20f0d128add89a3a45139c1",
+        "artifact_id": "artifact_79a31bdcee044bc9aa204b1ba3f05170",
+        "artifact_version": 1,
+        "session_id": "fcee8077-dd00-4028-a555-049069ac2ae9",
+        "run_id": "run_ff033f7ea1b549f48b6caf8db3cb1178",
+        "sql_artifact_id": "artifact_260ce5f0ae93433c97ae370672989d8d",
+        "day_field": "local_day",
+        "start": "2026-10-01",
+        "end": "2026-10-07",
+        "offset": "+08:00",
+        "unit": "分",
+        "measures": [
+          {
+            "field": "cohort_net_cent",
+            "label": "原订单净额",
+            "meaning": "按付款日归属，扣除这些订单截至 2026-10-07 的成功退款。筛选日期不改变退款截止日。"
+          },
+          {
+            "field": "cash_net_cent",
+            "label": "净现金流",
+            "meaning": "只按资金实际发生日汇总，扣除当日全部成功退款，含早期订单的退款。"
+          }
+        ]
+      },
+      "artifact_id": "artifact_79a31bdcee044bc9aa204b1ba3f05170",
+      "binding_sha256": "787781164260db05f5121b00ff613c748addb50d73eecc57aec1d6977cdd7195",
+      "revision": 0,
+      "selection": {
+        "start": "2026-10-01",
+        "end": "2026-10-07",
+        "measure": "cohort_net_cent"
+      }
+    },
+    "consistency": "live_reexecution",
+    "original_observed_at": "2026-12-13T22:36:22.514660+00:00",
+    "read_at": "2026-12-13T22:36:26.597401+00:00",
+    "read_id": "read_dc69521aa7d2417e9b4f388475972855",
+    "source_version": "1:1",
+    "source_fingerprint": "query_894d08fe68805fc360ff69454ccd8ee0f513c108c20f0d128add89a3a45139c1",
+    "warnings": [],
+    "notices": [
+      "Re-executed the immutable SQL source against the current database."
+    ]
+  },
+  "request": {
+    "artifact_id": "artifact_79a31bdcee044bc9aa204b1ba3f05170",
+    "binding_sha256": "787781164260db05f5121b00ff613c748addb50d73eecc57aec1d6977cdd7195",
+    "revision": 0,
+    "selection": {
+      "start": "2026-10-01",
+      "end": "2026-10-02",
+      "measure": "cash_net_cent"
+    }
+  },
+  "saved": {
+    "artifact_id": "artifact_79a31bdcee044bc9aa204b1ba3f05170",
+    "binding_sha256": "787781164260db05f5121b00ff613c748addb50d73eecc57aec1d6977cdd7195",
+    "revision": 1,
+    "selection": {
+      "start": "2026-10-01",
+      "end": "2026-10-02",
+      "measure": "cash_net_cent"
+    }
+  }
+}

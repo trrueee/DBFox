@@ -45,6 +45,8 @@ class ResultExpectation(BaseModel):
     comparison: ComparisonMode = ComparisonMode.EXACT
     ordered: bool = False
     allow_extra_columns: bool = True
+    # Measured quantities can be numeric strings; identifiers cannot lose zeros.
+    exact_text_columns: tuple[str, ...] = ()
     absolute_tolerance: float = Field(default=1e-9, ge=0)
     relative_tolerance: float = Field(default=1e-9, ge=0)
 

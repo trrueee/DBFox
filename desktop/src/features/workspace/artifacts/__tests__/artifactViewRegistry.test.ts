@@ -111,3 +111,26 @@ describe("Artifact View registry", () => {
     expect(views.map((view) => view.id)).toEqual(["core.dataframe.table"]);
   });
 });
+
+it("requires one descriptor with the exact operation, kind, type, scope and schema; preserves the table", () => {
+  const candidate: ArtifactViewContribution<unknown> = {
+    ...dataArtifactViews[0], id: "acme.detail", title: "Detail", priority: 75,
+    representationTypes: [DATAFRAME_REPRESENTATION_TYPE],
+    requiredOperation: { representationType: DATAFRAME_REPRESENTATION_TYPE, name: "detail", resultKind: "json" },
+  };
+  const list = [...allViews(), candidate];
+  const normal = { representation_type: DATAFRAME_REPRESENTATION_TYPE, version: 1,
+    operations: [{ name: "page", result_kind: "json" as const }] };
+  const extra = { ...normal, operations: [...normal.operations, { name: "detail", result_kind: "json" as const }] };
+  expect(matchingArtifactViews(result, [extra], "workspace", list).map((v) => v.id))
+    .toEqual(["core.dataframe.table", "acme.detail", "dbfox.data.source-sql"]);
+  expect(matchingArtifactViews(result, [normal], "workspace", list)).not.toContain(candidate);
+  expect(matchingArtifactViews(result, [normal, { ...extra, representation_type: "unrelated" }],
+    "workspace", list)).not.toContain(candidate);
+  expect(matchingArtifactViews(result, [{ ...normal, operations: [{ name: "detail", result_kind: "stream" }] }],
+    "workspace", list)).not.toContain(candidate);
+  expect(matchingArtifactViews(result, [{ ...normal, operations: [{ name: "detail" }] }],
+    "workspace", list)).not.toContain(candidate);
+  expect(matchingArtifactViews({ ...result, schema_version: 1 }, [extra], "workspace", list)).not.toContain(candidate);
+  expect(matchingArtifactViews(result, [extra], "inline", list)).not.toContain(candidate);
+});

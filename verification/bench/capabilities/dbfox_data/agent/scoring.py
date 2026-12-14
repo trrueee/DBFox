@@ -224,6 +224,7 @@ def result_sets_equivalent(
     allow_extra_columns: bool,
     absolute_tolerance: float,
     relative_tolerance: float,
+    exact_text_columns: tuple[str, ...] = (),
 ) -> bool:
     """Compare query meaning rather than SQL spelling.
 
@@ -237,6 +238,9 @@ def result_sets_equivalent(
         name.casefold(): index for index, name in enumerate(generated.columns)
     }
     golden_names = [name.casefold() for name in golden.columns]
+    strict_text = {name.casefold() for name in exact_text_columns}
+    if not strict_text.issubset(golden_names):
+        return False
     names_match = all(name in generated_index for name in golden_names)
     if names_match:
         if not allow_extra_columns and len(generated.columns) != len(golden.columns):
@@ -252,14 +256,12 @@ def result_sets_equivalent(
     expected = list(golden.rows)
 
     def row_equal(left: tuple[Any, ...], right: tuple[Any, ...]) -> bool:
-        return len(left) == len(right) and all(
-            _values_equal(
-                left_value,
-                right_value,
-                absolute_tolerance=absolute_tolerance,
-                relative_tolerance=relative_tolerance,
+        return len(left) == len(right) == len(golden_names) and all(
+            (isinstance(a, str) and isinstance(b, str) and a == b)
+            if name in strict_text else _values_equal(
+                a, b, absolute_tolerance=absolute_tolerance, relative_tolerance=relative_tolerance,
             )
-            for left_value, right_value in zip(left, right, strict=True)
+            for name, a, b in zip(golden_names, left, right, strict=True)
         )
 
     if ordered:
@@ -440,6 +442,7 @@ def score_trial(case: EvalCase, trace: TrialTrace) -> TrialScore:
                 allow_extra_columns=case.result.allow_extra_columns,
                 absolute_tolerance=case.result.absolute_tolerance,
                 relative_tolerance=case.result.relative_tolerance,
+                exact_text_columns=case.result.exact_text_columns,
             )
         )
 

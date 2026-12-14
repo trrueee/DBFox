@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from engine.db import SessionLocal
-from engine.dlc.api import DlcOperationContext, DlcOperationError
+from engine.dlc.api import DlcOperationContext, DlcOperationError, OperationFrame
 from engine.models import Project
 from engine.resource import ResourceScopeRef
 from engine.attachments import AttachmentError, AttachmentService, require_session
@@ -27,6 +27,57 @@ router = APIRouter(prefix="/dlcs", tags=["dlc_operations"])
 
 MAX_DLC_OPERATION_INPUT_BYTES = 10 * 1024 * 1024  # 10 MiB
 PLATFORM_MAX_DLC_OPERATION_OUTPUT_BYTES = 10 * 1024 * 1024  # 10 MiB host ceiling
+
+
+def _session_frame(
+    session_id: str | None, project_id: str | None, spec: Any, item: Any, snapshot: Any,
+) -> OperationFrame:
+    """Match the declared input before invoking the existing Representation authority."""
+    from engine.api.agent_results import _resolve, _root_artifact
+    from engine.agent.repositories.artifact import ArtifactRepository
+    from engine.representation import (
+        DATAFRAME_REPRESENTATION_TYPE, ArtifactRepresentationError,
+        ArtifactRepresentationRequest, ArtifactRepresentationResult,
+    )
+
+    def unavailable(status_code: int = 409) -> HTTPException:
+        return HTTPException(status_code, detail={
+            "code": "OPERATION_FRAME_UNAVAILABLE", "message": "无法核对当前会话的结果版本或访问权限。",
+        })
+
+    if not session_id or not project_id or "session_dataframe" not in spec.capabilities:
+        raise unavailable(404)
+    artifact_id = getattr(item, "artifact_id", None)
+    version = getattr(item, "artifact_version", None)
+    if not isinstance(artifact_id, str) or type(version) is not int:
+        raise unavailable(404)
+    with SessionLocal() as db:
+        try:
+            session = require_session(db, session_id)
+            source = _root_artifact(ArtifactRepository(db), artifact_id)
+            if (str(session.project_id) != project_id or source.session_id != session_id
+                    or (source.type, source.schema_version) not in spec.frame_sources):
+                raise unavailable(404)
+            if source.version != version or get_active_runtime_snapshot() is not snapshot:
+                raise unavailable()
+            current, _, read = _resolve(
+                db, artifact_id, DATAFRAME_REPRESENTATION_TYPE,
+                ArtifactRepresentationRequest(operation="page", parameters={
+                    "page": 1, "page_size": 500, "count_mode": "exact",
+                }),
+                expected_kind="json", session_id=session_id,
+            )
+            if (current != source or not isinstance(read, ArtifactRepresentationResult)
+                    or get_active_runtime_snapshot() is not snapshot):
+                raise unavailable()
+            return OperationFrame(source.id, source.version, source.type, source.schema_version,
+                                  source.run_id, read)
+        except (AttachmentError, ArtifactRepresentationError) as exc:
+            raise unavailable(404 if getattr(exc, "status_code", None) == 404 else 409) from None
+        except HTTPException:
+            raise
+        except Exception:
+            raise unavailable() from None
 
 
 def _credential_references(spec, input_data: Any) -> frozenset[str]:
@@ -260,6 +311,10 @@ async def invoke_dlc_operation(
         project_id=project_id,
         session_id=session_id,
         resource_refs=operation_refs,
+        frame=(
+            await run_in_threadpool(_session_frame, session_id, project_id, spec, input_data, snapshot)
+            if spec.frame_sources else None
+        ),
         resource_resolver=resolve_operation_resource if session_id else None,
         action_runs=(
             build_dlc_action_runs_host(

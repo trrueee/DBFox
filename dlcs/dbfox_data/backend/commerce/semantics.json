@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "entities": {
+    "order": {"aliases": ["订单", "交易单"], "grain": "店铺内一个订单", "links": ["customer", "order_line", "payment"], "check": "下单时间不等于支付时间；不把已取消或未付金额算实付。"},
+    "order_line": {"aliases": ["订单明细", "销售明细"], "grain": "订单中的一条商品行", "links": ["order", "product"], "check": "同一 SKU 可有多行；头金额不能跟随明细重复累加。"},
+    "product": {"aliases": ["商品", "SKU"], "grain": "单个商品规格的有效版本", "links": ["order_line", "stock"], "check": "区分款与规格；历史价格按有效期选唯一版本。"},
+    "customer": {"aliases": ["用户", "买家"], "grain": "授权范围内一个买家身份", "links": ["order", "visit"], "check": "访客不是买家；没有可靠身份键就不能合并账号。"},
+    "payment": {"aliases": ["支付流水", "收款"], "grain": "一次支付交易", "links": ["order", "refund", "settlement"], "check": "拆单、分次支付与退款先按同一键聚合，币种不可混加。"},
+    "refund": {"aliases": ["退款", "退回款项"], "grain": "一次退款事件", "links": ["payment", "order"], "check": "申请、退货、成功退款分开，核对跨期和部分退款。"},
+    "stock": {"aliases": ["库存", "可售量"], "grain": "仓库、规格、时点或一条变动", "links": ["product"], "check": "快照不跨日相加；未知不等于零，变动量须有期初。"},
+    "visit": {"aliases": ["流量", "访问事件"], "grain": "一个行为事件或会话", "links": ["customer", "campaign"], "check": "PV、UV 和会话不可混作转化分母，核对观察窗口。"},
+    "campaign": {"aliases": ["营销", "活动触点"], "grain": "一次投放或触点", "links": ["visit", "order"], "check": "归因窗口、触点优先级与去重规则不明时不分配订单。"},
+    "fulfillment": {"aliases": ["履约", "物流包裹"], "grain": "一次发运或包裹", "links": ["order", "order_line"], "check": "一单可多包；区分已发、签收与尚未完成的样本。"},
+    "settlement": {"aliases": ["结算", "财务流水"], "grain": "一条结算分录", "links": ["payment", "refund"], "check": "核对手续费、折扣、税、运费与汇率；净收不能代替利润。"}
+  }
+}

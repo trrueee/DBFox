@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from hashlib import sha256
 from typing import Annotated, Literal
 from pathlib import Path
 
-from dbfox_dlc_api import BaseModel, ConfigDict, Field, ResourceScopeRef
+from dbfox_dlc_api import BaseModel, ConfigDict, Field, ResourceScopeRef, json_dumps
 from pydantic import JsonValue
 
 DatabaseProvider = Literal["mysql", "postgresql", "sqlite"]
@@ -152,7 +153,65 @@ class ResultDatasetSource(BaseModel):
     retention: Literal["session"] = "session"
 
 
-FileDatasetSource = WorkbookSource | TabularFileSource | ResultDatasetSource
+class ReconciledDatasetSource(BaseModel):
+    """One versioned Python reduction of a specific SQL snapshot; never a file import."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    resource: ResourceScopeRef
+    input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_rows: int = Field(ge=0)
+    result_artifact_id: str
+    sql_artifact_id: str
+    query_fingerprint: str
+    recipe: Literal["deduplicate_sum.v1"]
+    record_column: str
+    group_column: str
+    value_column: str
+    python_version: str
+    duckdb_version: str
+
+    def output_version(self, project_id: str, session_id: str) -> str:
+        payload = json_dumps([project_id, session_id, self.model_dump(mode="json")], canonical=True)
+        return sha256(payload.encode()).hexdigest()
+
+
+class ComputeInputBinding(BaseModel):
+    """An exact parent object, not a path, live credential, or row preview."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    alias: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
+    resource: ResourceScopeRef
+    input_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    input_rows: int = Field(ge=0)
+
+
+class ComputeBundleSource(BaseModel):
+    """Keep the private SQL text out of model-facing provenance."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=2, max_length=4)
+    language: Literal["sql"]
+    policy: Literal["bounded-duckdb.v1"]
+    program_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    executed_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    duckdb_version: str
+    sqlglot_version: str
+
+    def output_version(self, project_id: str, session_id: str) -> str:
+        payload = json_dumps([project_id, session_id, self.model_dump(mode="json")], canonical=True)
+        return sha256(payload.encode()).hexdigest()
+
+
+class ComputeResultSource(ResultDatasetSource):
+    """A normal SQL snapshot with all input bindings, not a separate result store."""
+    computation: ComputeBundleSource
+
+    def job_id(self) -> str:
+        return "job_" + sha256(self.result_artifact_id.encode()).hexdigest()
+
+
+ManagedDatasetSource = ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource
+FileDatasetSource = WorkbookSource | TabularFileSource | ManagedDatasetSource
 
 
 class FileDatasetHandle(BaseModel):
@@ -168,6 +227,7 @@ class FileDatasetHandle(BaseModel):
     file_sha256: str
     byte_count: int | None = None
     source: FileDatasetSource
+    compute_program: str | None = Field(default=None, max_length=8192)
     columns: tuple[WorkbookColumn, ...]
     row_count: int
     created_at: str
@@ -179,17 +239,19 @@ class FileDatasetHandle(BaseModel):
         return {"id": self.id + ":data", "database_resource_id": self.id,
                 "schema_name": "main", "table_name": "data", "object_type": "table",
                 "comment": self.display_name, "row_count_estimate": self.row_count,
-                "columns_count": len(self.columns) + int(not isinstance(self.source, ResultDatasetSource))}
+                "columns_count": len(self.columns) + int(not isinstance(self.source, ManagedDatasetSource))}
 
     def catalog_columns(self) -> list[dict[str, JsonValue]]:
         columns: list[dict[str, JsonValue]] = [{"column_name": column.name, "data_type": column.type, "ordinal_position": index + 1,
                  "is_nullable": True, "is_primary_key": False,
                  "comment": (
-                     "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
+                     "去重汇总字段" if isinstance(self.source, ReconciledDatasetSource)
+                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource))
+                     else "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
                      else f"来源字段 {column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"
                  )}
                 for index, column in enumerate(self.columns)]
-        if isinstance(self.source, ResultDatasetSource):
+        if isinstance(self.source, ManagedDatasetSource):
             return columns
         return columns + [{
                     "column_name": "__source_row", "data_type": "BIGINT", "ordinal_position": len(self.columns) + 1,

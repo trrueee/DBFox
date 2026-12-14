@@ -65,6 +65,11 @@ SUITES: dict[str, SuiteRegistration] = {
         _count(load_data_direct_cases),
         runner_entry_point="verification.bench.capabilities.dbfox_data.direct.runtime:run_data_direct_bench",
     ),
+    "capability.dbfox_data.commerce": SuiteRegistration(
+        HERE / "capabilities" / "dbfox_data" / "commerce" / "suite.json",
+        _count(load_data_agent_manifest),
+        runner_entry_point="verification.bench.capabilities.dbfox_data.commerce.runtime:run_commerce_bench",
+    ),
     "capability.dbfox_data.agent": SuiteRegistration(
         HERE / "capabilities" / "dbfox_data" / "agent" / "suite.json",
         _count(load_data_agent_manifest),

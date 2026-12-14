@@ -11,5 +11,5 @@
     "backend": "backend/entry.py",
     "frontend": "frontend/index.js"
   },
-  "permissions": []
+  "permissions": ["filesystem_read", "filesystem_write", "session_dataframe"]
 }

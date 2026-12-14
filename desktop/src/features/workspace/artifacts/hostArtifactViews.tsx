@@ -1,6 +1,6 @@
 import React from "react";
-import { createComparisonReportView } from "../../../../../dlcs/dbfox.ecommerce/frontend/report-view.js";
-import "../../../../../dlcs/dbfox.ecommerce/frontend/index.css";
+import { createComparisonReportView } from "./historicalSalesTargetView.js";
+import "./historicalSalesTargetView.css";
 import { ResourceIcon } from "../../../components/resources/resourcePresentation";
 import { DATAFRAME_REPRESENTATION_TYPE } from "../../../lib/api/representation";
 import { TableArtifactView } from "./TableArtifactView";

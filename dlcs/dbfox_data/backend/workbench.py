@@ -187,7 +187,7 @@ class DataCatalogWorkbench:
             invocation_id=invocation_id,
             cancellation_probe=cancellation_probe,
         )
-        state = self._store.catalog_state(handle.id)
+        state = self._store.catalog_state(handle.id, expected_resource_version=handle.scope_version)
         return SchemaInspectOutput(
             inspections=[
                 SchemaInspection(target=target, details=detail)

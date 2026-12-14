@@ -8,13 +8,14 @@ from functools import partial
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Event, RLock, Thread, current_thread
-from typing import Callable
+from typing import Callable, Protocol
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from engine.agent.loop import RunLoop
+from engine.agent.terminalizer import Terminalizer
+from engine.agent.tool_dispatcher import ToolDispatcher
 from engine.agent.lease_heartbeat import heartbeat_session_lease
 from engine.agent.repositories.approval import ApprovalRepository
 from engine.agent.repositories.question import QuestionRepository
@@ -38,6 +39,15 @@ class _ActiveSession:
     interrupt: Event
 
 
+class AdmittedRunExecutor(Protocol):
+    """Exactly one execution owner under the SessionCoordinator lease."""
+
+    tool_dispatcher: ToolDispatcher
+    terminalizer: Terminalizer
+
+    def execute(self, *, lease: SessionLease, run_id: str, lease_lost: Event) -> None: ...
+
+
 class SessionCoordinator:
     """Serializes one Session while allowing independent Sessions in parallel."""
 
@@ -45,7 +55,7 @@ class SessionCoordinator:
         self,
         *,
         session_factory: Callable[[], Session],
-        run_loop: RunLoop,
+        run_loop: AdmittedRunExecutor,
         max_workers: int = 4,
         max_scheduled_sessions: int | None = None,
         lease_ttl_seconds: int = 120,

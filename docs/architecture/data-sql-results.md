@@ -4,7 +4,7 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-12-09
+> 最后核验：2026-12-14
 >
 > 代码边界：`dlcs/dbfox_data/`、`engine/representation.py`、`engine/api/agent_results.py`
 
@@ -79,6 +79,24 @@ Snapshot v2 在 Data 的会话文件索引中记录数据集 ID、列类型、�
 在会话中可用 `database_id` 经 `sql_validate` 和 `sql_execute_readonly` 查询快照的 `main.data`。快照表格和可视化通过 `dbfox.dataframe.v1` 分页读取同一文件。表格可下载 CSV 或 Parquet，随后在用户授权的工作目录中用 Python 分析。Parquet 保留类型和空值，CSV 按电子表格安全合同转义。
 
 快照 HTTP 读取和导出要求显式会话。授权检查覆盖原来源与当前版本，文件完整性检查覆盖字节数和 SHA-256。DuckDB 查询连接只读，锁定扩展和外部访问配置，只允许 `main.data`、本地 CTE 及列级分析函数。Parquet 导出在初始化时以只读方式打开通过完整性检查的 Data 文件，执行导出查询前锁定外部访问，并只允许该次输出路径。捕获取数复用已有数据库连接、取消和超时边界，物化仅写 Data 私有存储。
+
+Python 离线算例：Data 的 `dataset_reconcile` 只接受 `dataset_materialize` 返回的 `database_id` 和
+`resource_version`，以及 `record_column`（全局唯一记录键）、`group_column`（分组键）、`value_column`（数值）。
+输入快照必须只有这三列，键均为 1–256 字符的非空白文本，数值为整数或定点小数；最多 1 万行。它只计算本次已捕获的
+SQL 窗口，不会补读来源表，也不把预览的行数当作全部记录数。用 SQL 先明确粒度、单位和范围。
+
+固定 Python 配方 `deduplicate_sum.v1` 使用原生类型按最小单位整数累加。相同记录键、分组、数值只计一次；
+同键冲突、非法类型或合计超过 38 位均拒绝发布。返回的新会话数据集经原 SQL 校验与只读执行链查询 `main.data`。
+按 `group_key` 查看原行数 `input_rows`、去重行数 `unique_rows`、重复行数 `duplicate_rows`、
+去重后空值数 `missing_values`。已知小计 `known_sum` 不含空值，无已知金额时为 NULL；
+完整合计 `total` 只在缺失数为零时给出。空快照不产生汇总行。
+
+来源元数据绑定输入快照的版本、SHA-256、行数、原 SQL 与 Result 引用、查询指纹、配方版本、三列选择及 Python/DuckDB
+版本；同一项目会话和来源重复调用复用相同逻辑版本，文件另存 SHA-256。新查得的 Result 携带来源，仍按祖先授权和完整性
+重验。没有代码、路径或命令输入，不是通用 Pandas 接口、跨库联合查询或独立发布的 Artifact。旧版读取端不认识新来源类型，
+仅在候选版隔离的会话存储验证，不直接替换旧工作区。示例见
+[生产工具链回归](../../verification/tests/system/test_dataset_reconcile_flow.py) 和
+[配方与失败边界](../../verification/tests/system/test_dataset_reconcile.py)。
 
 Core 只提供通用 Representation（同一 Artifact 的按需结构化表示）路由：
 

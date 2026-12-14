@@ -7,9 +7,9 @@
 > 最后核验：2026-12-09
 
 DBFox 当前产品将 Data、Workspace 和 Visualization 随应用交付。旧 `dbfox.ecommerce` 的
-经营入口和 `compare_targets` 工具已退出产品装配。打开所属项目的历史成果时，报告以原
+经营入口、工具和独立扩展源码已移除。打开所属项目的历史成果时，报告以原
 `dbfox.ecommerce.target_comparison` 类型只读显示。点击来源会重新按当前会话和项目权限
-读取资源。旧报告、签名包安装登记和私有数据保留，独立兼容测试可显式装配旧版签名包。
+读取资源。宿主内置只读渲染，不加载旧模块。旧报告、安装登记和私有数据不清理。
 [项目、对话与 Dock](./workbench-content.md) · [领域验证记录](../quality/ecommerce-verification.md)
 
 ## 阅读和复核经营目标差异

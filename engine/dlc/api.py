@@ -253,6 +253,18 @@ class DlcRuntimeInfo:
 
 
 @dataclass(frozen=True)
+class OperationFrame:
+    """An owner-checked observation, not an Artifact payload or a new citation."""
+
+    artifact_id: str
+    artifact_version: int
+    artifact_type: str
+    schema_version: int
+    run_id: str
+    read: ArtifactRepresentationResult
+
+
+@dataclass(frozen=True)
 class DlcOperationContext:
     """Invocation context passed to a DLC operation handler."""
 
@@ -263,6 +275,8 @@ class DlcOperationContext:
     session_id: str | None = None
     resource_refs: tuple[ResourceScopeRef, ...] = ()
     resource_resolver: Callable[[ResourceScopeRef], Any] | None = None
+
+    frame: OperationFrame | None = None
 
     def resource(self, ref: ResourceScopeRef) -> Any:
         if ref not in self.resource_refs or self.resource_resolver is None:
@@ -289,6 +303,8 @@ class DlcOperationSpec:
     max_output_bytes: int = 1_048_576  # 1 MiB
     credential_references: Callable[[Any], frozenset[str]] | None = None
     credential_lease_required: bool = False
+    # Opt-in: one typed input artifact_id + artifact_version, same session only.
+    frame_sources: tuple[tuple[str, int], ...] = ()
 
 
 class ExtensionToolsHost(Protocol):

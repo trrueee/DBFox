@@ -19,7 +19,10 @@ import duckdb
 from dbfox_dlc_api import ToolInputError, json_dumps
 
 from .connection import DataConnectionBoundary
-from .contracts import FileDatasetHandle, QuerySourceHandle, ResultDatasetSource, WorkbookColumn
+from .contracts import (
+    ComputeBundleSource, ComputeResultSource, FileDatasetHandle, ManagedDatasetSource,
+    QuerySourceHandle, ResultDatasetSource, WorkbookColumn,
+)
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
 from .sql.result_limits import QUERY_TIMEOUT_MS
 from .store import DataStateStore
@@ -160,7 +163,36 @@ def materialize_result(
     cancelled: Callable[[], bool],
 ) -> FileDatasetHandle:
     project_id = handle.project_id if isinstance(handle, FileDatasetHandle) else handle.profile.project_id
+    if (isinstance(handle, FileDatasetHandle) and isinstance(handle.source, ComputeBundleSource)
+            and not parameters and sha256(sql.encode()).hexdigest() == handle.source.executed_sha256):
+        source = ComputeResultSource(**source.model_dump(), computation=handle.source)
     identity = sha256(json_dumps([session_id, invocation_id, source.result_artifact_id, source.query_fingerprint]).encode()).hexdigest()
+
+    def capture(checkpoint):
+        return connection.execute_readonly(
+            handle, sql, invocation_id=invocation_id, cancellation_probe=cancelled, parameters=parameters,
+            consume_cursor=lambda cursor: _capture(cursor, handle.dialect, checkpoint),
+        )
+
+    return publish_capture(
+        store, source, identity=identity, project_id=project_id, session_id=session_id,
+        capture=capture, cancelled=cancelled, label="结果快照",
+    )
+
+
+def publish_capture(
+    store: DataStateStore,
+    source: ManagedDatasetSource,
+    *,
+    identity: str,
+    project_id: str,
+    session_id: str,
+    capture: Callable[[Callable[[], None]], tuple[tuple[WorkbookColumn, ...], list[tuple]]],
+    cancelled: Callable[[], bool],
+    label: str,
+    compute_program: str | None = None,
+) -> FileDatasetHandle:
+    """Single private publication boundary for SQL captures and derived data objects."""
     dataset_id = "dataset_" + identity[:32]
     deadline = monotonic() + QUERY_TIMEOUT_MS / 1_000
 
@@ -173,19 +205,19 @@ def materialize_result(
     checkpoint()
     existing = store.get_file_dataset(dataset_id)
     if existing is not None:
-        if existing.source != source or existing.session_id != session_id or existing.project_id != project_id:
+        if (existing.source != source or existing.compute_program != compute_program
+                or existing.session_id != session_id or existing.project_id != project_id
+                or existing.scope_version != identity):
             raise ToolInputError("The existing dataset has inconsistent provenance.")
-        store.check_file_dataset(existing)
+        store.resolve_artifact_database(existing.id, existing.scope_version)
+        checkpoint()
         return existing
 
     root = store.file_dataset_root
     root.mkdir(parents=True, exist_ok=True)
     temporary = root / f"{dataset_id}.{uuid4().hex}.tmp"
     try:
-        columns, rows = connection.execute_readonly(
-            handle, sql, invocation_id=invocation_id, cancellation_probe=cancelled, parameters=parameters,
-            consume_cursor=lambda cursor: _capture(cursor, handle.dialect, checkpoint),
-        )
+        columns, rows = capture(checkpoint)
         observed_at = datetime.now(UTC).isoformat()
         _write_snapshot(temporary, columns, rows, checkpoint)
         byte_count = temporary.stat().st_size
@@ -193,12 +225,15 @@ def materialize_result(
             raise ToolInputError("The resulting DuckDB file exceeds 64 MiB.")
         with temporary.open("rb") as stream:
             digest = file_digest(stream, "sha256").hexdigest()
-        store.resolve(source.resource)
+        if isinstance(source, ResultDatasetSource):
+            store.resolve(source.resource)
+        # Derived datasets revalidate the full chain, including parent digest,
+        # in the publisher below.
         checkpoint()
         return store.publish_file_dataset(FileDatasetHandle(
             id=dataset_id, scope_version=identity, project_id=project_id, session_id=session_id,
-            display_name=f"结果快照 {dataset_id[-8:]}", path=root / f"{dataset_id}.duckdb",
-            file_sha256=digest, byte_count=byte_count, source=source,
+            display_name=f"{label} {dataset_id[-8:]}", path=root / f"{dataset_id}.duckdb",
+            file_sha256=digest, byte_count=byte_count, source=source, compute_program=compute_program,
             columns=columns, row_count=len(rows), created_at=observed_at,
         ), temporary)
     finally:

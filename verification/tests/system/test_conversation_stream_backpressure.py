@@ -150,3 +150,50 @@ def test_sse_multiplexer_closes_on_bounded_live_queue_overflow(monkeypatch):
 
     assert commit_subscription.closed is True
     assert live_subscription.closed is True
+
+
+def test_idle_sse_disconnect_wakes_queue_and_closes_both_subscriptions(monkeypatch):
+    """ASGI 2.3: don't keep next() blocked until the 15s heartbeat."""
+    import asyncio
+    import threading
+    from types import SimpleNamespace
+
+    commit = FakeSubscription()
+    live = FakeSubscription()
+    waiting = threading.Event()
+
+    class ObservedQueue(queue.Queue):
+        def get(self, block=True, timeout=None):
+            if timeout == 15.0:
+                waiting.set()
+                try:
+                    return super().get(block=block, timeout=2.0)
+                except queue.Empty:
+                    raise AssertionError("No disconnect wake-up for the idle SSE reader")
+            return super().get(block=block, timeout=timeout)
+
+    class SessionDb(FakeDb):
+        def get(self, _kind, _key):
+            return SimpleNamespace(deleted_at=None)
+
+    monkeypatch.setattr(conversation_stream, "queue", SimpleNamespace(
+        Queue=ObservedQueue, Empty=queue.Empty, Full=queue.Full))
+    monkeypatch.setattr(conversation_stream, "COMMIT_NOTIFICATIONS", FakeHub(commit))
+    monkeypatch.setattr(conversation_stream, "LIVE_STREAM_HUB", FakeHub(live))
+    monkeypatch.setattr(conversation_stream, "SessionLocal", SessionDb)
+    monkeypatch.setattr(conversation_stream, "EventRepository", FakeEventRepository)
+
+    response = conversation_stream.stream_conversation("test", SimpleNamespace(headers={}), 0)
+    events = []
+
+    async def receive():
+        assert await asyncio.to_thread(waiting.wait, 2.0)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        events.append(message)
+
+    asyncio.run(response({"type": "http", "asgi": {"spec_version": "2.3"}}, receive, send))
+    assert events[0]["type"] == "http.response.start"
+    assert not any(e.get("body") for e in events)
+    assert commit.closed and live.closed

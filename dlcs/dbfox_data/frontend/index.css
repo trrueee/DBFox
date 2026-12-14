@@ -922,3 +922,60 @@
     transition: none;
   }
 }
+
+/* Workspace Artifact only: opt in via an exact registered operation. */
+.dbfox-data-window {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3);
+  font: var(--ui-font-control)/var(--ui-line-body) var(--font-family-ui);
+  color: var(--color-text-primary);
+}
+.dbfox-data-window__filters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.dbfox-data-window label {
+  display: grid;
+  flex: 1 1 9rem;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--ui-font-caption);
+}
+.dbfox-data-window :is(input, select, button) {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-control);
+  background: var(--control-bg);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--ui-font-control);
+  min-height: var(--density-control-height);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+}
+.dbfox-data-window :is(button, summary) { cursor: pointer; }
+.dbfox-data-window button { justify-self: start; }
+.dbfox-data-window button:disabled { color: var(--color-text-muted); cursor: default; }
+.dbfox-data-window button:enabled:hover { background: var(--control-bg-hover); }
+.dbfox-data-window :is(summary, button, input, select):focus-visible { box-shadow: var(--focus-ring); }
+.dbfox-data-window :is(small, summary, dt) { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.dbfox-data-window__metric {
+  display: grid;
+  gap: var(--space-1);
+  border-block: 1px solid var(--line-subtle);
+  padding-block: var(--space-3);
+}
+.dbfox-data-window output { font-size: var(--ui-font-page-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dbfox-data-window p { margin: 0; color: var(--color-text-secondary); }
+.dbfox-data-window .dbfox-data-result__scroll { max-height: 42vh; overflow: auto; }
+.dbfox-data-window dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.dbfox-data-window dd { margin: 0; font: var(--ui-font-caption)/var(--ui-line-body) var(--font-mono); }

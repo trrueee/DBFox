@@ -17,10 +17,15 @@ from dbfox_dlc_api import (
     ToolSemanticSpec,
 )
 
+from .catalog_knowledge import inspected_knowledge
+from .catalog_pack import method
 from .connection import DataConnectionBoundary
+from .contracts import DatabaseHandle
 from .database_selection import select_database
+from .inventory import InspectedTable
+from .published_window import published_guide
 from .resource_kind import DATABASE_RESOURCE_KIND
-from .store import DataStateStore
+from .store import MAX_CATALOG_TOKENS, DataStateStore
 from .workbench import DataCatalogWorkbench
 from .tool_contracts import (
     CatalogOverviewOutput,
@@ -41,7 +46,7 @@ def _tokens(query: str) -> tuple[str, ...]:
     for token in re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+", query.casefold()):
         if token not in tokens:
             tokens.append(token)
-        if len(tokens) == 32:
+        if len(tokens) == MAX_CATALOG_TOKENS:
             break
     return tuple(tokens)
 
@@ -228,11 +233,11 @@ class SchemaSearchTool(
     name = "schema_search"
     group = "catalog"
     description = (
-        "Search table and column names and comments in the selected database catalog."
+        "Search names, comments and exact confirmed business aliases. Verify hints with schema_inspect."
     )
     input_model = SchemaSearchInput
     output_model = SchemaSearchOutput
-    version = "2"
+    version = "3"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -248,16 +253,22 @@ class SchemaSearchTool(
         tool_input: SchemaSearchInput,
         context: ExtensionToolRunContext,
     ) -> SchemaSearchOutput:
-        _ref, handle = select_database(context, tool_input.database_id)
+        ref, handle = select_database(context, tool_input.database_id)
+        if ref.version != handle.scope_version:
+            raise ToolInputError("Database scope changed before catalog search.")
+        queries = [(query, _tokens(query)) for query in tool_input.queries]
+        try:
+            revision, batches = self._store.search_catalog(
+                handle.id,
+                queries,
+                tool_input.limit_per_query,
+                expected_resource_version=handle.scope_version,
+            )
+        except ValueError as exc:
+            raise ToolInputError("Catalog or database version changed; refresh the scope.") from exc
         searches: list[SearchResultSet] = []
         candidates: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-        for query in tool_input.queries:
-            tokens = _tokens(query)
-            results = self._store.search_catalog(
-                handle.id,
-                tokens,
-                tool_input.limit_per_query,
-            )
+        for (query, tokens), results in zip(queries, batches, strict=True):
             searches.append(
                 SearchResultSet(
                     query=query,
@@ -281,6 +292,8 @@ class SchemaSearchTool(
                     candidates[key] = candidate
                 else:
                     candidate["matched_queries"].append(query)
+                    for field in ("matched_fields", "reasons"):
+                        candidate[field] = list(dict.fromkeys([*candidate[field], *item[field]]))
                     candidate["score"] = max(
                         float(candidate.get("score") or 0),
                         float(item.get("score") or 0),
@@ -293,12 +306,11 @@ class SchemaSearchTool(
                 str(item.get("name") or ""),
             ),
         )
-        state = self._store.catalog_state(handle.id)
         return SchemaSearchOutput(
             searches=searches,
             candidates=ranked,
             returned_count=len(ranked),
-            catalog_revision=int(state["catalog_revision"]),
+            catalog_revision=revision,
         )
 
     def project_observation(self, *, status, output, artifacts):
@@ -310,6 +322,7 @@ class SchemaSearchTool(
             facts={
                 "returned_count": len(candidates),
                 "candidates": candidates[:20],
+                "projection_truncated": len(candidates) > 20,
                 "catalog_revision": output.get("catalog_revision"),
             },
         )
@@ -327,7 +340,7 @@ class SchemaInspectTool(
     )
     input_model = SchemaInspectInput
     output_model = SchemaInspectOutput
-    version = "2"
+    version = "4"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -342,14 +355,35 @@ class SchemaInspectTool(
         tool_input: SchemaInspectInput,
         context: ExtensionToolRunContext,
     ) -> SchemaInspectOutput:
-        _ref, handle = select_database(context, tool_input.database_id)
+        ref, handle = select_database(context, tool_input.database_id)
+        if ref.id != handle.id or ref.version != handle.scope_version:
+            raise ToolInputError("Database scope changed before schema inspection.")
         try:
-            return self._workbench.inspect(
+            if isinstance(handle, DatabaseHandle):
+                current = self._store.resolve_project_database(handle.project_id, handle.id)
+                if (current.scope_version != handle.scope_version or current.database.status != "active"
+                        or current.profile.status != "active"):
+                    raise ToolInputError("Database scope changed before schema inspection.")
+            output = self._workbench.inspect(
                 handle,
                 tool_input,
                 invocation_id=context.invocation_id,
                 cancellation_probe=context.is_cancelled,
             )
+            if context.is_cancelled():
+                raise ToolInputError("Inspection cancelled.")
+            extra = {}
+            if isinstance(handle, DatabaseHandle):
+                tables = [i.details for i in output.inspections if isinstance(i.details, InspectedTable)]
+                guide = published_guide(self._store, handle, tables)
+                if guide is not None:
+                    extra["published_guide"] = guide
+                notes = inspected_knowledge(self._store, handle, output.catalog_revision, tables)
+                if notes is not None:
+                    extra["catalog_knowledge"] = notes
+            if tool_input.method:
+                extra["method"] = method(tool_input.method)
+            return output.model_copy(update=extra)
         except ToolInputError:
             raise
         except Exception as exc:
@@ -362,6 +396,8 @@ class SchemaInspectTool(
         return ToolObservationProjection(
             summary=f"已检查 {len(inspections)} 个数据库对象。",
             facts={
+                **{key: output[key] for key in ("method", "catalog_knowledge", "published_guide")
+                   if output.get(key)},
                 "inspections": inspections,
                 "inspection_count": len(inspections),
                 "catalog_revision": output.get("catalog_revision"),

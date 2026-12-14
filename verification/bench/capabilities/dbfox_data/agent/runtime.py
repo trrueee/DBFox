@@ -55,6 +55,14 @@ def configure_isolated_runtime(runtime_dir: Path) -> Path:
     return metadata
 
 
+def dataset_seed_path(seed_version: str) -> Path:
+    """Only trusted, repository-owned seeds may initialize a benchmark database."""
+    names = {"sqlite-seed-v1": "sqlite-seed-v1.sql", "commerce-v1": "commerce-v1.sql"}
+    if seed_version not in names:
+        raise EvaluationConfigurationError("Unknown dbfox.data benchmark seed_version")
+    return Path(__file__).resolve().parent / "datasets" / names[seed_version]
+
+
 def seed_sqlite_database(path: Path, seed_file: Path) -> None:
     connection = sqlite3.connect(path)
     try:
@@ -305,7 +313,7 @@ def run_real_provider(
     datasource_path = work_dir / "data-capability-bench.sqlite"
     seed_sqlite_database(
         datasource_path,
-        Path(__file__).resolve().parent / "datasets" / "sqlite-seed-v1.sql",
+        dataset_seed_path(manifest.seed_version),
     )
     from engine.llm.local_model import ManagedLocalModel
     from engine.llm.config import LlmConfigurationError

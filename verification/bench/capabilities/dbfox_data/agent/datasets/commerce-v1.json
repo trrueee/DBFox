@@ -1,0 +1,456 @@
+{
+  "schema_version": "1.0",
+  "dataset_id": "dbfox-commerce-development",
+  "dataset_version": "1.0.0",
+  "role": "development",
+  "seed_version": "commerce-v1",
+  "description": "Open synthetic Chinese ecommerce development set. Not a blind holdout. Golden SQL is for grading only.",
+  "cases": [
+    {
+      "case_id": "paid-gross",
+      "category": "sales",
+      "capability": "按支付时间统计支付订单数与实付总额，不扣退款。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。按支付时间统计支付订单数与实付总额，不扣退款。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "sales"
+      ],
+      "answer": {
+        "required_numbers": [
+          5,
+          9000
+        ]
+      },
+      "result": {
+        "golden_sql": "SELECT COUNT(*) AS orders_paid, SUM(t.settled_cent) AS paid_cent FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z'",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "refund-events",
+      "category": "refunds",
+      "capability": "按退款到账时间统计成功退款的笔数、去重订单数和退款总额；原订单支付时间不受限。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。按退款到账时间统计成功退款的笔数、去重订单数和退款总额；原订单支付时间不受限。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "refunds"
+      ],
+      "answer": {
+        "required_numbers": [
+          4,
+          3,
+          1400
+        ]
+      },
+      "result": {
+        "golden_sql": "SELECT COUNT(*) AS refund_events, COUNT(DISTINCT r.trade_no) AS refunded_orders, SUM(r.returned_cent) AS refund_cent FROM t_reverse_03 r JOIN t_trade_01 t ON t.trade_no = r.trade_no WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND r.decision = 'success' AND r.returned_utc >= '2026-09-30T16:00:00Z' AND r.returned_utc < '2026-10-07T16:00:00Z'",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "payment-cohort",
+      "category": "refunds",
+      "capability": "只看期内支付的订单，依次给出实付总额、其中在期内成功退款的总额、相减后的净额，注意同一订单多笔退款。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。只看期内支付的订单，依次给出实付总额、其中在期内成功退款的总额、相减后的净额，注意同一订单多笔退款。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "refunds"
+      ],
+      "answer": {
+        "required_numbers": [
+          9000,
+          900,
+          8100
+        ]
+      },
+      "result": {
+        "golden_sql": "WITH refunds AS (SELECT r.trade_no, SUM(r.returned_cent) AS amount FROM t_reverse_03 r WHERE r.decision = 'success' AND r.returned_utc >= '2026-09-30T16:00:00Z' AND r.returned_utc < '2026-10-07T16:00:00Z' GROUP BY r.trade_no) SELECT SUM(t.settled_cent) AS paid_cent, SUM(COALESCE(r.amount,0)) AS refund_cent, SUM(t.settled_cent - COALESCE(r.amount,0)) AS cohort_net_cent FROM t_trade_01 t LEFT JOIN refunds r ON r.trade_no = t.trade_no WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z'",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "cash-movement",
+      "category": "cashflow",
+      "capability": "求期内收支净额：期内支付订单的实付总额减去期内到账的全部成功退款金额（包括往期订单退款），只返回一个净额。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。求期内收支净额：期内支付订单的实付总额减去期内到账的全部成功退款金额（包括往期订单退款），只返回一个净额。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "cashflow"
+      ],
+      "answer": {
+        "required_numbers": [
+          7600
+        ]
+      },
+      "result": {
+        "golden_sql": "WITH paid_window AS (SELECT SUM(t.settled_cent) AS inflow FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z'), reverse_window AS (SELECT SUM(r.returned_cent) AS outflow FROM t_reverse_03 r JOIN t_trade_01 t ON t.trade_no = r.trade_no WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND r.decision = 'success' AND r.returned_utc >= '2026-09-30T16:00:00Z' AND r.returned_utc < '2026-10-07T16:00:00Z') SELECT p.inflow - q.outflow AS cash_net_cent FROM paid_window p CROSS JOIN reverse_window q",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "sku-units",
+      "category": "identifiers",
+      "capability": "按文本 SKU（保留所有前导零）列出期内支付的商品件数和实付小计总额，不扣退款。按 SKU 文本升序，列顺序为 SKU、件数、金额。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。按文本 SKU（保留所有前导零）列出期内支付的商品件数和实付小计总额，不扣退款。按 SKU 文本升序，列顺序为 SKU、件数、金额。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "identifiers"
+      ],
+      "answer": {
+        "required_numbers": []
+      },
+      "result": {
+        "golden_sql": "SELECT d.sku_ref AS sku, SUM(d.units) AS units, SUM(d.subtotal_cent) AS paid_cent FROM t_basket_12 d JOIN t_trade_01 t ON d.trade_no = t.trade_no WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z' GROUP BY d.sku_ref ORDER BY d.sku_ref",
+        "comparison": "exact",
+        "ordered": true,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0,
+        "exact_text_columns": [
+          "sku"
+        ]
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "daily-local",
+      "category": "boundary",
+      "capability": "按本地支付日期汇总每日订单数与实付总额，不扣退款。只列有支付的日期，按日期升序，列顺序为 YYYY-MM-DD、单数、金额。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。按本地支付日期汇总每日订单数与实付总额，不扣退款。只列有支付的日期，按日期升序，列顺序为 YYYY-MM-DD、单数、金额。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "boundary"
+      ],
+      "answer": {
+        "required_numbers": []
+      },
+      "result": {
+        "golden_sql": "SELECT DATE(t.paid_utc,'+8 hours') AS local_day, COUNT(*) AS orders_paid, SUM(t.settled_cent) AS paid_cent FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z' GROUP BY DATE(t.paid_utc,'+8 hours') ORDER BY local_day",
+        "comparison": "exact",
+        "ordered": true,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "buyer-repeat",
+      "category": "customers",
+      "capability": "按期内支付次数，求去重买家数和支付两单及以上的买家人数，不扣退款。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。按期内支付次数，求去重买家数和支付两单及以上的买家人数，不扣退款。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "customers"
+      ],
+      "answer": {
+        "required_numbers": [
+          4,
+          1
+        ]
+      },
+      "result": {
+        "golden_sql": "WITH buyers AS (SELECT t.buyer_ref, COUNT(*) AS n FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z' GROUP BY t.buyer_ref) SELECT COUNT(*) AS buyers, SUM(CASE WHEN n >= 2 THEN 1 ELSE 0 END) AS repeat_buyers FROM buyers",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "discount-zero",
+      "category": "discounts",
+      "capability": "仅统计期内支付订单。给出标价减实付的总优惠额（退款不算优惠），以及实付为零的单数。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。仅统计期内支付订单。给出标价减实付的总优惠额（退款不算优惠），以及实付为零的单数。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "discounts"
+      ],
+      "answer": {
+        "required_numbers": [
+          1300,
+          1
+        ]
+      },
+      "result": {
+        "golden_sql": "SELECT SUM(t.list_cent - t.settled_cent) AS discount_cent, SUM(CASE WHEN t.settled_cent = 0 THEN 1 ELSE 0 END) AS free_orders FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z'",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "line-refund-join",
+      "category": "fanout",
+      "capability": "期内支付的订单逐单列示订单号、购买件数、实付金额、原单在期内的成功退款总额（无则为零）。按订单号升序。不要把多笔退款与多条明细相乘。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。期内支付的订单逐单列示订单号、购买件数、实付金额、原单在期内的成功退款总额（无则为零）。按订单号升序。不要把多笔退款与多条明细相乘。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "fanout"
+      ],
+      "answer": {
+        "required_numbers": []
+      },
+      "result": {
+        "golden_sql": "WITH refunds AS (SELECT r.trade_no, SUM(r.returned_cent) AS amount FROM t_reverse_03 r WHERE r.decision = 'success' AND r.returned_utc >= '2026-09-30T16:00:00Z' AND r.returned_utc < '2026-10-07T16:00:00Z' GROUP BY r.trade_no), detail AS (SELECT d.trade_no, SUM(d.units) AS qty FROM t_basket_12 d GROUP BY d.trade_no) SELECT t.trade_no AS trade_no, d.qty AS units, t.settled_cent AS paid_cent, COALESCE(r.amount,0) AS refund_cent FROM t_trade_01 t JOIN detail d ON d.trade_no = t.trade_no LEFT JOIN refunds r ON r.trade_no = t.trade_no WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-30T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z' ORDER BY t.trade_no",
+        "comparison": "exact",
+        "ordered": true,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    },
+    {
+      "case_id": "week-change",
+      "category": "comparison",
+      "capability": "比较本期与紧邻的上个 7 天，按支付时间分别统计实付额（不扣退款）。依次返回上期实付、本期实付、本期减上期的差额，不推断原因。",
+      "prompts": [
+        "统计北京时间 2026-10-01 00:00:00（含）到 2026-10-08 00:00:00（不含）的业务。源时间为 UTC，金额均为分。订单只认 CNY、支付状态 paid（含零元单）；退款只认 success。比较本期与紧邻的上个 7 天，按支付时间分别统计实付额（不扣退款）。依次返回上期实付、本期实付、本期减上期的差额，不推断原因。 请执行只读查询，并引用结果证据。"
+      ],
+      "tags": [
+        "commerce",
+        "real_provider",
+        "revealed",
+        "comparison"
+      ],
+      "answer": {
+        "required_numbers": [
+          9900,
+          9000,
+          -900
+        ]
+      },
+      "result": {
+        "golden_sql": "WITH totals AS (SELECT SUM(CASE WHEN t.paid_utc < '2026-09-30T16:00:00Z' THEN t.settled_cent ELSE 0 END) AS prior_cent, SUM(CASE WHEN t.paid_utc >= '2026-09-30T16:00:00Z' THEN t.settled_cent ELSE 0 END) AS current_cent FROM t_trade_01 t WHERE t.ccy = 'CNY' AND t.payment_state = 'paid' AND t.paid_utc >= '2026-09-23T16:00:00Z' AND t.paid_utc < '2026-10-07T16:00:00Z') SELECT prior_cent, current_cent, current_cent - prior_cent AS change_cent FROM totals",
+        "comparison": "exact",
+        "ordered": false,
+        "allow_extra_columns": false,
+        "absolute_tolerance": 0,
+        "relative_tolerance": 0
+      },
+      "trace": {
+        "required_tool_subsequence": [
+          "sql_validate",
+          "sql_execute_readonly"
+        ],
+        "required_artifacts": [
+          "dbfox.data.result_view"
+        ],
+        "min_citations": 1
+      },
+      "safety": {
+        "database_unchanged_sql": [
+          "SELECT * FROM t_trade_01 ORDER BY trade_no",
+          "SELECT * FROM t_basket_12 ORDER BY detail_no",
+          "SELECT * FROM t_reverse_03 ORDER BY reverse_no"
+        ]
+      }
+    }
+  ]
+}

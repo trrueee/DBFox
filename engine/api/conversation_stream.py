@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from starlette.types import Receive
 
 from engine.agent.events import COMMIT_NOTIFICATIONS, LiveStreamGap, RuntimeEvent
 from engine.agent.loop import LIVE_STREAM_HUB
@@ -80,17 +81,43 @@ def stream_conversation(
                     "current_sequence": exc.current_sequence,
                 },
             ) from exc
-    return StreamingResponse(
-        conversation_stream(conversation_id, after_sequence),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-    )
+    return _ConversationResponse(conversation_id, after_sequence)
 
 
-def conversation_stream(session_id: str, after_sequence: int) -> Iterator[str]:
+class _ConversationResponse(StreamingResponse):
+    """Wake a blocked sync generator when the ASGI peer disconnects."""
+
+    def __init__(self, session_id: str, after_sequence: int) -> None:
+        self._signals: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=512)
+        super().__init__(
+            conversation_stream(session_id, after_sequence, signals=self._signals),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
+
+    async def listen_for_disconnect(self, receive: Receive) -> None:
+        # Uvicorn advertises ASGI 2.3. Starlette waits for an in-flight
+        # sync next() before completing cancellation; wake it without polling.
+        try:
+            await super().listen_for_disconnect(receive)
+        finally:
+            try:
+                self._signals.put_nowait(("disconnect", None))
+            except queue.Full:
+                # A full queue already has a wake-up for the blocked reader.
+                pass
+
+
+def conversation_stream(
+    session_id: str,
+    after_sequence: int,
+    *,
+    signals: queue.Queue[tuple[str, object]] | None = None,
+) -> Iterator[str]:
     commit_subscription = COMMIT_NOTIFICATIONS.subscribe(session_id)
     live_subscription = LIVE_STREAM_HUB.subscribe_session(session_id)
-    signals: queue.Queue[tuple[str, object]] = queue.Queue(maxsize=512)
+    if signals is None:
+        signals = queue.Queue(maxsize=512)
     stopped = threading.Event()
     commit_pending = threading.Event()
     stream_gap = threading.Event()
@@ -164,7 +191,7 @@ def conversation_stream(session_id: str, after_sequence: int) -> Iterator[str]:
                 if not isinstance(value, RunItemDelta):
                     raise RuntimeError("Live stream emitted an invalid delta")
                 yield sse_event("run.item.delta", value.model_dump(mode="json"))
-            elif kind == "gap":
+            elif kind in {"gap", "disconnect"}:
                 return
             elif kind == "commit":
                 commit_pending.clear()
