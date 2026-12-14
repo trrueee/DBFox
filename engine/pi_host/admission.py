@@ -19,11 +19,19 @@ ENGINE_ID = "pi-readonly-v1"
 DATABASE = "dbfox.data.database"
 
 
+def workspace_profile(*, catalog: bool) -> bool:
+    value = os.environ.get("DBFOX_PI_WORKSPACE", "0")
+    if value not in ("0", "1") or (value == "1" and not catalog):
+        raise RuntimeError("DBFOX_PI_WORKSPACE requires DBFOX_PI_CHAT=catalog")
+    return value == "1"
+
+
 def selected(session_factory: Callable[[], Session]) -> str | None:
     mode = os.environ.get("DBFOX_PI_CHAT", "0")
     if mode not in ("0", "1", "catalog"):
         raise RuntimeError("Unknown Pi chat selection")
     use_pi = mode != "0"
+    workspace = workspace_profile(catalog=mode == "catalog")
     if use_pi and (getattr(sys, "frozen", False) or not os.environ.get("DBFOX_RUNTIME_DIR")):
         raise RuntimeError("Pi chat requires a separate development runtime")
     # Never pick up a queued/interrupted Run under a different model owner.
@@ -35,7 +43,8 @@ def selected(session_factory: Callable[[], Session]) -> str | None:
         for payload in db.scalars(pending):
             request = load_object(str(payload))
             if ((request.get("execution_engine") == ENGINE_ID) != use_pi
-                    or (use_pi and request.get("execution_catalog", False) is not (mode == "catalog"))):
+                    or (use_pi and request.get("execution_catalog", False) is not (mode == "catalog"))
+                    or (use_pi and request.get("execution_workspace", False) is not workspace)):
                 raise RuntimeError("Pending Runs require their original chat runtime")
     return mode if use_pi else None
 
@@ -54,3 +63,5 @@ def stamp(
     request["execution_project"] = project_id
     if catalog:
         request["execution_catalog"] = True
+    if workspace_profile(catalog=catalog):
+        request["execution_workspace"] = True

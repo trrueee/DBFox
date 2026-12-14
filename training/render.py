@@ -26,7 +26,9 @@ def render_one(example, tokenizer, max_tokens):
     check(function["name"] in prompt and function["name"] in completion,
           "Template dropped tool declarations or target")
     for key, value in function["arguments"].items():
-        check(key in completion and (not isinstance(value, str) or value in completion),
+        encodings = ((value, json.dumps(value, ensure_ascii=False)[1:-1],
+                      json.dumps(value, ensure_ascii=True)[1:-1]) if isinstance(value, str) else ())
+        check(key in completion and (not encodings or any(v in completion for v in encodings)),
               "Template omitted or changed argument; inspect before training")
     before = tokenizer.encode(prompt, add_special_tokens=False)
     total = tokenizer.encode(transcript, add_special_tokens=False)

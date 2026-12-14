@@ -18,8 +18,8 @@ from dbfox_dlc_api import (
 
 from .artifact_contracts import SQL_ARTIFACT_TYPE, RESULT_VIEW_ARTIFACT_TYPE, SNAPSHOT_ARTIFACT_TYPE
 from .contracts import (
-    ComputeBundleSource, ComputeInputBinding, ComputeResultSource, FileDatasetHandle,
-    ManagedDatasetSource, ResultDatasetSource, WorkbookColumn,
+    ComputeBundleSource, ComputeInputBinding, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
+    ManagedDatasetSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
 )
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
 from .dataset_materialization import _capture, publish_capture
@@ -53,6 +53,38 @@ class ComputeRequest(_Request):
     inputs: tuple[NamedInput, ...] = Field(min_length=2, max_length=4)
     language: Literal["sql", "python"]
     program: str = Field(min_length=1, max_length=8192)
+
+
+class DatasetListRequest(_Request):
+    offset: int = Field(default=0, ge=0)
+    search: str = Field(default="", max_length=120)
+
+
+class DatasetSummary(DatasetRef):
+    name: str
+    row_count: int
+    column_count: int
+    columns: tuple[WorkbookColumn, ...]
+    created_at: str
+    has_program: bool
+
+
+class DatasetDescription(DatasetSummary):
+    input_versions: tuple[ComputeInputBinding, ...] = ()
+    python_execution: Literal["operator_submitted_unverified"] | None = None
+    sha256: str
+
+
+class CaptureSource(_Request):
+    database_id: str
+    resource_version: str
+    name: str
+
+
+class DatasetList(_Request):
+    datasets: tuple[DatasetSummary, ...]
+    capture_sources: tuple[CaptureSource, ...]
+    next_offset: int | None = None
 
 
 class SnapshotReceipt(DatasetRef):
@@ -232,6 +264,39 @@ def _pack(handles, checkpoint):
     return tuple(columns), rows
 
 
+def prepare_compute_bundle(store, data, handles, *, cancelled):
+    """Check and bind exact inputs; no user-authored code runs at this stage."""
+    if len(handles) != len(data.inputs) or not handles:
+        _deny("COMPUTE_INPUT_UNAVAILABLE")
+    owner = handles[0].project_id, handles[0].session_id
+    aliases = [item.alias for item in data.inputs]
+    if len(set(aliases)) != len(aliases) or len({item.database_id for item in data.inputs}) != len(aliases):
+        _deny("COMPUTE_ALIAS_INVALID")
+    if any(
+        (h.project_id, h.session_id) != owner or item.database_id != h.id
+        or item.resource_version != h.scope_version or isinstance(h.source, ComputeBundleSource)
+        for item, h in zip(data.inputs, handles, strict=True)
+    ):
+        _deny("COMPUTE_INPUT_UNAVAILABLE")
+    sql, fingerprint = _compile(data.program, aliases, handles)
+    source = ComputeBundleSource(
+        language="sql", policy="bounded-duckdb.v1",
+        program_sha256=sha256(data.program.encode()).hexdigest(), executed_sha256=fingerprint,
+        duckdb_version=duckdb.__version__, sqlglot_version=sqlglot.__version__,
+        inputs=tuple(ComputeInputBinding(
+            alias=alias, resource=ResourceScopeRef(kind=DATABASE, id=h.id, version=h.scope_version),
+            input_rows=h.row_count, input_sha256=h.file_sha256,
+        ) for alias, h in zip(aliases, handles, strict=True)),
+    )
+    bundle = publish_capture(
+        store, source, identity=source.output_version(*owner),
+        project_id=owner[0], session_id=owner[1], label="多源输入",
+        capture=lambda checkpoint: _pack(handles, checkpoint), cancelled=cancelled,
+        compute_program=data.program,
+    )
+    return bundle, sql
+
+
 def compute_operations(store):
     def capture(data, context):
         handle = store.resolve_project_database(context.project_id, data.database_id)
@@ -254,24 +319,50 @@ def compute_operations(store):
             requested_resources=requested, session_id=context.session_id,
         ) as action:
             handles = [_authorized(store, context, ref) for ref in data.inputs]
-            sql, fingerprint = _compile(data.program, aliases, handles)
-            source = ComputeBundleSource(
-                language="sql", policy="bounded-duckdb.v1",
-                program_sha256=sha256(data.program.encode()).hexdigest(), executed_sha256=fingerprint,
-                duckdb_version=duckdb.__version__, sqlglot_version=sqlglot.__version__,
-                inputs=tuple(ComputeInputBinding(
-                    alias=alias, resource=ResourceScopeRef(kind=DATABASE, id=h.id, version=h.scope_version),
-                    input_rows=h.row_count, input_sha256=h.file_sha256,
-                ) for alias, h in zip(aliases, handles, strict=True)),
-            )
-            bundle = publish_capture(
-                store, source, identity=source.output_version(context.project_id, context.session_id),
-                project_id=context.project_id, session_id=context.session_id, label="多源输入",
-                capture=lambda checkpoint: _pack(handles, checkpoint), cancelled=lambda: False,
-                compute_program=data.program,
-            )
+            bundle, sql = prepare_compute_bundle(store, data, handles, cancelled=lambda: False)
             action.complete(summary="已核验并冻结输入版本。")
         return _snapshot(store, context, bundle, sql)
+
+    def listing(data, context):
+        matches = []
+        search = data.search.casefold().strip()
+        for descriptor in store.session_file_datasets(context):
+            handle = store.get_file_dataset(descriptor.id)
+            if handle is None or isinstance(handle.source, ComputeBundleSource):
+                continue
+            if search and not any(search in value.casefold() for value in (
+                handle.display_name, handle.id, *(column.name for column in handle.columns)
+            )):
+                continue
+            matches.append(handle)
+        matches.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+        page = matches[data.offset:data.offset + 30]
+        capture_sources = []
+        for descriptor in store.list_resources(context.project_id):
+            handle = store.resolve_project_database(context.project_id, descriptor.id)
+            if (isinstance(handle, DatabaseHandle) and handle.dialect == "sqlite"
+                    and handle.is_read_only and handle.environment in {"dev", "test"}):
+                capture_sources.append(CaptureSource(database_id=handle.id,
+                    resource_version=handle.scope_version, name=descriptor.name))
+        return DatasetList(
+            datasets=tuple(DatasetSummary(database_id=h.id, resource_version=h.scope_version,
+                name=h.display_name, row_count=h.row_count, columns=h.columns[:30],
+                column_count=len(h.columns), created_at=h.created_at,
+                has_program=isinstance(h.source, ComputeResultSource)) for h in page),
+            capture_sources=tuple(capture_sources[:100]),
+            next_offset=data.offset + len(page) if len(matches) > data.offset + len(page) else None,
+        )
+
+    def describe(data, context):
+        handle = _authorized(store, context, data)
+        return DatasetDescription(database_id=handle.id, resource_version=handle.scope_version,
+            name=handle.display_name, row_count=handle.row_count, columns=handle.columns,
+            column_count=len(handle.columns), created_at=handle.created_at, sha256=handle.file_sha256,
+            has_program=isinstance(handle.source, ComputeResultSource),
+            input_versions=(handle.source.computation.inputs if isinstance(handle.source, ComputeResultSource)
+                            else handle.source.inputs if isinstance(handle.source, PythonExchangeSource) else ()),
+            python_execution=handle.source.verification if isinstance(handle.source, PythonExchangeSource) else None,
+        )
 
     def program(data, context):
         handle = _authorized(store, context, data)
@@ -293,9 +384,14 @@ def compute_operations(store):
         return DlcOperationSpec(name=name, input_model=request, output_model=response, handler=invoke,
                                 scope="session", capabilities=capabilities)
 
+    from .analysis_plans import plan_operations
+
     write = ("filesystem_read", "filesystem_write")
     return (
+        *plan_operations(store, compute, operation),
+        operation("datasets.list", DatasetListRequest, DatasetList, listing, ("filesystem_read",)),
         operation("datasets.capture", CaptureRequest, SnapshotReceipt, capture, write),
         operation("datasets.compute", ComputeRequest, ComputeReceipt, compute, write),
+        operation("datasets.describe", DatasetRef, DatasetDescription, describe, ("filesystem_read",)),
         operation("datasets.program", DatasetRef, SavedProgram, program, ("filesystem_read",)),
     )

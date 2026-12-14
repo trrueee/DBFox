@@ -10,6 +10,7 @@ import { remarkSafeBreaks } from "./remarkSafeBreaks";
 import "./MarkdownContent.css";
 import { artifactKind, ResourceIcon } from "../../../components/resources/resourcePresentation";
 import type { ConversationArtifact } from "../../../types/conversation";
+import { MAX_SURFACE_TEXT } from "../../generatedUi/protocol";
 import { openBrowserTab } from "../../browser/openBrowserTab";
 
 const BASE_MARKDOWN_COMPONENTS: Components = {
@@ -57,10 +58,12 @@ function shortCitationLabel(label: string): string {
 // function components here would remount focused links and embedded views.
 const MarkdownRenderingContext = createContext<{
   source: string;
+  streaming: boolean;
   citations: MarkdownCitation[];
   renderCitation: (citation: MarkdownCitation, index: number) => ReactNode;
   renderArtifact?: (artifactId: string) => ReactNode;
   renderInlineView?: (spec: string) => ReactNode;
+  renderGeneratedSurface?: (spec: string, streaming: boolean) => ReactNode;
 } | null>(null);
 
 // Only a standalone, closed fence can opt in. Inspect original Markdown, not
@@ -69,11 +72,28 @@ function MarkdownPre({ children, node }: ExtraProps & { children?: ReactNode }) 
   const context = useContext(MarkdownRenderingContext);
   const start = node?.position?.start;
   const end = node?.position?.end.offset;
-  if (context?.renderInlineView && start?.column === 1 && start.offset != null && end != null) {
-    const { source } = context;
-    const marker = "```dbfox-ui-v1";
-    if (source.startsWith(marker, start.offset) && source.indexOf(marker) === source.lastIndexOf(marker)) {
-      const match = /^```dbfox-ui-v1\r?\n([^\r\n]{1,512})\r?\n```$/.exec(source.slice(start.offset, end));
+  if (context && start?.column === 1 && start.offset != null && end != null) {
+    const { source, streaming } = context;
+    const startAt = start.offset;
+    const marker = "```dbfox-ui-v2";
+    if (context.renderGeneratedSurface && source.startsWith(marker, startAt)
+      && source.indexOf(marker) === source.lastIndexOf(marker)) {
+      const slice = source.slice(startAt, end);
+      const body = /^```dbfox-ui-v2\r?\n/.exec(slice);
+      if (body) {
+        const raw = slice.slice(body[0].length);
+        const closed = raw.match(/^(.*?)\r?\n```$/s);
+        const trailing = source.slice(end);
+        if ((closed || streaming && !trailing.trim()) && raw.length <= MAX_SURFACE_TEXT + 5) {
+          const view = context.renderGeneratedSurface(closed ? closed[1] + "\n" : raw + trailing, streaming);
+          if (view) return view;
+        }
+      }
+    }
+    const legacy = "```dbfox-ui-v1";
+    if (context.renderInlineView && !streaming && source.startsWith(legacy, startAt)
+      && source.indexOf(legacy) === source.lastIndexOf(legacy)) {
+      const match = /^```dbfox-ui-v1\r?\n([^\r\n]{1,512})\r?\n```$/.exec(source.slice(startAt, end));
       const view = match && context.renderInlineView(match[1]);
       if (view) return view;
     }
@@ -121,6 +141,7 @@ export function MarkdownContent({
   onEvidence,
   renderArtifact,
   renderInlineView,
+  renderGeneratedSurface,
   artifacts = [],
 }: {
   content: string;
@@ -132,6 +153,7 @@ export function MarkdownContent({
   onEvidence?: (evidenceId: string) => void;
   renderArtifact?: (artifactId: string) => ReactNode;
   renderInlineView?: (spec: string) => ReactNode;
+  renderGeneratedSurface?: (spec: string, streaming: boolean) => ReactNode;
   artifacts?: readonly Pick<ConversationArtifact, "id" | "type" | "title">[];
 }) {
   const allowedArtifactEmbeds = artifactRefs.map((item) => item.artifact_id);
@@ -163,7 +185,7 @@ export function MarkdownContent({
     </Tooltip>;
   };
   return (
-    <MarkdownRenderingContext.Provider value={{ source: content, citations, renderCitation, renderArtifact, renderInlineView: streaming ? undefined : renderInlineView }}>
+    <MarkdownRenderingContext.Provider value={{ source: content, streaming, citations, renderCitation, renderArtifact, renderInlineView, renderGeneratedSurface }}>
     <TooltipProvider delayDuration={350}><div className={`hifi-markdown-content ${className}`.trim()}>
       <ReactMarkdown
         components={MARKDOWN_COMPONENTS}

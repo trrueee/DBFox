@@ -210,7 +210,24 @@ class ComputeResultSource(ResultDatasetSource):
         return "job_" + sha256(self.result_artifact_id.encode()).hexdigest()
 
 
-ManagedDatasetSource = ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource
+class PythonExchangeSource(BaseModel):
+    """Submitted output hashes do not attest to Python execution."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    exchange_id: str = Field(pattern=r"^py_[0-9a-f]{32}$")
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=1, max_length=4)
+    language: Literal["python"] = "python"
+    verification: Literal["operator_submitted_unverified"] = "operator_submitted_unverified"
+    packet_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    program_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    table_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+    def output_version(self, project_id: str, session_id: str) -> str:
+        payload = json_dumps([project_id, session_id, self.model_dump(mode="json")], canonical=True)
+        return sha256(payload.encode()).hexdigest()
+
+
+ManagedDatasetSource = ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource | PythonExchangeSource
 FileDatasetSource = WorkbookSource | TabularFileSource | ManagedDatasetSource
 
 
@@ -246,7 +263,7 @@ class FileDatasetHandle(BaseModel):
                  "is_nullable": True, "is_primary_key": False,
                  "comment": (
                      "去重汇总字段" if isinstance(self.source, ReconciledDatasetSource)
-                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource))
+                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource))
                      else "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
                      else f"来源字段 {column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"
                  )}

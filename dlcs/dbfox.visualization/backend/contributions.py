@@ -19,11 +19,30 @@ from .contracts import (
 )
 from .tool import VisualizationCreateTool
 from .reports import register_reports
+from .generated_surface import GENERATED_SURFACE_TYPE, GeneratedSurface, GeneratedSurfaceTool
 
 
 def register(host: BackendExtensionHost) -> None:
     register_reports(host)
     host.tools.register(VisualizationCreateTool())
+    host.tools.register(GeneratedSurfaceTool())
+    host.artifacts.register(GENERATED_SURFACE_TYPE, 1, GeneratedSurface)
+    host.agent_guidance.register(CapabilityGuidanceSpec(
+        id="generated_analysis_surfaces", version="1",
+        instructions=(
+            "Use generated_surface_create when a linked filter, counts and detail over an existing "
+            "query snapshot would help the user explore. Choose the components and fields for the "
+            "question; do not substitute bounded page counts for whole-dataset results. After the "
+            "tool confirms the Artifact, embed it using the ordinary Artifact reference. "
+            "For a transient layout without a saved Artifact, a standalone dbfox-ui-v2 fence is "
+            "available only in the accepted final answer with an Evidence citation to a current-run "
+            "query snapshot observed through result_inspect. Its first JSON line is {surface,title,source,version,columns}, where "
+            "source is the one-based Evidence citation; subsequent lines are {put:node} or {remove:id}. "
+            "Use the generated surface tool's node schema; do not include data values or actions."
+        ),
+        applies_to_artifact_types=(GENERATED_SURFACE_TYPE,),
+        tool_refs=(ToolKey(owner_id="dbfox.visualization", local_name="generated_surface_create"),),
+    ))
     host.artifacts.register(
         VISUALIZATION_ARTIFACT_TYPE,
         1,

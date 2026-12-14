@@ -212,15 +212,16 @@ def test_visualization_package_owns_tool_contract_guidance_and_frontend(
     tmp_path: Path,
 ) -> None:
     snapshot = _snapshot(tmp_path)
-    assert [item.tool.name for item in snapshot.tools] == ["visualization_create"]
+    assert {item.tool.name for item in snapshot.tools} == {"generated_surface_create", "visualization_create"}
     assert {item.artifact_type for item in snapshot.artifact_contracts} == {
         "dbfox.visualization.document",
         "dbfox.visualization.authored_dataset",
+        "dbfox.visualization.generated_surface",
         "dbfox.data.chart",
     }
-    assert [item.spec.id for item in snapshot.capability_guidance] == [
-        "visual_explanation"
-    ]
+    assert {item.spec.id for item in snapshot.capability_guidance} == {
+        "generated_analysis_surfaces", "visual_explanation"
+    }
     assert [
         (item.artifact_type, item.representation_type)
         for item in snapshot.artifact_representations

@@ -1,0 +1,5 @@
+# Optional isolated research environment; install the appropriate official Torch
+# CPU/CUDA wheel first, then this set. Not part of the desktop runtime.
+transformers==4.52.4
+peft==0.15.2
+accelerate==1.8.1

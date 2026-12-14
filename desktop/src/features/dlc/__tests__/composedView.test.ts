@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import productFrontend from "virtual:dbfox-product-frontends";
 import { createStagedExtensionHost, initExtensionHostGlobalSdk } from "../extensionHost";
 import { matchingArtifactViews, productArtifactViews } from "../../workspace/artifacts/artifactViewRegistry";
@@ -88,5 +88,85 @@ it("composes, filters without a query, revises and reopens through the productio
   expect(screen.queryByText("0022")).toBeNull();
   expect(calls).toEqual(["report.open", "report.save", "report.save", "report.open", "report.save"]);
   expect(requests[4]).toMatchObject({ expected_head: 2, based_on: 1, design: first.design });
+  await module.deactivate?.();
+});
+
+it("saves named filter and dimension views, compares same-source results, then reopens the saved edition", async () => {
+  const file = process.env.DBFOX_SYNTHETIC_REPORT_TRACE ?? resolve(import.meta.dirname, "compose-capture.json");
+  const trace = JSON.parse(await readFile(file, "utf8"));
+  const historical = trace.open;
+  const receipt = trace.snapshot?.initial || {
+    ...historical, artifact_id: "artifact_saved", catalog: historical.catalog,
+    read: { ...historical.read, consistency: "durable_snapshot" },
+    filter_groups: historical.read.payload.fields.map((f: { values: unknown[] }) => f.values.map(v => f.values.indexOf(v))),
+  };
+  const ops: string[] = [];
+  const owner = "dbfox.visualization";
+  let stored: typeof receipt | null = null;
+  let available = true;
+  initExtensionHostGlobalSdk();
+  const module = await productFrontend.get(owner)!();
+  const staged = createStagedExtensionHost(owner, {
+    openDockTab: vi.fn(),
+    invokeOperation: async <T,>(id: string, name: string, payload: unknown, scope?: { sessionId?: string }) => {
+      expect(id).toBe(owner);
+      expect(scope?.sessionId).toBe(receipt.session_id);
+      ops.push(name);
+      if (!available) throw Error("status changed");
+      if (name === "report.save") {
+        const request = payload as { design: Record<string, unknown>; binding: string };
+        expect(request.binding).toBe(receipt.binding);
+        expect(JSON.stringify(request.design)).not.toContain("0021");
+        stored = { ...receipt, design: request.design, revision: 1, head: 1, saved_read_id: receipt.read.read_id };
+      }
+      return (stored || receipt) as T;
+    },
+  });
+  await module.register?.(staged.host);
+  const artifact = { id: receipt.artifact_id, version: receipt.artifact_version, type: "dbfox.data.snapshot",
+    schema_version: 2, session_id: receipt.session_id, title: "同一查询快照" };
+  const view = staged.getContributions().artifactViews.find(v => v.id === owner + ".compose")!;
+  const context = { surface: "workspace" as const, onToast: vi.fn(),
+    representations: { available: [], list: vi.fn(), read: vi.fn(), stream: vi.fn() } };
+  const ui = render(view.render(artifact, view.parsePayload({}), context));
+  click("核对快照并打开");
+  await screen.findByText(/此查询快照的全部 22 行/);
+  change("添加组件", "s2");
+  fireEvent.click(screen.getByText("维度与视图预设"));
+  change("筛选字段", "1");
+  change("筛选值", "0");
+  fireEvent.click(screen.getByRole("checkbox", { name: "day" }));
+  change("预设名称", "东区");
+  click("记录当前视图");
+  const eastId = (screen.getByRole("combobox", { name: "选择已有预设" }) as HTMLSelectElement).value;
+  change("筛选值", "1");
+  fireEvent.click(screen.getByRole("checkbox", { name: "day" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "rowkey" }));
+  change("预设名称", "西区");
+  click("记录当前视图");
+  change("选择对比预设", eastId);
+  const comparison = () => screen.getByRole("region", { name: "同源视图比较" });
+  const current = () => within(comparison()).getByRole("region", { name: "当前视图" });
+  const east = () => within(comparison()).getByRole("region", { name: "东区" });
+  expect(within(current()).getByText("110")).toBeTruthy();
+  expect(within(east()).getByText("121")).toBeTruthy();
+  expect(within(current()).queryByRole("columnheader", { name: "rowkey" })).toBeNull();
+  expect(within(east()).getByRole("columnheader", { name: "rowkey" })).toBeTruthy();
+  expect(ops).toEqual(["report.open"]);
+  click("保存报告");
+  await screen.findByText("11 / 22 行 · v1");
+  ui.unmount();
+  const reopened = render(view.render(artifact, view.parsePayload({}), context));
+  click("核对快照并打开");
+  await screen.findByRole("region", { name: "同源视图比较" });
+  expect(within(current()).getByText("110")).toBeTruthy();
+  expect(within(east()).getByText("121")).toBeTruthy();
+  expect(ops).toEqual(["report.open", "report.save", "report.open"]);
+  reopened.unmount();
+  available = false;
+  render(view.render(artifact, view.parsePayload({}), context));
+  click("核对快照并打开");
+  expect((await screen.findByRole("alert")).textContent).toContain("未展示旧数据");
+  expect(screen.queryByRole("table")).toBeNull();
   await module.deactivate?.();
 });

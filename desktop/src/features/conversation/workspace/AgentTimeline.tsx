@@ -32,7 +32,9 @@ import {
   isPrimaryConversationArtifact,
 } from "./conversationArtifactSelectors";
 import { ArtifactSources } from "./ArtifactSources";
-import { bindSnapshot } from "./inlineSnapshot";
+import { bindCitedSnapshot, bindSnapshot } from "./inlineSnapshot";
+import { GeneratedPreview, GeneratedSurface } from "../../generatedUi/GeneratedSurface";
+import { parseSurface } from "../../generatedUi/protocol";
 import { InlineSnapshotView } from "./InlineSnapshotView";
 import { RunOutcome } from "./RunOutcome";
 
@@ -395,6 +397,16 @@ function AssistantMessage({
           renderInlineView={accepted ? spec => {
             const binding = bindSnapshot(spec, item, artifacts);
             return binding ? <InlineSnapshotView key={binding.key} binding={binding} /> : null;
+          } : undefined}
+          renderGeneratedSurface={item.payload.role === "assistant" && item.payload.phase !== "commentary"
+            && !unaccepted && (accepted || item.status === "in_progress") ? (raw, streaming) => {
+            const surface = parseSurface(raw, streaming);
+            if (!surface || typeof surface.source !== "number") return null;
+            if (streaming) return <GeneratedPreview surface={surface} />;
+            if (!accepted) return null;
+            const binding = bindCitedSnapshot(surface.source, surface.version, item, artifacts);
+            return binding ? <GeneratedSurface surface={surface} binding={binding}
+              onOpenSource={onSelectArtifact ? () => onSelectArtifact(binding.id) : undefined} /> : null;
           } : undefined}
           artifacts={artifacts}
         />

@@ -28,9 +28,16 @@ async function fixtureSource() {
     .replaceAll("export function ", "function ").replaceAll("export const ", "const ");
   const tabular = (await readFile(resolve(fixturePath, "../tabular-file.js"), "utf8"))
     .replaceAll("export function ", "function ");
+  const compute = (await readFile(resolve(fixturePath, "../compute-workbench.js"), "utf8"))
+    .replaceAll("export function ", "function ");
   const published = (await readFile(resolve(fixturePath, "../published-window.js"), "utf8"))
     .replaceAll("export function ", "function ");
+  const knowledge = (await readFile(resolve(fixturePath, "../knowledge-panel.js"), "utf8"))
+    .replaceAll("export function ", "function ").replace("function ensureStylesheet(", "function ensureKnowledgeStylesheet(")
+    .replace("React.useEffect(ensureStylesheet,", "React.useEffect(ensureKnowledgeStylesheet,");
   return (await readFile(fixturePath, "utf8"))
+    .replace('import { CatalogKnowledgePanel } from "./knowledge-panel.js";', () => knowledge)
+    .replace('import { registerComputeWorkbench } from "./compute-workbench.js";', () => compute)
     .replace('import { registerPublishedWindow } from "./published-window.js";', () => published)
     .replace('import { registerWorkbookPreview } from "./workbook.js";', workbook)
     .replace('import { registerTabularFilePreview } from "./tabular-file.js";', tabular);
@@ -133,6 +140,7 @@ describe("dbfox.data System DLC frontend fixture", () => {
     expect(contributions.dockViews.map((item) => item.viewType)).toEqual([
       "dbfox.data.workbook",
       "dbfox.data.tabular-file",
+      "dbfox.data.compute",
       "dbfox.data.explorer",
       "dbfox.data.catalog-table",
       "dbfox.data.sql-console",

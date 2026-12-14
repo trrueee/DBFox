@@ -390,3 +390,100 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     db_session.refresh(observation)
     assert observation.model_output_json == observed_output
     assert "ready" in json.loads(db_session.get(AgentRun, run.id).result_json)["answer"]["text"]
+
+
+class GeneratedAnalysisProvider(ReleaseReviewProvider):
+    def _release_review(self):
+        yield "discover", "dbfox.core", "project_resource_search", {}
+        database = next(item["id"] for item in self._facts("discover")["resources"] if item["kind"] == DATABASE_KIND)
+        yield "validate", "dbfox.data", "sql_validate", {
+            "database_id": database, "sql": f"SELECT status FROM {self.table} ORDER BY release_id",
+        }
+        yield "result", "dbfox.data", "sql_execute_readonly", {
+            "database_id": database, "validation_artifact_id": self._facts("validate")["validation_artifact_id"],
+        }
+        yield "capture", "dbfox.data", "dataset_materialize", {
+            "result_artifact_id": self.outputs["result"]["artifact_ids"][0],
+        }
+        source = self.outputs["capture"]["artifact_ids"][0]
+        yield "inspect", "dbfox.data", "result_inspect", {"result_artifact_id": source, "page": 1, "page_size": 20}
+        self._facts("inspect")
+        yield "surface", "dbfox.visualization", "generated_surface_create", {
+            "surface": "review", "title": "发布状态分析", "source": source, "version": 1, "columns": 2,
+            "nodes": [
+                {"type": "select", "id": "selector", "title": "筛选状态", "field": "status"},
+                {"type": "count", "id": "total", "title": "当前结果数量", "where": "selector"},
+                {"type": "bars", "id": "frequency", "title": "状态次数", "field": "status", "where": "selector"},
+                {"type": "table", "id": "records", "title": "详情", "fields": ["status"], "where": "selector"},
+            ],
+        }
+        self._facts("surface")
+        layout = self.outputs["surface"]["artifact_ids"][0]
+        yield "answer", "dbfox.core", "submit_answer", {"parts": [
+            {"text": "一次查询得到两条发布记录。", "citations": [self.outputs["result"]["artifact_ids"][0], source]},
+            {"text": "\n\n{{artifact:" + layout + "}}", "citations": []},
+        ]}
+
+
+def test_generated_analysis_publishes_a_reopenable_surface(db_session, tmp_path, monkeypatch, release_database):
+    profile, table, change_release_status = release_database
+    factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
+    runtime = tmp_path / "runtime"
+    monkeypatch.setenv("DBFOX_RUNTIME_DIR", str(runtime))
+    monkeypatch.setenv("DBFOX_DATABASE_URL", str(db_session.get_bind().url))
+    monkeypatch.setenv("DBFOX_PRODUCT_RUNTIME", "1")
+    monkeypatch.setattr("engine.runtime_composition.SessionLocal", factory)
+    monkeypatch.setattr("engine.runtime_composition._ACTIVE_RUNTIME_SNAPSHOT", active_runtime_snapshot())
+    installed = initialize_runtime_snapshot(runtime / "dlcs", builtin_modules=True)
+    assert not installed.activation_failures
+
+    project = "generated-analysis"
+    db_session.add(Project(id=project, name="发布数据分析"))
+    db_session.flush()
+    sessions = SessionRepository(db_session)
+    conversation = sessions.create(project_id=project, title="发布状态分析")
+    db_session.commit()
+    create = installed.get_operation("dbfox.data", "profiles.create").spec
+    database = create.handler(create.input_model.model_validate({
+        "name": "发布记录", "environment": "test", "is_read_only": True, **profile,
+    }), DlcOperationContext(dlc_id="dbfox.data", operation_name="profiles.create", project_id=project)).databases[0]
+    refs = authorize_conversation_resources(db_session, conversation.id, [
+        RequestedResourceRef(kind=DATABASE_KIND, id=database.id),
+    ], snapshot=installed)
+    admitted = sessions.admit(
+        session_id=conversation.id, resource_refs=refs, content="生成可筛选的发布状态分析界面。",
+        idempotency_key="generated-analysis", llm_credential_id="scripted", api_base=None,
+        model_name="scripted", request_payload={"answer_requirements": {"evidence": "when_observed"}},
+    )
+    lease = sessions.claim(session_id=conversation.id, owner="generated-analysis-test", ttl_seconds=240)
+    assert lease is not None
+    sessions.promote_next_input(lease=lease)
+    db_session.commit()
+    loop = build_product_run_loop(session_factory=factory, snapshot=installed)
+    provider = GeneratedAnalysisProvider(loop.registry, table)
+    loop.model_factory = lambda _: provider
+    try:
+        loop.execute(lease=lease, run_id=admitted.run_id)
+    finally:
+        loop.close()
+    db_session.expire_all()
+    run = db_session.get(AgentRun, admitted.run_id)
+    assert run.status == "completed", run.result_json
+    artifacts = {item.id: item for item in ArtifactRepository(db_session).list_for_run(run.id)}
+    source = artifacts[provider.outputs["capture"]["artifact_ids"][0]]
+    view = artifacts[provider.outputs["surface"]["artifact_ids"][0]]
+    assert view.type == "dbfox.visualization.generated_surface"
+    assert view.payload["source"] == source.id and view.payload["version"] == source.version
+    assert view.payload["nodes"][3]["fields"] == ["status"]
+    assert view.relations[0].artifact_id == source.id and view.resource_refs == source.resource_refs
+    assert "{{artifact:" + view.id + "}}" in json.loads(run.result_json)["answer"]["text"]
+
+    # Reopening the view still reads the original snapshot rather than executing
+    # the source query again, even after the authoritative source has changed.
+    change_release_status()
+    read = api_artifact_representation_read(
+        source.id, "dbfox.dataframe.v1", ArtifactRepresentationRequest(operation="page"),
+        db=db_session, session_id=conversation.id,
+    )
+    assert read.consistency == "durable_snapshot"
+    assert read.payload["fields"][0]["values"] == ["ready", "hold"]

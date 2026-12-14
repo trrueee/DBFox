@@ -205,3 +205,84 @@ describe("accepted chat snapshot views", () => {
     expect(screen.queryByText("80")).toBeNull();
   });
 });
+
+describe("generated analysis surfaces", () => {
+  const raw = (source: number | string = 1) => [
+    { surface: "analysis", title: "门店分析", source, version: 3, columns: 2 },
+    { put: { type: "select", id: "stores", title: "选择门店", field: "门店" } },
+    { put: { type: "count", id: "count", title: "匹配数量", where: "stores" } },
+    { put: { type: "table", id: "items", title: "门店明细", fields: ["门店", "件数"], where: "stores" } },
+    { put: { type: "bars", id: "bars", title: "门店分布", field: "门店", where: "stores" } },
+  ];
+  const text = () => raw().map(line => JSON.stringify(line)).join("\n");
+  const block = (value: string) => "```dbfox-ui-v2\n" + value + "\n```";
+  beforeEach(() => {
+    useConversationStore.setState({ detailById: { session: detail } });
+    vi.spyOn(agentApi, "listArtifactRepresentations").mockImplementation(async id => id === snapshot.id ? [descriptor] : []);
+    vi.spyOn(agentApi, "readArtifactRepresentation").mockResolvedValue(result);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    useConversationStore.setState({ detailById: {} });
+  });
+
+  it("progressively renders complete frames without reads, then connects filter, table, count and bars", async () => {
+    const running = { ...run, status: "running" } as ConversationRun;
+    const preview = message();
+    preview.status = "in_progress";
+    preview.payload.content = "```dbfox-ui-v2\n" + text() + '\n{"put":';
+    const component = render(view(preview, [snapshot], running));
+    expect(screen.getByText("门店分析")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "读取数据" })).toBeNull();
+    expect(agentApi.readArtifactRepresentation).not.toHaveBeenCalled();
+    const history = text() + '\n{"put":{"type":"count","id":"count","title":"筛选数量","where":"stores"}}';
+    component.rerender(view(message(block(history))));
+    expect(screen.queryByText("匹配数量")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "读取数据" }));
+    const select = await screen.findByRole("combobox", { name: "选择门店" });
+    expect(screen.getByRole("table", { name: "门店明细" })).toBeTruthy();
+    expect(screen.getByText("70")).toBeTruthy();
+    fireEvent.change(select, { target: { value: "0" } });
+    expect(screen.queryByText("70")).toBeNull();
+    expect(screen.getByText("筛选数量：").textContent).toContain("2");
+    expect(screen.getByRole("meter", { name: '门店分布："北"' })).toBeTruthy();
+    expect(agentApi.readArtifactRepresentation).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    () => text() + '\n{"put":{"type":"script","id":"escape","code":"test"}}',
+    () => text() + '\n{"remove":"stores"}',
+    () => text().replace('"source":1', '"source":"artifact_example"'),
+    () => text().replace('"version":3', '"version":4'),
+  ])("rejects invalid commands, relation substitutions and unavailable versions", makeSpec => {
+    render(view(message(block(makeSpec()))));
+    expect(screen.queryByRole("button", { name: "读取数据" })).toBeNull();
+    expect(agentApi.readArtifactRepresentation).not.toHaveBeenCalled();
+  });
+
+  it("reopens the same renderer in the workbench and only follows the persisted source relation", async () => {
+    const { ArtifactViewHost } = await import("../../../workspace/artifacts/ArtifactViewHost");
+    const [header, ...commands] = raw(snapshot.id);
+    const saved = {
+      id: "surface_artifact", type: "dbfox.visualization.generated_surface", schema_version: 1,
+      title: "门店分析", session_id: "session", status: "completed", visibility: "primary",
+      payload: { ...header, nodes: commands.map(line => {
+        if (!("put" in line)) return null;
+        return line.put?.type === "count" ? { ...line.put, where: null } : line.put;
+      }) },
+      relations: [{ relation: "derived_from", artifact_id: snapshot.id }],
+    };
+    const onAsk = vi.fn();
+    const component = render(<ArtifactViewHost artifact={saved} surface="workspace" onToast={vi.fn()} onAsk={onAsk}
+      resolveArtifact={() => snapshot} />);
+    fireEvent.click(screen.getByRole("button", { name: "读取数据" }));
+    expect(await screen.findByRole("table", { name: "门店明细" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "请 Agent 核对" }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
+    component.rerender(<ArtifactViewHost artifact={{ ...saved, relations: [] }} surface="workspace"
+      onToast={vi.fn()} resolveArtifact={() => snapshot} />);
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("交互界面未绑定到可用的数据源。")).toBeTruthy();
+  });
+});

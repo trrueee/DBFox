@@ -66,6 +66,7 @@ from .tools import SqlExecuteReadonlyTool, SqlValidateTool
 from .preview_tool import DataPreviewTool
 from .dataset_reconcile import DatasetReconcileTool
 from .dataset_compute import compute_operations
+from .python_exchange import exchange_operations
 from .result_tool import DatasetMaterializeTool, ResultInspectTool, ResultProfileTool
 from .published_window import save_operation
 from .result_view import DataResultRepresentation
@@ -583,6 +584,7 @@ def register(host: BackendExtensionHost) -> None:
             credential_references=_profile_credential_references,
         ),
         *compute_operations(store),
+        *exchange_operations(store),
         save_operation(store),
         DlcOperationSpec(name="profiles.delete", input_model=ProfileIdInput, output_model=DeleteOutput, handler=delete_profile, scope="project"),
         DlcOperationSpec(name="databases.add", input_model=AddDatabaseInput, output_model=DatabaseResource, handler=add_database, scope="project"),

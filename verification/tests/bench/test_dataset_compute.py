@@ -95,6 +95,15 @@ def _probe(folder, phase):
                 captures.append(c)
                 inputs.append(dict(alias=alias, **_ref(c)))
             assert [c["row_count"] for c in captures] == [24, 2]
+            catalog = op("datasets.list", {"search": "amount"})
+            assert [item["database_id"] for item in catalog["datasets"]] == [captures[0]["database_id"]]
+            assert len(catalog["capture_sources"]) == 2
+            structure = op("datasets.describe", _ref(captures[0]))
+            assert structure["column_count"] == 3 and structure["columns"][0]["name"] == "sku"
+            assert structure["sha256"] == captures[0]["sha256"]
+            op("datasets.describe", _ref(captures[0]), params={**scope, "session_id": other}, status=409)
+            assert op("datasets.list", {}, params={**scope, "session_id": other})["datasets"] == []
+
             payload = dict(inputs=inputs, language="sql", program=PROGRAMS[0])
             jobs = [op("datasets.compute", {**payload, "program": code}) for code in PROGRAMS]
             for i, job in enumerate(jobs):
@@ -122,7 +131,10 @@ def _probe(folder, phase):
             op("datasets.compute", payload, params={**scope, "session_id": other}, status=409)
             op("datasets.compute", payload, params={**scope, "project_id": console.other}, status=404)
             assert client.post(OPS + "datasets.compute", params=scope, json=payload).status_code == 401
-            path.write_text(json.dumps({"sessions": [owner, other], "projects": [console.project, console.other],
+            plan = op("datasets.plans.save", {**_ref(jobs[0]), "title": "库存与采购复核"})
+            assert plan["original"]["database_id"] == jobs[0]["database_id"]
+            assert op("datasets.plans.list", {}, params={**scope, "session_id": other})["plans"] == []
+            path.write_text(json.dumps({"plan": plan, "sessions": [owner, other], "projects": [console.project, console.other],
                                         "jobs": jobs, "inputs": inputs, "stock": source.database_id}), encoding="utf-8")
             print("build: two SQL programs; 24 + 2 inputs; denied stale, scope, unauthenticated and invalid programs")
             return
@@ -139,8 +151,24 @@ def _probe(folder, phase):
             assert out["run_id"] != job["run_id"]
             print("reopen:", job["job_id"], out["rows"])
 
-        # Losing access to the second parent must also block both saved programs.
+        plan = old["plan"]
+        key = {"plan_id": plan["plan_id"]}
+        assert op("datasets.plans.list", {})["plans"][0]["plan_id"] == plan["plan_id"]
+        op("datasets.plans.open", key, params={**scope, "session_id": other}, status=409)
+        op("datasets.plans.rerun", key, status=422)
+        assert op("datasets.plans.open", key)["recent_runs"] == []
+        rerun = op("datasets.plans.rerun", {**key, "confirm_exact_versions": True})
+        assert rerun["outcome"]["captured_values_match"] is True
+        assert rerun["receipt"]["database_id"] != plan["original"]["database_id"]
+        assert read(rerun["receipt"]["snapshot_artifact_id"]) == EXPECTED[0]
+        assert op("datasets.plans.open", key)["plan"] == plan
+        assert op("datasets.plans.open", key)["recent_runs"] == [rerun["outcome"]]
+        assert read(old["jobs"][0]["snapshot_artifact_id"]) == EXPECTED[0]
+
+        # Losing access to the second parent also blocks plans; no silent rebinding.
         assert console.operation("databases.delete", database_id=old["stock"])["deleted"]
+        op("datasets.plans.open", key, status=409)
+        op("datasets.plans.rerun", {**key, "confirm_exact_versions": True}, status=409)
         for job in old["jobs"]:
             op("datasets.program", _ref(job), status=409)
         op("datasets.compute", {"inputs": old["inputs"], "language": "sql", "program": PROGRAMS[1]}, status=409)

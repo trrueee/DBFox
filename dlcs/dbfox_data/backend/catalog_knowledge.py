@@ -6,6 +6,9 @@ and can inspect confirmed definitions, not draft text or mutation handles.
 from __future__ import annotations
 
 from datetime import UTC, date, datetime
+from hashlib import sha256
+import json
+import re
 import sqlite3
 from typing import Annotated, Literal
 import unicodedata
@@ -36,8 +39,42 @@ def initialize(db: sqlite3.Connection) -> None:
             alias TEXT NOT NULL, expires TEXT NOT NULL,
             PRIMARY KEY(table_id,seq,alias)
         )""")
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_claim_bindings_v1 (
+            seq INTEGER PRIMARY KEY REFERENCES catalog_claims_v1(seq) ON DELETE CASCADE,
+            shape_sha256 TEXT NOT NULL,
+            carried_from INTEGER REFERENCES catalog_claims_v1(seq) ON DELETE SET NULL
+        )""")
+    needs_backfill = db.execute("""
+        SELECT 1 FROM sqlite_master WHERE type='table' AND name='catalog_phrase_terms_v1'
+    """).fetchone() is None
+    db.execute("""
+        CREATE TABLE IF NOT EXISTS catalog_phrase_terms_v1 (
+            table_id TEXT NOT NULL,
+            seq INTEGER NOT NULL,
+            alias TEXT NOT NULL,
+            PRIMARY KEY(table_id,seq,alias),
+            FOREIGN KEY(table_id,seq,alias) REFERENCES catalog_terms_v1(table_id,seq,alias) ON DELETE CASCADE
+        )""")
     db.execute("CREATE INDEX IF NOT EXISTS ix_claim_alias ON catalog_terms_v1(alias,table_id)")
     db.execute("CREATE INDEX IF NOT EXISTS ix_claim_clock ON catalog_claims_v1(database_id,seq)")
+    if needs_backfill:
+        old = db.execute("""
+            SELECT DISTINCT c.seq, c.table_id, c.term, c.body
+            FROM catalog_claims_v1 c JOIN catalog_terms_v1 a ON a.seq=c.seq
+            WHERE c.status='confirmed'
+        """)
+        for seq, table_id, term, body in old:
+            try:
+                aliases = json.loads(body)["aliases"]
+                if not isinstance(aliases, list) or any(not isinstance(a, str) for a in aliases):
+                    continue
+            except (ValueError, TypeError, KeyError):
+                continue
+            db.executemany("""
+                INSERT OR IGNORE INTO catalog_phrase_terms_v1(table_id,seq,alias)
+                SELECT table_id,seq,alias FROM catalog_terms_v1 WHERE (table_id,seq,alias)=(?,?,?)
+            """, [(table_id, seq, a) for a in {_fold(t) for t in (term, *aliases)}])
 
 
 def clock(db, database_id):
@@ -61,6 +98,59 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class MeasureRule(_Model):
+    method: Literal["sum_in_window", "sum_at_as_of", "distinct_in_window", "recompute_ratio", "not_additive"]
+    numerator_role: Word | None = None
+    denominator_role: Word | None = None
+
+    @model_validator(mode="after")
+    def ratio_arguments(self):
+        arguments = self.numerator_role is not None or self.denominator_role is not None
+        if self.method == "recompute_ratio":
+            if not (self.numerator_role and self.denominator_role
+                    and self.numerator_role != self.denominator_role):
+                raise ValueError("A ratio requires distinct numerator and denominator roles.")
+        elif arguments:
+            raise ValueError("Only ratio rules take numerator and denominator roles.")
+        return self
+
+
+class AnalysisContract(_Model):
+    grain_kind: Literal["event", "snapshot", "interval", "entity"]
+    time_role: Word | None = None
+    grouping_roles: list[Word] = Field(default_factory=list, max_length=8)
+    required_partitions: list[Word] = Field(default_factory=list, max_length=5)
+    measures: dict[Word, MeasureRule] = Field(default_factory=dict, max_length=8)
+
+    @model_validator(mode="after")
+    def valid_grain(self):
+        if ((self.grain_kind != "entity" and not self.time_role)
+                or len(set(self.grouping_roles)) != len(self.grouping_roles)
+                or len(set(self.required_partitions)) != len(self.required_partitions)
+                or not set(self.required_partitions) <= set(self.grouping_roles)):
+            raise ValueError("A temporal grain requires a time role; required partitions must be unique grouping roles.")
+        for rule in self.measures.values():
+            if (rule.method == "sum_at_as_of" and self.grain_kind != "snapshot"
+                    or rule.method in {"sum_in_window", "distinct_in_window"}
+                    and self.grain_kind not in {"event", "interval"}):
+                raise ValueError("The aggregation rule is inconsistent with the declared grain.")
+        return self
+
+    def uses_only(self, roles):
+        members = set(self.grouping_roles) | set(self.measures)
+        if self.time_role:
+            members.add(self.time_role)
+        for measure, rule in self.measures.items():
+            if rule.method == "recompute_ratio":
+                derived = {rule.numerator_role, rule.denominator_role}
+                if measure in derived or derived.intersection(
+                    k for k, v in self.measures.items() if v.method == "recompute_ratio"
+                ):
+                    return False
+                members |= derived
+        return members <= roles
+
+
 class Definition(_Model):
     entity: Word
     aliases: list[Word] = Field(default_factory=list, max_length=6)
@@ -73,12 +163,15 @@ class Definition(_Model):
     unit: Word
     source_id: Word = Field(pattern=r"^[\w.:-]+$")
     expires_on: date | None = None  # UTC exclusive. Applicability is a separate business condition.
+    analysis: AnalysisContract | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check(self):
         if (self.entity not in vocabulary()["entities"] or len(set(self.keys)) != len(self.keys)
                 or not set(self.keys) <= set(self.fields.values())):
             raise ValueError("Unknown entity, duplicate key, or key outside mapped columns.")
+        if self.analysis and not self.analysis.uses_only(set(self.fields)):
+            raise ValueError("Analysis roles must reference mapped fields; ratios cannot depend on ratios.")
         return self
 
 
@@ -107,6 +200,13 @@ class Review(_Scope):
 class Read(_Scope):
     term: Word | None = None
     before_sequence: int | None = Field(default=None, ge=1, le=2**63-1, strict=True)
+    previous_catalog_revision: int | None = Field(default=None, ge=1, le=2**63-1, strict=True)
+
+
+class CarryForward(_Scope):
+    term: Word
+    previous_catalog_revision: int = Field(ge=1, le=2**63-1, strict=True)
+    previous_revision: int = Field(ge=1, le=2**63-2, strict=True)
 
 
 class Event(_Model):
@@ -117,11 +217,40 @@ class Event(_Model):
     recorded_at: str
     definition: Definition
     active: bool
+    carried_from_sequence: int | None = None
 
 
 class History(_Scope):
     events: list[Event]
     next_before_sequence: int | None = None
+    previous_catalog_revision: int | None = None
+    earlier_catalog_revisions: list[int] = Field(default_factory=list)
+
+
+class PortfolioInput(_Model):
+    entities: list[Word] = Field(default_factory=list, max_length=11)
+    require_contract: bool = Field(default=False, strict=True)
+    before_sequence: int | None = Field(default=None, ge=1, le=2**63 - 1, strict=True)
+    limit: int = Field(default=15, ge=1, le=20, strict=True)
+
+    @model_validator(mode="after")
+    def known_entities(self):
+        if not set(self.entities) <= set(vocabulary()["entities"]):
+            raise ValueError("Unknown commerce entity filter.")
+        return self
+
+
+class PortfolioItem(_Scope):
+    database_label: str
+    schema_name: str
+    table_name: str
+    event: Event
+
+
+class Portfolio(_Model):
+    items: list[PortfolioItem]
+    next_before_sequence: int | None = None
+    kind: Literal["project_reviewed_metadata_not_query_evidence"] = "project_reviewed_metadata_not_query_evidence"
 
 
 def _error():
@@ -143,16 +272,29 @@ def _scope(db, target, project):
     return (target.database_id, target.resource_version, target.catalog_revision, target.table_id)
 
 
-def _event(row, active):
+def _event(row, active, carried_from=None):
     return Event(sequence=row["seq"], revision=row["revision"], term=row["term"],
                  status=row["status"], recorded_at=row["recorded_at"],
-                 definition=Definition.model_validate_json(row["body"]), active=active)
+                 definition=Definition.model_validate_json(row["body"]), active=active,
+                 carried_from_sequence=carried_from)
 
 
 _MATCH = "database_id=? AND source_version=? AND catalog_revision=? AND table_id=?"
 
 
-def _review(db, target: Review, project):
+def _shape_digest(db, table_id):
+    # Comments, row estimates, and source contents can change independently of
+    # schema shape. A shape match only permits human re-review, never auto-share.
+    table = db.execute("SELECT object_type FROM catalog_tables WHERE id=?", (table_id,)).fetchone()
+    columns = db.execute("""SELECT column_name,data_type,column_type,is_nullable,is_primary_key,
+        is_foreign_key FROM catalog_columns WHERE table_id=? ORDER BY ordinal_position,column_name""", (table_id,))
+    foreign = db.execute("""SELECT column_name,referenced_schema,referenced_table,referenced_column
+        FROM catalog_foreign_keys WHERE table_id=? ORDER BY 1,2,3,4""", (table_id,))
+    payload = (table[0], [tuple(row) for row in columns], [tuple(row) for row in foreign])
+    return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+def _review(db, target: Review, project, *, carried_from=None):
     scope = _scope(db, target, project)
     term = _fold(target.term)
     if not 0 < len(term) <= 64:
@@ -187,13 +329,21 @@ def _review(db, target: Review, project):
         VALUES (?,?,?,?,?,?,?,?,?)
         """, (*scope, term, target.expected_revision + 1, status,
               datetime.now(UTC).isoformat(), body.model_dump_json())).lastrowid
+    if previous and target.action != "propose":
+        binding = db.execute("SELECT carried_from FROM catalog_claim_bindings_v1 WHERE seq=?",
+                             (previous["seq"],)).fetchone()
+        carried_from = binding[0] if binding else None
+    db.execute("INSERT INTO catalog_claim_bindings_v1(seq,shape_sha256,carried_from) VALUES(?,?,?)",
+               (seq, _shape_digest(db, target.table_id), carried_from))
     if status == "confirmed":
         aliases = vocabulary()["entities"][body.entity]["aliases"]
         terms = {term, body.entity, *aliases, *body.fields, *body.aliases}
         db.executemany("INSERT INTO catalog_terms_v1 (table_id,seq,alias,expires) VALUES (?,?,?,?)",
                        [(target.table_id, seq, a, expires) for a in sorted({_fold(t) for t in terms})])
+        db.executemany("INSERT INTO catalog_phrase_terms_v1 (table_id,seq,alias) VALUES (?,?,?)",
+                       [(target.table_id, seq, a) for a in sorted({_fold(t) for t in (term, *body.aliases)})])
     return _event(db.execute("SELECT * FROM catalog_claims_v1 WHERE seq=?", (seq,)).fetchone(),
-                  status == "confirmed")
+                  status == "confirmed", carried_from)
 
 
 def operations(store):
@@ -202,38 +352,150 @@ def operations(store):
             db.execute("BEGIN IMMEDIATE")
             return _review(db, request, context.project_id)
 
+    def carry(request, context):
+        with store._connect() as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            scope = _scope(db, request, context.project_id)
+            old = request.previous_catalog_revision
+            if old >= request.catalog_revision:
+                raise _error()
+            old_scope = (*scope[:2], old, scope[3])
+            term = _fold(request.term)
+            previous = db.execute(f"""
+                SELECT c.*, b.shape_sha256 FROM catalog_claims_v1 c
+                LEFT JOIN catalog_claim_bindings_v1 b ON c.seq=b.seq
+                WHERE {_MATCH} AND term=? ORDER BY revision DESC LIMIT 1
+            """, (*old_scope, term)).fetchone()
+            if (not previous or previous["status"] != "confirmed"
+                    or previous["revision"] != request.previous_revision
+                    or previous["shape_sha256"] != _shape_digest(db, request.table_id)):
+                raise _error()
+            # Withdrawals and active proposals in later catalog revisions cannot
+            # be evaded by cherry-picking an earlier historical confirmation.
+            later = db.execute("""
+                SELECT 1 FROM catalog_claims_v1 WHERE database_id=? AND source_version=?
+                AND catalog_revision>? AND table_id=? AND term=? LIMIT 1
+            """, (*old_scope, term)).fetchone()
+            if later:
+                raise _error()
+            proposal = Review(**request.model_dump(exclude={"previous_catalog_revision", "previous_revision"}),
+                              action="propose", expected_revision=0,
+                              definition=Definition.model_validate_json(previous["body"]))
+            return _review(db, proposal, context.project_id, carried_from=previous["seq"])
+
     def read(request, context):
         with store._connect() as db:
             db.execute("BEGIN")
             scope = _scope(db, request, context.project_id)
+            if request.previous_catalog_revision is not None:
+                if request.previous_catalog_revision >= request.catalog_revision:
+                    raise _error()
+                scope = (*scope[:2], request.previous_catalog_revision, scope[3])
             term = _fold(request.term) if request.term else None
             rows = db.execute(f"""
-                SELECT c.*, EXISTS(SELECT 1 FROM catalog_terms_v1 a
+                SELECT c.*, (SELECT carried_from FROM catalog_claim_bindings_v1 b WHERE b.seq=c.seq) AS carried_from,
+                EXISTS(SELECT 1 FROM catalog_terms_v1 a
                     WHERE a.table_id=c.table_id AND a.seq=c.seq AND a.expires>?) AS active
                 FROM catalog_claims_v1 c WHERE {_MATCH}
                 AND (? IS NULL OR term=?) AND (? IS NULL OR seq<?)
                 ORDER BY seq DESC LIMIT 21""", (_today(), *scope, term, term,
                                                  request.before_sequence, request.before_sequence)).fetchall()
+            earlier = [r[0] for r in db.execute("""
+                SELECT DISTINCT catalog_revision FROM catalog_claims_v1
+                WHERE database_id=? AND source_version=? AND catalog_revision<? AND table_id=?
+                ORDER BY catalog_revision DESC LIMIT 20
+            """, (request.database_id, request.resource_version, request.catalog_revision, request.table_id))]
             return History(**request.model_dump(exclude={"term", "before_sequence"}),
-                           events=[_event(r, bool(r["active"])) for r in rows[:20]],
+                           earlier_catalog_revisions=earlier,
+                           events=[_event(r, request.previous_catalog_revision is None and bool(r["active"]),
+                                          r["carried_from"]) for r in rows[:20]],
                            next_before_sequence=rows[19]["seq"] if len(rows) > 20 else None)
+
+    def portfolio(request, context):
+        # Catalog data only. The scoped Agent tool continues to inspect authorized
+        # sources individually and revalidate live shape before using this metadata.
+        with store._connect() as db, db:
+            db.execute("BEGIN")
+            selected = json.dumps(sorted(set(request.entities)))
+            items = db.execute("""
+                SELECT c.*, t.schema_name, t.table_name, d.display_name
+                FROM catalog_claims_v1 c
+                JOIN catalog_tables t ON t.id=c.table_id AND t.database_resource_id=c.database_id
+                JOIN database_resources d ON d.id=c.database_id
+                JOIN connection_profiles p ON p.id=d.connection_profile_id
+                WHERE p.project_id=? AND p.status='active' AND d.status='active'
+                AND c.source_version=d.catalog_source_version
+                AND c.source_version=(p.connection_generation || ':' || d.resource_generation)
+                AND c.catalog_revision=d.catalog_revision AND c.status='confirmed'
+                AND (?=0 OR json_type(c.body,'$.analysis')='object')
+                AND (? IS NULL OR c.seq<?)
+                AND (?='[]' OR json_extract(c.body,'$.entity') IN (SELECT value FROM json_each(?)))
+                AND EXISTS (SELECT 1 FROM catalog_terms_v1 a
+                    WHERE a.table_id=c.table_id AND a.seq=c.seq AND a.expires>?)
+                ORDER BY c.seq DESC LIMIT ?
+            """, (context.project_id, request.require_contract, request.before_sequence,
+                  request.before_sequence, selected, selected, _today(), request.limit + 1)).fetchall()
+            return Portfolio(items=[PortfolioItem(
+                database_id=row["database_id"], resource_version=row["source_version"],
+                catalog_revision=row["catalog_revision"], table_id=row["table_id"],
+                database_label=row["display_name"], schema_name=row["schema_name"],
+                table_name=row["table_name"], event=_event(row, True),
+            ) for row in items[:request.limit]],
+                next_before_sequence=(items[request.limit - 1]["seq"] if len(items) > request.limit else None))
 
     return (
         DlcOperationSpec(name="catalog.review", input_model=Review, output_model=Event,
                          handler=review, scope="project"),
+        DlcOperationSpec(name="catalog.carry_forward", input_model=CarryForward, output_model=Event,
+                         handler=carry, scope="project"),
         DlcOperationSpec(name="catalog.knowledge", input_model=Read, output_model=History,
                          handler=read, scope="project"),
+        DlcOperationSpec(name="catalog.domain_portfolio", input_model=PortfolioInput, output_model=Portfolio,
+                         handler=portfolio, scope="project"),
     )
 
 
+_HAN = re.compile(r"[\u3400-\u9fff]+")
+_WORD = re.compile(r"[a-z0-9_]+")
+
+
+def _alias_spans(query):
+    """Bound indexed lookups; match complete Latin words and Han substrings.
+
+    This is an explicit dictionary matcher, not retrieval from notes or a
+    semantic embedding. A shared substring is only a hint for later inspection.
+    """
+    text = _fold(query)[:128]
+    found = {text: 2}
+    for run in _HAN.findall(text):
+        for offset in range(len(run)):
+            for end in range(offset + 2, min(len(run), offset + 16) + 1):
+                found.setdefault(run[offset:end], 1)
+    for run in _WORD.findall(text):
+        if len(run) >= 3:
+            found.setdefault(run, 1)
+    for match in re.finditer(r"[a-z0-9_]+(?: +[a-z0-9_]+){1,5}", text):
+        words = match.group().split()
+        for start in range(len(words)):
+            for end in range(start + 2, len(words) + 1):
+                found.setdefault(" ".join(words[start:end]), 1)
+    return list(found.items())
+
+
 def rank_with_aliases(db, database_id, query, rows, limit, alias_score):
-    """Exact, reviewed hints only. No definitions in the offline search index."""
+    """Confirm matches by indexed alias lookup; do not search raw definitions."""
     matches = db.execute("""
-        SELECT DISTINCT t.schema_name,t.table_name
-        FROM catalog_terms_v1 a JOIN catalog_tables t ON t.id=a.table_id
-        WHERE t.database_resource_id=? AND a.alias=? AND a.expires>?
-        ORDER BY t.schema_name,t.table_name LIMIT ?
-    """, (database_id, _fold(query), _today(), limit)).fetchall()
+        SELECT t.schema_name,t.table_name,MAX(CAST(json_extract(q.value,'$[1]') AS INTEGER)) AS tier,
+            MAX(length(a.alias)) AS hint_length
+        FROM json_each(?) q
+        JOIN catalog_terms_v1 a ON a.alias=json_extract(q.value,'$[0]')
+        JOIN catalog_tables t ON t.id=a.table_id
+        WHERE t.database_resource_id=? AND a.expires>?
+        AND (json_extract(q.value,'$[1]')=2 OR EXISTS(
+            SELECT 1 FROM catalog_phrase_terms_v1 p
+            WHERE p.table_id=a.table_id AND p.seq=a.seq AND p.alias=a.alias))
+        GROUP BY t.id ORDER BY tier DESC, hint_length DESC, t.schema_name,t.table_name LIMIT ?
+    """, (json.dumps(_alias_spans(query), ensure_ascii=False), database_id, _today(), limit)).fetchall()
     if not matches:
         return rows
     by_table = {(r["schema_name"], r["table_name"]): r for r in rows if r["type"] == "table"}
@@ -244,11 +506,12 @@ def rank_with_aliases(db, database_id, query, rows, limit, alias_score):
             item = {"type": "table", "schema_name": key[0], "table_name": key[1],
                     "name": key[1], "column_name": None, "score": 0, "reasons": [], "matched_fields": []}
             rows.append(item)
-        item["score"] = max(item["score"], float(alias_score))
-        item["reasons"].append("confirmed_alias_hint")
+        exact = row["tier"] == 2
+        score = alias_score if exact else alias_score / 3 + min(16, row["hint_length"])
+        item["score"] = max(item["score"], float(score))
+        item["reasons"].append("confirmed_alias_hint" if exact else "confirmed_alias_phrase_hint")
         item["matched_fields"].append("catalog_alias")
     return sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"]))[:limit]
-
 
 def inspected_knowledge(store, handle, revision, tables):
     """Recheck the registered shape against live inspection, never against a name alone."""

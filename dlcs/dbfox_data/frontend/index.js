@@ -1,3 +1,4 @@
+import { registerComputeWorkbench } from "./compute-workbench.js";
 import { registerWorkbookPreview } from "./workbook.js";
 import { registerPublishedWindow } from "./published-window.js";
 import { registerTabularFilePreview } from "./tabular-file.js";
@@ -10,6 +11,7 @@ const EXPLORER_VIEW_TYPE = "dbfox.data.explorer";
 let host;
 let React;
 let openWorkbookSource;
+let openComputeWorkbench;
 let openTabularFileSource;
 let dialogProjectId = null;
 const groupsByProject = new Map();
@@ -620,6 +622,8 @@ function SqlConsoleDock({ view }) {
         }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "添加新查询"))));
 }
 
+import { CatalogKnowledgePanel } from "./knowledge-panel.js";
+
 function CatalogTableDock({ view, context }) {
   const stateKey = view.stateKey || "";
   let state = tableStateByKey.get(stateKey);
@@ -708,7 +712,9 @@ function CatalogTableDock({ view, context }) {
         }, "加入对话"))),
     React.createElement("nav", { className: "dbfox-data-table__tabs", "aria-label": "表视图" },
       React.createElement("button", { type: "button", className: tab === "schema" ? "is-active" : "", onClick: () => setTab("schema") }, "结构"),
-      React.createElement("button", { type: "button", className: tab === "data" ? "is-active" : "", onClick: () => void loadPreview() }, "数据样例")),
+      React.createElement("button", { type: "button", className: tab === "data" ? "is-active" : "", onClick: () => void loadPreview() }, "数据样例"),
+      React.createElement("button", { type: "button", className: tab === "knowledge" ? "is-active" : "",
+        onClick: () => setTab("knowledge") }, "项目知识")),
     tab === "schema" ? React.createElement("div", { className: "dbfox-data-table__scroll" },
       React.createElement("table", null,
         React.createElement("thead", null, React.createElement("tr", null,
@@ -721,6 +727,14 @@ function CatalogTableDock({ view, context }) {
           React.createElement("td", null, column.column_type || column.data_type || "—"),
           React.createElement("td", null, [column.is_primary_key ? "PK" : "", column.is_foreign_key ? "FK" : "", column.is_nullable ? "NULL" : "NOT NULL"].filter(Boolean).join(" · ")),
           React.createElement("td", null, column.column_default ?? "—"))))))
+      : tab === "knowledge" ? React.createElement(CatalogKnowledgePanel, {
+          key: `${state.projectId}:${state.database.id}:${state.table.table_id}:${detail.catalog_revision}`,
+          React, host, projectId: state.projectId, databaseId: state.database.id,
+          tableId: detail.table?.table_id || state.table.table_id, revision: detail.catalog_revision, columns,
+          onOpenAsset: item => openTable(state.projectId, { id: item.database_id, display_name: item.database_label }, {
+            table_id: item.table_id, qualified_name: `${item.schema_name}.${item.table_name}`,
+          }),
+        })
       : React.createElement("div", { className: "dbfox-data-table__preview" },
           previewLoading ? React.createElement("p", { className: "dbfox-data-table__status" }, "正在读取数据样例…") : null,
           previewError ? React.createElement("div", { className: "dbfox-data-table__status is-error", role: "alert" },
@@ -934,6 +948,10 @@ function DataConnector({ projectId, view, context }) {
     : groups.length ? React.createElement(DataResourceTree, { projectId, groups, selectedDatabaseId: view?.target?.authority?.id, onSelectTable: () => setPane("detail") })
     : React.createElement("p", { className: "dbfox-data__status" }, "尚未配置数据库连接");
   const connect = () => { dialogProjectId = projectId; emit(); };
+  const computeButton = context?.activeConversationId ? React.createElement("button", {
+    type: "button", className: "dbfox-data-workbench__connect",
+    onClick: () => openComputeWorkbench(projectId, context.activeConversationId),
+  }, React.createElement(host.ui.Icon, { name: "terminal", size: 16 }), "数据计算") : null;
   const empty = !groups.length && !dialog && !view;
   const showBrowser = !empty && !dialog && (compact ? pane === "browser" : explorerOpen);
   const showDetail = !showBrowser || !compact;
@@ -944,7 +962,7 @@ function DataConnector({ projectId, view, context }) {
         if (compact) setPane(showBrowser && view ? "detail" : "browser");
         else setExplorerOpen(value => !value);
       } }, React.createElement(host.ui.ResourceIcon, { kind: "database", size: 16 }), compact && !showBrowser ? "返回列表" : "数据库列表") : null,
-      React.createElement("button", { type: "button", className: "dbfox-data-workbench__connect", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建连接")) : null,
+      React.createElement("button", { type: "button", className: "dbfox-data-workbench__connect", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建连接"), computeButton) : null,
     showBrowser ? React.createElement("aside", { className: "dbfox-data-workbench__explorer", "aria-label": "数据库浏览器" }, browser) : null,
     showDetail ? React.createElement("div", { className: "dbfox-data-workbench__detail" }, dialog || (view
       ? React.createElement(CatalogTableDock, { key: view.stateKey, view, context })
@@ -952,6 +970,7 @@ function DataConnector({ projectId, view, context }) {
       : React.createElement("div", { className: "dbfox-data-workbench__welcome" }, React.createElement(host.ui.ResourceIcon, { kind: "database", size: 20 }),
         React.createElement("strong", null, groups.length ? "选择一个数据表" : "连接你的数据库"),
         React.createElement("p", null, groups.length ? "在左侧选择数据表，查看结构与数据样例。" : "连接后即可浏览数据表，并在对话中分析。"),
+        empty ? computeButton : null,
         !groups.length ? React.createElement("button", { type: "button", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建数据库连接") : null))) : null);
 }
 
@@ -1015,6 +1034,7 @@ export function register(extensionHost) {
   if (!React) throw new Error("DBFox React host is unavailable");
   openWorkbookSource = registerWorkbookPreview(extensionHost, React);
   openTabularFileSource = registerTabularFilePreview(extensionHost, React);
+  openComputeWorkbench = registerComputeWorkbench(extensionHost, React);
   ensureStylesheet();
   host.connectors.register({
     id: DLC_ID,

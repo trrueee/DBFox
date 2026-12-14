@@ -1,0 +1,60 @@
+.dbfox-data-knowledge {
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  font-size: var(--ui-font-caption);
+  overflow-wrap: anywhere;
+}
+.dbfox-data-knowledge > header p,
+.dbfox-data-knowledge article small {
+  color: var(--color-text-secondary);
+}
+.dbfox-data-knowledge article,
+.dbfox-data-knowledge form {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+}
+.dbfox-data-knowledge article :is(p,h4),
+.dbfox-data-knowledge form h4,
+.dbfox-data-knowledge header h3 {
+  margin: 0;
+}
+.dbfox-data-knowledge form fieldset {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+}
+.dbfox-data-knowledge form label,
+.dbfox-data-knowledge__actions,
+.dbfox-data-knowledge__mapping {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.dbfox-data-knowledge form label:not(.dbfox-data-knowledge__mapping label),
+.dbfox-data-knowledge__mapping label:has(select) {
+  justify-content: space-between;
+}
+.dbfox-data-knowledge form label > input:not([type="checkbox"]),
+.dbfox-data-knowledge__mapping select {
+  flex: 1 1 15ch;
+  min-width: 0;
+}
+.dbfox-data-knowledge :is(input:not([type="checkbox"]),select,button) {
+  min-height: var(--density-control-height-sm);
+  max-width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  padding-inline: var(--space-2);
+  background: var(--surface-raised);
+}
+.dbfox-data-knowledge button:not(:disabled):hover {
+  background: var(--control-bg-hover);
+}

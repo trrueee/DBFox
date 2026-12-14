@@ -3,6 +3,9 @@ import { createComparisonReportView } from "./historicalSalesTargetView.js";
 import "./historicalSalesTargetView.css";
 import { ResourceIcon } from "../../../components/resources/resourcePresentation";
 import { DATAFRAME_REPRESENTATION_TYPE } from "../../../lib/api/representation";
+import { GeneratedSurface } from "../../generatedUi/GeneratedSurface";
+import { parseSavedSurface } from "../../generatedUi/protocol";
+import { bindArtifactSnapshot } from "../../conversation/workspace/inlineSnapshot";
 import { TableArtifactView } from "./TableArtifactView";
 import type { ArtifactViewContribution } from "./types";
 import { asRecord } from "./types";
@@ -16,6 +19,30 @@ import { COMPUTER_REPRESENTATION } from "../../../lib/api/computer";
  * The retired sales target report is rendered from its stored versioned payload.
  */
 export const hostArtifactViews: ReadonlyArray<ArtifactViewContribution<unknown>> = [
+  {
+    id: "core.generated-analysis",
+    title: "交互分析",
+    priority: 90,
+    surfaces: ["inline", "workspace"],
+    artifactTypes: [{ type: "dbfox.visualization.generated_surface", schemaVersions: [1] }],
+    parsePayload: asRecord,
+    render: (artifact, payload, context) => {
+      const surface = parseSavedSurface(payload);
+      if (!surface || typeof surface.source !== "string" || !artifact.session_id
+        || artifact.status !== "completed" || artifact.visibility !== "primary"
+        || !artifact.relations?.some(link => link.relation === "derived_from" && link.artifact_id === surface.source)) {
+        return <p role="status">交互界面未绑定到可用的数据源。</p>;
+      }
+      const source = context.resolveArtifact?.(surface.source);
+      if (!source || source.id !== surface.source || source.session_id !== artifact.session_id) {
+        return <p role="status">交互界面的源快照不在当前会话。</p>;
+      }
+      const binding = bindArtifactSnapshot(source, surface.version);
+      return binding ? <GeneratedSurface surface={surface} binding={binding}
+        onAsk={context.onAsk} onOpenSource={context.openArtifact ? () => context.openArtifact?.(source) : undefined} />
+        : <p role="status">快照版本或权限已变化，未读取数据。</p>;
+    },
+  },
   {
     ...createComparisonReportView(React, ResourceIcon),
     id: CORE_ARTIFACT_VIEW_IDS.historicalSalesTarget,

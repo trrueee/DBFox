@@ -23,27 +23,33 @@ export function bindSnapshot(text: string, item: AssistantMessageItem, artifacts
   const parsed = schema.safeParse(raw);
   if (!parsed.success) return null;
   const [mode, citation, version, group, value] = parsed.data;
-  const evidence = payload.evidence[citation - 1];
-  const id = evidence?.artifact_id;
-  const locator = evidence?.locator;
-  const source = locator?.value;
-  if (!evidence?.id || !/^artifact_[A-Za-z0-9_-]+$/.test(id) || locator?.kind !== "artifact"
-    || !source || typeof source !== "object" || !("citation_index" in source) || source.citation_index !== citation
-    || !("artifact_id" in source) || source.artifact_id !== id
-    || !payload.artifact_refs.some(ref => ref.artifact_id === id)
-    || payload.content.match(/\{\{cite:artifact_[A-Za-z0-9_-]+\}\}/g)?.[citation - 1] !== `{{cite:${id}}}`) return null;
-  const matches = artifacts.filter(a => a.id === id);
-  const a = matches[0];
-  if (matches.length !== 1 || !item.session_id || !item.run_id
-    || a.session_id !== item.session_id || a.run_id !== item.run_id || a.version !== version
-    || a.visibility !== "primary" || a.status !== "completed" || a.schema_version !== 2) return null;
+  const bound = bindCitedSnapshot(citation, version, item, artifacts);
+  if (!bound || !bound.columns.includes(group) || group === value || (value && !bound.columns.includes(value))) return null;
+  return { ...bound, mode, group, value, citation, key: JSON.stringify([
+    bound.key, item.run_id, item.id, item.revision, payload.evidence[citation - 1]?.id, parsed.data,
+  ]) };
+}
 
+export function bindArtifactSnapshot(a: {
+  id: string;
+  session_id?: string;
+  version?: number;
+  status?: string;
+  visibility?: string;
+  schema_version?: number;
+  resource_refs?: readonly { id: string; kind: string; version?: unknown }[];
+  payload?: unknown;
+}, version: number) {
+  if (!a.session_id || !/^artifact_[A-Za-z0-9_-]+$/.test(a.id) || a.version !== version
+    || a.status !== "completed" || a.visibility !== "primary" || a.schema_version !== 2
+    || !a.payload || typeof a.payload !== "object" || Array.isArray(a.payload)) return null;
+  const payload = a.payload as Record<string, unknown>;
   // Accept only a materialized query snapshot, never a live Result or a sample.
   // Read the identity and column manifest only; no payload rows are displayed.
-  const { queryFingerprint, datasourceGeneration, columns, capturedAt, rowCount, sha256 } = a.payload;
+  const { queryFingerprint, datasourceGeneration, columns, capturedAt, rowCount, sha256 } = payload;
   const ref = a.resource_refs?.[0];
-  if (a.payload.backend !== "duckdb_dataset" || a.payload.evidenceKind !== "query_snapshot"
-    || a.payload.truncated || a.payload.redacted
+  if (payload.backend !== "duckdb_dataset" || payload.evidenceKind !== "query_snapshot"
+    || payload.truncated || payload.redacted
     || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256)
     || typeof queryFingerprint !== "string" || !queryFingerprint || typeof capturedAt !== "string" || !capturedAt
     || !ref?.id || !ref.kind || a.resource_refs?.length !== 1 || !("version" in ref)
@@ -51,19 +57,22 @@ export function bindSnapshot(text: string, item: AssistantMessageItem, artifacts
     || typeof rowCount !== "number" || !Number.isSafeInteger(rowCount) || rowCount < 0
     || !Array.isArray(columns) || columns.length > 256 || new Set(columns).size !== columns.length
     || columns.some(name => typeof name !== "string" || !name || name.length > 256)
-    || !columns.includes(group) || group === value || (value && !columns.includes(value))) return null;
+    ) return null;
   return {
-    id, session: item.session_id, mode, group, value, citation, version, rowCount, columns,
+    id: a.id, session: a.session_id, version, rowCount, columns: columns as string[],
     sourceVersion: String(ref.version), queryFingerprint, capturedAt,
-    key: JSON.stringify([item.session_id, item.run_id, item.id, item.revision, evidence.id, parsed.data,
-      id, ref.kind, ref.id, ref.version, sha256, queryFingerprint, capturedAt, columns, rowCount]),
+    key: JSON.stringify([a.session_id, a.id, version, ref.kind, ref.id, ref.version,
+      sha256, queryFingerprint, capturedAt, columns, rowCount]),
   };
 }
 
 export type SnapshotBinding = NonNullable<ReturnType<typeof bindSnapshot>>;
 
-export async function readSnapshot(binding: SnapshotBinding, signal: AbortSignal) {
-  const { id, session, group, value, rowCount, columns } = binding;
+export type ArtifactSnapshotBinding = NonNullable<ReturnType<typeof bindArtifactSnapshot>>;
+
+export async function readSnapshotFields(binding: ArtifactSnapshotBinding, fields: readonly string[], signal: AbortSignal) {
+  const { id, session, rowCount, columns } = binding;
+  if (fields.length > 12 || fields.some(field => !columns.includes(field))) throw Error("Unavailable field");
   const descriptors = await agentApi.listArtifactRepresentations(id, signal, session);
   signal.throwIfAborted();
   const frames = descriptors.filter(d => d.representation_type === DATAFRAME_REPRESENTATION_TYPE);
@@ -85,9 +94,35 @@ export async function readSnapshot(binding: SnapshotBinding, signal: AbortSignal
     || page.has_next_page !== (rowCount > PAGE_SIZE) || rows.length !== Math.min(rowCount, PAGE_SIZE)
     || page.fields.length !== columns.length || page.fields.some((f, i) => f.name !== columns[i])
     || new Set(page.fields.map(f => f.key)).size !== page.fields.length) throw Error("Invalid snapshot read");
-  const visible = rows.map(row => ({ group: row[group], value: value ? row[value] : null }));
+  const visible = rows.map(row => Object.fromEntries(fields.map(field => [field, row[field]])));
   const invalidCell = (cell: unknown) => (typeof cell === "string" && cell.length > 512)
     || (typeof cell === "number" && (!Number.isFinite(cell) || (Number.isInteger(cell) && !Number.isSafeInteger(cell))));
-  if (visible.some(row => invalidCell(row.group) || invalidCell(row.value))) throw Error("Unsupported cell");
+  if (visible.some(row => Object.values(row).some(invalidCell))) throw Error("Unsupported cell");
   return visible;
+}
+
+export async function readSnapshot(binding: SnapshotBinding, signal: AbortSignal) {
+  const { group, value } = binding;
+  const rows = await readSnapshotFields(binding, value ? [group, value] : [group], signal);
+  return rows.map(row => ({ group: row[group], value: value ? row[value] : null }));
+}
+
+export function bindCitedSnapshot(citation: number, version: number, item: AssistantMessageItem, artifacts: ConversationArtifact[]) {
+  const { payload } = item;
+  if (item.status !== "completed" || payload.completion_disposition !== "complete"
+    || payload.phase === "commentary" || payload.role !== "assistant") return null;
+  const evidence = payload.evidence[citation - 1];
+  const id = evidence?.artifact_id;
+  const locator = evidence?.locator;
+  const source = locator?.value;
+  if (!evidence?.id || !/^artifact_[A-Za-z0-9_-]+$/.test(id) || locator?.kind !== "artifact"
+    || !source || typeof source !== "object" || !("citation_index" in source) || source.citation_index !== citation
+    || !("artifact_id" in source) || source.artifact_id !== id
+    || !payload.artifact_refs.some(ref => ref.artifact_id === id)
+    || payload.content.match(/\{\{cite:artifact_[A-Za-z0-9_-]+\}\}/g)?.[citation - 1] !== `{{cite:${id}}}`) return null;
+  const matches = artifacts.filter(a => a.id === id);
+  const a = matches[0];
+  if (matches.length !== 1 || !item.session_id || !item.run_id
+    || a.session_id !== item.session_id || a.run_id !== item.run_id) return null;
+  return bindArtifactSnapshot(a, version);
 }

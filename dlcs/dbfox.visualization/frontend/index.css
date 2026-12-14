@@ -542,3 +542,29 @@
 @container (max-width: 580px) {
   .dbfox-compose .dbfox-visualization__grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.dbfox-compose__presets,
+.dbfox-compose__compare {
+  display: grid;
+  gap: 0.5rem;
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.dbfox-compose__presets > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.dbfox-compose__presets input[aria-label="预设名称"] {
+  max-inline-size: 100%;
+}
+
+.dbfox-compose__presets fieldset {
+  min-inline-size: 0;
+}
+
+.dbfox-compose__comparison-column {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

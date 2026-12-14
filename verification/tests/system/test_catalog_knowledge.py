@@ -175,7 +175,7 @@ def test_method_content_loaded_only_on_request(ledger):
     assert len(summaries.dictionary["entities"]) == 11
     entities = summaries.dictionary["entities"]
     assert all(set(item["links"]) <= entities.keys() for item in entities.values())
-    assert len(summaries.methods) == 3 and all("body" not in item for item in summaries.methods)
+    assert len(summaries.methods) == 5 and all("body" not in item for item in summaries.methods)
     assert "method" not in ledger.inspect()
     for summary in summaries.methods:
         method = ledger.inspect(method=summary["name"])["method"]
@@ -183,3 +183,92 @@ def test_method_content_loaded_only_on_request(ledger):
         assert method["body"] not in json.dumps(ledger.inspect(), ensure_ascii=False)
     with pytest.raises(ValidationError):
         ledger.inspect(method="../../unauthorized")
+
+
+def test_catalog_reviewed_alias_matches_phrase_but_not_draft_or_latin_substring(ledger):
+    spec = {**definition(), "aliases": ["实际收款", "posted sales"]}
+    ledger.review(definition=spec)
+    assert not ledger.search("看看本期实际收款情况")
+    ledger.review("confirm", 1, share_with_agent=True)
+    for phrase in ("看看本期实际收款情况", "compare posted sales month over month"):
+        assert "confirmed_alias_phrase_hint" in ledger.search(phrase)[0]["reasons"]
+    assert not ledger.search("repayment error")
+    ledger.review("withdraw", 2)
+    assert not ledger.search("看看本期实际收款情况")
+
+
+def test_reviewed_knowledge_can_carry_forward_as_new_draft_with_lineage(ledger):
+    old = ledger.publish(definition())
+    old_scope = ledger.scope
+    ledger.refresh()
+    assert ledger.scope["catalog_revision"] > old_scope["catalog_revision"]
+    current = _invoke(ledger.snapshot, "catalog.knowledge", "ours", ledger.scope)
+    assert current.earlier_catalog_revisions == [old_scope["catalog_revision"]]
+    old_selection = {**ledger.scope, "previous_catalog_revision": old_scope["catalog_revision"]}
+    history = _invoke(ledger.snapshot, "catalog.knowledge", "ours", old_selection)
+    assert history.events[0].sequence == old.sequence and not history.events[0].active
+    request = {**old_selection, "term": "交易口径", "previous_revision": old.revision}
+    with pytest.raises(DlcOperationError):
+        _invoke(ledger.snapshot, "catalog.carry_forward", "other", request)
+    copied = _invoke(ledger.snapshot, "catalog.carry_forward", "ours", request)
+    assert copied.carried_from_sequence == old.sequence
+    assert copied.revision == 1 and copied.status == "candidate" and not copied.active
+    assert not ledger.search() and "catalog_knowledge" not in ledger.inspect()
+    with pytest.raises(DlcOperationError):
+        _invoke(ledger.snapshot, "catalog.carry_forward", "ours", request)
+    confirmed = ledger.review("confirm", 1, share_with_agent=True)
+    assert confirmed.carried_from_sequence == old.sequence and ledger.search()
+    # A withdrawal in a newer catalog cannot be bypassed by copying an older claim.
+    ledger.review("withdraw", 2)
+    ledger.refresh()
+    with pytest.raises(DlcOperationError):
+        _invoke(ledger.snapshot, "catalog.carry_forward", "ours", {**request, **ledger.scope})
+
+
+def test_carry_forward_does_not_assume_schema_equivalence(ledger):
+    old = ledger.publish(definition())
+    previous_catalog_revision = ledger.scope["catalog_revision"]
+    ledger.execute("ALTER TABLE incoming ADD COLUMN new_type TEXT")
+    ledger.refresh()
+    with pytest.raises(DlcOperationError):
+        _invoke(ledger.snapshot, "catalog.carry_forward", "ours", {
+            **ledger.scope, "previous_catalog_revision": previous_catalog_revision,
+            "previous_revision": old.revision, "term": "交易口径",
+        })
+    assert "catalog_knowledge" not in ledger.inspect()
+
+
+def test_structured_knowledge_is_reviewed_and_scoped_to_database_and_roles(tmp_path):
+    ledger = Catalog(tmp_path, "CREATE TABLE balances(ref TEXT PRIMARY KEY, fee INTEGER, observed_at TEXT);", "balances")
+    stock = {
+        **definition(), "entity": "stock",
+        "fields": {"warehouse": "ref", "quantity": "fee", "timing": "observed_at"},
+        "analysis": {"grain_kind": "snapshot", "time_role": "timing",
+                     "grouping_roles": ["warehouse"], "required_partitions": ["warehouse"],
+                     "measures": {"quantity": {"method": "sum_at_as_of"}}},
+    }
+    for changed in (
+        {"time_role": "not_mapped"},
+        {"required_partitions": ["quantity"]},
+        {"measures": {"quantity": {"method": "sum_in_window"}}},
+        {"measures": {"quantity": {"method": "recompute_ratio",
+                                   "numerator_role": "warehouse", "denominator_role": "quantity"}}},
+    ):
+        with pytest.raises(ValidationError):
+            ledger.review(definition={**stock, "analysis": {**stock["analysis"], **changed}})
+    draft = ledger.review(definition=stock)
+    assert draft.definition.analysis.grain_kind == "snapshot"
+    assert "catalog_knowledge" not in ledger.inspect()
+    kept = ledger.review("confirm", 1, share_with_agent=True)
+    found = ledger.inspect()["catalog_knowledge"]["items"][0]["definition"]["analysis"]
+    assert found["grain_kind"] == "snapshot" and found["required_partitions"] == ["warehouse"]
+    assert found["measures"]["quantity"]["method"] == "sum_at_as_of"
+    listing = _invoke(ledger.snapshot, "catalog.domain_portfolio", "ours", {
+        "entities": ["stock"], "require_contract": True,
+    })
+    assert listing.kind == "project_reviewed_metadata_not_query_evidence"
+    assert listing.items[0].event.sequence == kept.sequence
+    assert listing.items[0].resource_version == ledger.scope["resource_version"]
+    assert not _invoke(ledger.snapshot, "catalog.domain_portfolio", "other", {}).items
+    ledger.refresh()
+    assert not _invoke(ledger.snapshot, "catalog.domain_portfolio", "ours", {}).items

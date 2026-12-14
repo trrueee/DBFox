@@ -26,6 +26,7 @@ from .contracts import (
     FileDatasetHandle,
     ProfileWithDatabases,
     ManagedDatasetSource,
+    PythonExchangeSource,
     ReconciledDatasetSource,
     ResultDatasetSource,
 )
@@ -387,7 +388,16 @@ class DataStateStore:
                         connection.execute("INSERT INTO file_datasets SELECT id, session_id, project_id, handle_json FROM workbook_datasets")
                         connection.execute("DROP TABLE workbook_datasets")
                     connection.execute("PRAGMA user_version = 6")
+            from .analysis_plans import initialize as initialize_plans
+
             catalog_knowledge.initialize(connection)
+            initialize_plans(connection)
+            connection.execute("""CREATE TABLE IF NOT EXISTS python_exchanges (
+                id TEXT PRIMARY KEY, project_id TEXT NOT NULL, session_id TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('waiting', 'cancelled', 'imported')),
+                expires_at REAL NOT NULL, manifest TEXT NOT NULL
+            )""")
+            connection.execute("CREATE INDEX IF NOT EXISTS ix_python_exchanges_session ON python_exchanges(session_id, expires_at)")
 
     @staticmethod
     def _profile(row: sqlite3.Row) -> ConnectionProfile:
@@ -1735,7 +1745,7 @@ class DataStateStore:
             if depth or not publishing:
                 self.check_file_dataset(handle)
             source = handle.source
-            if isinstance(source, ComputeBundleSource):
+            if isinstance(source, (ComputeBundleSource, PythonExchangeSource)):
                 version = source.output_version(handle.project_id, handle.session_id)
                 if (handle.scope_version != version or handle.id != "dataset_" + version[:32]
                         or not handle.compute_program
@@ -1792,7 +1802,7 @@ class DataStateStore:
             self._check_dataset_scope(handle, publishing=True)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource)):
+            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource)):
                 # Hold the writer fence across final generation and digest checks.
                 self._check_dataset_scope(handle, publishing=True)
             if db.execute("SELECT 1 FROM retired_dataset_sessions WHERE id = ?", (handle.session_id,)).fetchone():
@@ -1815,6 +1825,19 @@ class DataStateStore:
                 else:
                     temporary.unlink(missing_ok=True)
                     return current
+            if isinstance(handle.source, PythonExchangeSource):
+                ticket = db.execute(
+                    "SELECT status, expires_at, manifest FROM python_exchanges WHERE id = ? AND project_id = ? AND session_id = ?",
+                    (handle.source.exchange_id, handle.project_id, handle.session_id),
+                ).fetchone()
+                if ticket is None or ticket["status"] != "waiting" or ticket["expires_at"] <= time():
+                    raise ValueError("Exchange cancelled, expired or consumed")
+                proof = json.loads(ticket["manifest"])
+                if (proof["packet_sha256"] != handle.source.packet_sha256
+                        or proof["program_sha256"] != handle.source.program_sha256
+                        or proof["inputs"] != [item.model_dump(mode="json") for item in handle.source.inputs]):
+                    raise ValueError("Exchange does not match its frozen inputs")
+                db.execute("UPDATE python_exchanges SET status = 'imported' WHERE id = ?", (handle.source.exchange_id,))
             db.execute("INSERT OR REPLACE INTO file_datasets VALUES (?, ?, ?, ?)", (
                 handle.id, handle.session_id, handle.project_id, handle.model_dump_json(),
             ))
@@ -1839,7 +1862,7 @@ class DataStateStore:
             pending = []
             for handle in remaining:
                 source = handle.source
-                if isinstance(source, ComputeBundleSource):
+                if isinstance(source, (ComputeBundleSource, PythonExchangeSource)):
                     available = all(item.resource in authorized for item in source.inputs)
                 elif isinstance(source, ManagedDatasetSource):
                     available = source.resource in authorized
@@ -1887,6 +1910,8 @@ class DataStateStore:
         with self._connect() as db, db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM published_window_settings WHERE session_id = ?", (session_id,))
+            db.execute("DELETE FROM python_exchanges WHERE session_id = ?", (session_id,))
+            db.execute("DELETE FROM analysis_plans WHERE session_id = ?", (session_id,))
             db.execute("INSERT OR IGNORE INTO retired_dataset_sessions VALUES (?)", (session_id,))
             rows = db.execute("SELECT id FROM file_datasets WHERE session_id = ?", (session_id,)).fetchall()
             db.execute("DELETE FROM file_datasets WHERE session_id = ?", (session_id,))

@@ -19,7 +19,7 @@ from dbfox_dlc_api import (
     ArtifactRepresentationResult, BaseModel, ConfigDict, DataFramePage,
     DlcOperationContext, DlcOperationError, DlcOperationSpec, Field, ToolInputError,
 )
-from pydantic import model_validator
+from pydantic import field_serializer, model_validator
 
 from .contracts import (
     ChartBlock, MetricBlock, NAMED_DATASET, TableBlock, TextBlock,
@@ -38,18 +38,37 @@ class Filter(Strict):
     row: int = Field(ge=0, le=499)
 
 
+Dimension = Annotated[int, Field(ge=0, le=11)]
+PresetId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$")]
+
+
+class Preset(Strict):
+    id: PresetId
+    name: str = Field(min_length=1, max_length=40, pattern=r"\S")
+    selection: Filter | None = None
+    dimensions: list[Dimension] | None = Field(default=None, min_length=1, max_length=12)
+
+
 class Design(Strict):
     title: str = Field(min_length=1, max_length=96, pattern=r"\S")
     columns: Literal[1, 2]
     parts: list[Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,31}$")]] = Field(min_length=1, max_length=10)
     selection: Filter | None = None
     note: str = Field(default="", max_length=500)
+    # Optional fields preserve all prior report revisions without migration.
+    dimensions: list[Dimension] | None = Field(default=None, min_length=1, max_length=12)
+    presets: list[Preset] = Field(default_factory=list, max_length=6)
+    comparison: PresetId | None = None
 
     @model_validator(mode="after")
     def unique_parts(self) -> Design:
         if (len(set(self.parts)) != len(self.parts)
                 or ("note" in self.parts) != bool(self.note.strip())):
             raise ValueError("Choose distinct parts and a note only for a text block.")
+        if (len({p.id for p in self.presets}) != len(self.presets)
+                or len({p.name.strip().casefold() for p in self.presets}) != len(self.presets)
+                or self.comparison is not None and self.comparison not in {p.id for p in self.presets}):
+            raise ValueError("Preset ids and names must be unique and comparison must be available.")
         return self
 
 
@@ -63,8 +82,8 @@ class Open(Target):
 
 
 class Save(Target):
-    expected_head: int = Field(ge=0, le=99)
-    based_on: int = Field(ge=0, le=99)
+    expected_head: int = Field(ge=0, le=100)
+    based_on: int = Field(ge=0, le=100)
     binding: str = Field(pattern="^[0-9a-f]{64}$")
     command_id: str = Field(pattern="^[a-f0-9]{32}$")
     design: Design
@@ -86,6 +105,17 @@ class View(BaseModel):
     design: Design
     catalog: list[VisualizationBlock]
     read: ArtifactRepresentationResult
+    # Representative row index for every original typed scalar. The JSON
+    # transport can otherwise make an unsafe integer and literal text equal.
+    filter_groups: list[list[int]]
+
+    @field_serializer("design")
+    def emit_design(self, design: Design) -> dict:
+        result = design.model_dump()
+        if design.dimensions is None and not design.presets and design.comparison is None:
+            for key in ("dimensions", "presets", "comparison"):
+                result.pop(key)
+        return result
 
 
 def _digest(value: object) -> str:
@@ -177,10 +207,17 @@ def _catalog(frame: DataFramePage) -> dict[str, VisualizationBlock]:
     return {block.id: block for block in items}
 
 
-def _validate(item: Target, design: Design, catalog: dict[str, VisualizationBlock], frame: DataFramePage) -> None:
-    selection = design.selection
-    if selection and (selection.column >= len(frame.fields) or selection.row >= frame.returned_row_count):
+def _validate(
+    item: Target, design: Design, catalog: dict[str, VisualizationBlock], frame: DataFramePage,
+    consistency: str,
+) -> None:
+    if (design.presets or design.comparison is not None or design.dimensions is not None) and consistency != "durable_snapshot":
         raise _conflict()
+    for view in (design, *design.presets):
+        selection, dims = view.selection, view.dimensions
+        if (selection and (selection.column >= len(frame.fields) or selection.row >= frame.returned_row_count)
+                or dims and (len(set(dims)) != len(dims) or max(dims) >= len(frame.fields))):
+            raise _conflict()
     if any(key not in catalog for key in design.parts):
         raise _conflict()
     parts = [catalog[k] if k != "note" else catalog[k].model_copy(update={"text": design.note})
@@ -191,6 +228,14 @@ def _validate(item: Target, design: Design, catalog: dict[str, VisualizationBloc
         "layout": {"columns": design.columns}, "blocks": parts,
     })
     validate_visualization_document(doc, frame.fields)
+
+
+def _filter_groups(frame: DataFramePage) -> list[list[int]]:
+    groups = []
+    for field in frame.fields:
+        first: dict[tuple[type, object], int] = {}
+        groups.append([first.setdefault((type(value), value), row) for row, value in enumerate(field.values)])
+    return groups
 
 
 def _transport(read: ArtifactRepresentationResult, frame: DataFramePage) -> ArtifactRepresentationResult:
@@ -238,7 +283,7 @@ class Reports:
             # Validate every published primitive through the existing authority.
             for block in catalog.values():
                 if block.kind == "chart":
-                    _validate(item, Design(title="预览", columns=1, parts=[block.id]), catalog, projected)
+                    _validate(item, Design(title="预览", columns=1, parts=[block.id]), catalog, projected, read.consistency)
             with closing(self._connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE" if isinstance(item, Save) else "BEGIN")
                 head_row = db.execute("SELECT rev,binding FROM report_versions WHERE report_id=? "
@@ -247,14 +292,20 @@ class Reports:
                 if head_row and head_row["binding"] != binding:
                     raise _conflict()
                 if isinstance(item, Save):
-                    _validate(item, item.design, catalog, projected)
-                    intent = _digest(item.model_dump())
+                    _validate(item, item.design, catalog, projected, read.consistency)
+                    command = item.model_dump()
+                    # Preserve idempotency digests written by the pre-preset
+                    # implementation for equivalent no-preset submissions.
+                    if item.design.dimensions is None and not item.design.presets and item.design.comparison is None:
+                        for key in ("dimensions", "presets", "comparison"):
+                            command["design"].pop(key)
+                    intent = _digest(command)
                     same = db.execute("SELECT intent,rev FROM report_versions WHERE report_id=? AND command_id=?",
                                       (report, item.command_id)).fetchone()
                     if item.binding != binding or same and same["intent"] != intent:
                         raise _conflict()
                     if not same:
-                        if item.expected_head != head or not int(head > 0) <= item.based_on <= head:
+                        if head >= 100 or item.expected_head != head or not int(head > 0) <= item.based_on <= head:
                             raise _conflict()
                         head += 1
                         db.execute("INSERT INTO report_versions VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -268,13 +319,13 @@ class Reports:
                     raise _conflict()
                 design = (Design.model_validate_json(row["design"]) if row else
                           Design(title="结果分析", columns=2, parts=["n0", "rows"]))
-                _validate(item, design, catalog, projected)
+                _validate(item, design, catalog, projected, read.consistency)
                 return View(
                     report_id=report, artifact_id=item.artifact_id, artifact_version=item.artifact_version,
                     session_id=ctx.session_id, project_id=ctx.project_id, run_id=source.run_id,
                     binding=binding, revision=rev, head=head, based_on=row["based_on"] if row else 0,
                     saved_at=row["saved_at"] if row else None, saved_read_id=row["read_id"] if row else None,
-                    design=design, catalog=list(catalog.values()), read=_transport(read, frame),
+                    design=design, catalog=list(catalog.values()), read=_transport(read, frame), filter_groups=_filter_groups(frame),
                 )
         except (ValueError, ToolInputError, sqlite3.Error, OSError):
             raise _conflict() from None

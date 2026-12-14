@@ -2,6 +2,7 @@
 // No disk transcript, ambient config, workspace tools, credentials or child agents.
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
+import { prepareSkill, redactSkillPaths } from "./curated_skills.mjs";
 
 const input = createInterface({ input: process.stdin });
 const lines = input[Symbol.asyncIterator]();
@@ -42,6 +43,7 @@ globalThis.fetch = (resource, init) => {
 const { createAgentSession, ModelRuntime, SessionManager, DefaultResourceLoader, SettingsManager } =
   await import("@earendil-works/pi-coding-agent");
 const cwd = process.cwd();
+const skill = prepareSkill(cfg.prompt, cfg.workspace, cwd);
 const modelRuntime = await ModelRuntime.create({
   refreshOnCreate: false, allowModelNetwork: false, authPath: cwd + "/auth.json", modelsPath: null,
 });
@@ -67,6 +69,11 @@ for (const pair of cfg.history) {
 }
 const loader = new DefaultResourceLoader({
   cwd, agentDir: cwd, settingsManager: settings, noExtensions: true, noSkills: true,
+  additionalSkillPaths: skill ? [skill.file] : [],
+  skillsOverride: ({ skills, diagnostics }) => ({
+    skills: skill ? skills.filter(s => s.name === skill.name && s.filePath === skill.file) : [],
+    diagnostics,
+  }),
   noPromptTemplates: true, noThemes: true, noContextFiles: true, disabledBuiltinExtensions: ["mcp"],
   systemPrompt: cfg.system,
   extensionFactories: [pi => {
@@ -74,10 +81,17 @@ const loader = new DefaultResourceLoader({
       try {
         const request = {
           ...payload,
-          input: payload.input.map(item => ["system", "developer"].includes(item.role)
-            ? { ...item, content: cfg.system } : item),
+          input: payload.input.map(item => {
+            if (["system", "developer"].includes(item.role)) return { ...item, content: cfg.system };
+            if (!skill || item.role !== "user") return item;
+            const redact = text => redactSkillPaths(text, skill);
+            const content = Array.isArray(item.content)
+              ? item.content.map(block => typeof block.text === "string" ? { ...block, text: redact(block.text) } : block)
+              : redact(item.content);
+            return { ...item, content };
+          }),
           store: false, think: false, max_output_tokens: cfg.tokens,
-          parallel_tool_calls: false, tools: cfg.tools,
+          parallel_tool_calls: cfg.workspace === true, tools: cfg.tools,
         };
         const body = JSON.stringify(request);
         send({ type: "request", hash: createHash("sha256").update(body).digest("hex"),
@@ -104,6 +118,7 @@ const loader = new DefaultResourceLoader({
   }],
 });
 await loader.reload();
+if (skill && (loader.getSkills().skills.length !== 1 || loader.getSkills().diagnostics.length)) fail();
 const names = cfg.tools.map(t => t.name);
 const { session } = await createAgentSession({
   cwd, agentDir: cwd, modelRuntime, model: modelRuntime.getModel(provider, cfg.model),
@@ -111,6 +126,9 @@ const { session } = await createAgentSession({
   tools: names,
   customTools: cfg.tools.map(tool => ({
     name: tool.name, label: tool.name, description: tool.description, parameters: tool.parameters,
+    // Pi's v1.10.0 executes the entire batch sequentially if any member uses
+    // this mode. Each turn and dispatch remains in the product lease.
+    executionMode: "sequential",
     async execute(id, args) {
       send({ type: "invoke", id, name: tool.name, args });
       const reply = await receive();
@@ -121,7 +139,7 @@ const { session } = await createAgentSession({
 });
 if (session.getActiveToolNames().sort().join(",") !== names.sort().join(",")) fail();
 try {
-  await session.prompt(cfg.prompt, { expandPromptTemplates: false });
+  await session.prompt(cfg.prompt, { expandPromptTemplates: Boolean(skill) });
   await new Promise(resolve => process.stdout.write('{"type":"finished"}\n', resolve));
 } finally {
   session.dispose();

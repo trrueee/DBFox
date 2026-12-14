@@ -151,7 +151,8 @@ class SchemaSearchOutput(ToolOutputModel):
 class SchemaInspectInput(DatabaseTargetInput):
     method: Method | None = Field(default=None, description=(
         "Optional method notes: commerce-analysis for metrics/funnels, commerce-modeling "
-        "for grains and quality checks, commerce-review for a business review. Not query evidence."
+        "for grains, commerce-review for business review, commerce-diagnostics for operating changes, "
+        "commerce-quality for data quality. Not query evidence."
     ))
     targets: list[Identifier] = Field(
         min_length=1,

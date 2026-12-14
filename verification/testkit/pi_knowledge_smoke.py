@@ -98,7 +98,7 @@ def run(root, server):
         assert client.post(f"{DATA}/catalog.methods", params={"project_id": c.project}, json={}).status_code in (401, 403)
         client.headers.update(auth)
         pack = c.operation("catalog.methods")
-        assert len(pack["dictionary"]["entities"]) == 11 and len(pack["methods"]) == 3
+        assert len(pack["dictionary"]["entities"]) == 11 and len(pack["methods"]) == 5
         for index, (table, (ddl, keys, fields, grain, net)) in enumerate(SAMPLES.items()):
             path = root / (table + ".sqlite")
             with closing(sqlite3.connect(path)) as db, db:

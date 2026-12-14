@@ -96,7 +96,47 @@ def _probe(root: Path, stage: str) -> None:
             assert v2["revision"] == v2["head"] == 2
             assert v2["report_id"] == v1["report_id"]
             assert v2["design"] == second["design"]
-            trace.write_text(json.dumps({**facts, "open": start, "first": v1, "second": v2}), encoding="utf-8")
+            # Publication and editing use the existing scoped operation and artifact authority.
+            conversation = console.json("POST", "/api/v1/conversations", json={"project_id": console.project})
+            snapshot_scope = {**params, "session_id": conversation["session"]["id"]}
+            snapshot = client.post("/api/v1/dlcs/dbfox.data/operations/datasets.capture",
+                headers=auth, params=snapshot_scope, json={
+                    "database_id": warehouse.database_id, "resource_version": warehouse.version,
+                    "sql": "SELECT day,dept,cents,rowkey,large FROM items ORDER BY day",
+                })
+            assert snapshot.status_code == 200, snapshot.text
+            assert snapshot.json()["row_count"] == 22
+            bt = {"artifact_id": snapshot.json()["snapshot_artifact_id"], "artifact_version": 1}
+            initial = post(body=bt, scope=snapshot_scope)
+            inside = "1" * 32
+            outside = "2" * 32
+            east = {"id": inside, "name": "东区", "selection": {"column": 1, "row": 0}, "dimensions": [3, 2]}
+            west = {"id": outside, "name": "西区", "selection": {"column": 1, "row": 1}, "dimensions": [2, 0]}
+            design = {**initial["design"], "parts": ["s2", "rows"], "selection": east["selection"],
+                      "dimensions": [3, 2], "presets": [east, west], "comparison": outside}
+            cmd = {**bt, "binding": initial["binding"], "expected_head": 0, "based_on": 0,
+                   "command_id": uuid4().hex, "design": design}
+            post("save", {**first, "design": design}, status=409)
+            post("save", {**cmd, "design": {**design, "dimensions": [3, 3]}}, status=409, scope=snapshot_scope)
+            post("save", {**cmd, "design": {**design, "comparison": "3"*32}}, status=422, scope=snapshot_scope)
+            post("save", {**cmd, "design": {**design, "presets": [east, {**west, "dimensions": [9]}]}},
+                status=409, scope=snapshot_scope)
+            stored = post("save", cmd, scope=snapshot_scope)
+            assert stored["head"] == stored["revision"] == 1
+            assert stored["design"] == design and stored["binding"] == initial["binding"]
+            assert stored["filter_groups"][1] == [0, 1] * 11
+            assert stored["artifact_id"] == initial["artifact_id"] and stored["read"]["source_fingerprint"] == initial["read"]["source_fingerprint"]
+            assert post("save", cmd, scope=snapshot_scope)["revision"] == 1
+            edit = {**cmd, "expected_head": 1, "based_on": 1, "command_id": uuid4().hex,
+                    "design": {**design, "title": "切换对照", "selection": west["selection"],
+                               "dimensions": west["dimensions"], "comparison": inside}}
+            newer = post("save", edit, scope=snapshot_scope)
+            assert newer["revision"] == 2 and newer["binding"] == stored["binding"]
+            assert newer["read"]["source_version"] == stored["read"]["source_version"]
+            post(body=bt, scope=params, status=404)
+            trace.write_text(json.dumps({**facts, "open": start, "first": v1, "second": v2,
+                "snapshot": {"input": bt, "params": snapshot_scope, "initial": initial, "stored": stored, "newer": newer}},
+                ensure_ascii=False), encoding="utf-8")
         else:
             after = post()
             assert after["revision"] == 2 and after["design"] == facts["second"]["design"]
@@ -110,6 +150,16 @@ def _probe(root: Path, stage: str) -> None:
             with closing(sqlite3.connect(data)) as db, db:
                 db.execute("UPDATE items SET cents=123 WHERE rowkey='0021'")
             post(status=409)
+            stable = facts["snapshot"]
+            persisted = post(body=stable["input"], scope=stable["params"])
+            assert persisted["design"] == stable["newer"]["design"]
+            assert persisted["binding"] == stable["stored"]["binding"]
+            assert persisted["saved_read_id"] == stable["newer"]["saved_read_id"] != persisted["read"]["read_id"]
+            original = post(body={**stable["input"], "revision": 1}, scope=stable["params"])
+            assert original["design"] == stable["stored"]["design"] and original["head"] == 2
+            old_cents = stable["initial"]["read"]["payload"]["fields"][2]["values"][20]
+            assert str(old_cents) == "21"
+            assert persisted["read"]["payload"]["fields"][2]["values"][20] == old_cents
             post("save", {**restore, "expected_head": 3, "command_id": uuid4().hex}, 409)
             with closing(sqlite3.connect(data)) as db, db:
                 db.execute("UPDATE items SET cents=21 WHERE rowkey='0021'")

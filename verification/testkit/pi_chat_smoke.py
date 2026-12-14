@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 
-def events(n: int, name: str, args: dict, progress: bool):
+def events(n: int, name: str, args: dict, progress: bool, extra=()):
     rid = f"resp_{n}"
     yield {"type": "response.created", "response": {"id": rid, "status": "in_progress"}}
     output = []
@@ -35,14 +35,18 @@ def events(n: int, name: str, args: dict, progress: bool):
         message["status"] = "completed"
         yield {"type": "response.output_item.done", "output_index": 0, "item": message}
         output.append(message)
-    index = len(output)
-    call = {"type": "function_call", "name": name, "call_id": f"call_{n}", "id": f"fc_{n}", "arguments": ""}
-    yield {"type": "response.output_item.added", "output_index": index, "item": call}
-    call["arguments"] = json.dumps(args)
-    yield {"type": "response.function_call_arguments.delta", "output_index": index, "delta": call["arguments"]}
-    yield {"type": "response.output_item.done", "output_index": index, "item": call}
+    for idx, (tool, arguments) in enumerate(((name, args), *extra)):
+        index = len(output)
+        suffix = str(n) if idx == 0 else f"{n}_{idx}"
+        call = {"type": "function_call", "name": tool, "call_id": f"call_{suffix}",
+                "id": f"fc_{suffix}", "arguments": ""}
+        yield {"type": "response.output_item.added", "output_index": index, "item": call}
+        call["arguments"] = json.dumps(arguments)
+        yield {"type": "response.function_call_arguments.delta", "output_index": index, "delta": call["arguments"]}
+        yield {"type": "response.output_item.done", "output_index": index, "item": call}
+        output.append(call)
     yield {"type": "response.completed", "response": {
-        "id": rid, "output": [*output, call], "status": "completed",
+        "id": rid, "output": output, "status": "completed",
         "usage": {"input_tokens": 50, "output_tokens": 10, "total_tokens": 60},
     }}
 
@@ -62,6 +66,9 @@ class Fixture(BaseHTTPRequestHandler):
         expected = {"sql_validate", "sql_execute_readonly", "submit_answer"}
         if env.catalog:
             expected.update({"schema_list", "schema_search", "schema_inspect"})
+        if getattr(env, "workspace", False):
+            expected.update({"result_inspect", "result_profile", "dataset_materialize", "generated_surface_create"})
+            assert body["parallel_tool_calls"] is True
         assert set(names) == expected, names
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -73,7 +80,12 @@ class Fixture(BaseHTTPRequestHandler):
         if env.case == "disconnect":
             return
         responses = [json.loads(i["output"]) for i in body["input"] if i.get("type") == "function_call_output"]
-        if env.catalog:
+        extra = ()
+        if env.case.startswith("genui_"):
+            name, args = genui_call(env, names, responses, body)
+        elif env.case in {"workspace_research", "workspace_invalid_batch"}:
+            (name, args), *extra = workspace_calls(env, names, responses, body)
+        elif env.catalog:
             name, args = catalog_call(env, names, responses)
         elif not responses:
             name = names["sql_validate"]
@@ -94,7 +106,7 @@ class Fixture(BaseHTTPRequestHandler):
                 source = facts["artifact_id"]
                 env.result_id = source
             args = {"parts": [{"text": "总计 6000 分。", "citations": [source]}]}
-        for item in events(n, name, args, progress=not responses):
+        for item in events(n, name, args, progress=not responses, extra=extra):
             self.wfile.write(("data: " + json.dumps(item) + "\n\n").encode())
             self.wfile.flush()
         self.wfile.write(b"data: [DONE]\n\n")
@@ -131,8 +143,92 @@ def catalog_call(env, names, results):
     return "submit_answer", {"parts": [{"text": "净额 8100 分。", "citations": [env.result_id]}]}
 
 
+
+def workspace_calls(env, names, responses, body):
+    facts = [response["facts"] for response in responses]
+    if not facts:
+        prompt = json.dumps(body["input"], ensure_ascii=False)
+        assert 'skill name=' in prompt and '先问清观察窗口' in prompt
+        assert '/tmp/dbfox-pi-' not in prompt
+        scope = "not_admitted" if env.case == "workspace_invalid_batch" else env.database_id
+        return [(names["schema_list"], {"database_id": env.database_id}),
+                (names["schema_search"], {"queries": ["net_cents"], "database_id": scope})]
+    match = facts[1]["candidates"][0]
+    table, column = match["table_name"], match["column_name"]
+    assert table.isidentifier() and column.isidentifier()
+    if len(facts) == 2:
+        return [(names["schema_inspect"], {"targets": [table]})]
+    if len(facts) == 3:
+        return [(names["sql_validate"], {"sql": f'SELECT SUM("{column}") AS total FROM "{table}"'}),
+                (names["sql_validate"], {"sql": f'SELECT COUNT(*) AS n FROM "{table}"'})]
+    if len(facts) == 5:
+        return [(names["sql_execute_readonly"], {"validation_artifact_id": f["validation_artifact_id"]})
+                for f in facts[3:5]]
+    if len(facts) == 7:
+        assert "8100" in json.dumps(facts[5]["rows"])
+        env.result_id = facts[5]["artifact_id"]
+        return [(names["result_inspect"], {"result_artifact_id": env.result_id}),
+                (names["result_profile"], {"result_artifact_id": facts[6]["artifact_id"]})]
+    assert len(facts) == 9 and facts[7]["returned_rows"] == 1 and facts[8]["sample_size"] == 1
+    return [("submit_answer", {"parts": [{"text": "净额 8100 分。", "citations": [env.result_id]}]})]
+
+def genui_call(env, names, responses, body):
+    facts = [response["facts"] for response in responses]
+    if env.case == "genui_prior_snapshot":
+        # The fixture has the exact prior ID out of band, not through replay.
+        assert not facts
+        history = [item for item in body["input"] if item.get("role") == "assistant"]
+        context = json.dumps(history, ensure_ascii=False)
+        assert env.snapshot_id not in context and env.surface_id not in context
+        assert "界面已生成" in context and "dbfox-ui-v2" not in context, context
+        env.prior_attempt_sent = True
+        return names["generated_surface_create"], surface_spec(env.snapshot_id)
+    if len(facts) == 0:
+        return names["sql_validate"], {"sql": "SELECT total_cents FROM orders ORDER BY id"}
+    if len(facts) == 1:
+        return names["sql_execute_readonly"], {"validation_artifact_id": facts[0]["validation_artifact_id"]}
+    if len(facts) == 2:
+        return names["dataset_materialize"], {"result_artifact_id": facts[1]["artifact_id"]}
+    source = facts[2]["snapshot_artifact_id"]
+    if len(facts) == 3:
+        return names["result_inspect"], {"result_artifact_id": source}
+    if len(facts) == 4 and env.case != "genui_forged_slot":
+        assert facts[3]["returned_rows"] == 2
+        return names["generated_surface_create"], surface_spec(source)
+    slot = 1 if env.case == "genui_forged_slot" else 2
+    header = {"surface": "orders", "title": "订单金额", "source": slot, "version": 1, "columns": 2}
+    nodes = surface_spec(source)["nodes"]
+    fence = chr(96) * 3
+    layout = "\n\n" + fence + "dbfox-ui-v2\n" + "\n".join(
+        [json.dumps(header, ensure_ascii=False), *(json.dumps({"put": n}, ensure_ascii=False) for n in nodes)]
+    ) + "\n" + fence
+    if env.case != "genui_forged_slot":
+        env.snapshot_id = source
+        env.surface_id = facts[4]["surface_artifact_id"]
+        layout += "\n\n{{artifact:" + env.surface_id + "}}"
+    return "submit_answer", {"parts": [
+        {"text": "查询获得两条记录。界面已生成。", "citations": [facts[1]["artifact_id"], source]},
+        {"text": layout, "citations": []},
+    ]}
+
+
+def surface_spec(source):
+    return {
+        "surface": "orders", "title": "订单金额", "source": source, "version": 1, "columns": 2,
+        "nodes": [
+            {"id": "amount", "type": "select", "title": "筛选金额", "field": "total_cents"},
+            {"id": "matches", "type": "count", "title": "行数", "where": "amount"},
+            {"id": "rows", "type": "table", "title": "订单明细", "fields": ["total_cents"], "where": "amount"},
+            {"id": "distribution", "type": "bars", "title": "金额分布", "field": "total_cents", "where": "amount"},
+        ],
+    }
+
+
 def settled(client: TestClient, url: str, run_id: str) -> dict:
-    deadline = monotonic() + 30
+    timeout = float(os.environ.get("DBFOX_PI_SMOKE_WAIT_SECONDS", "30"))
+    if not 10 <= timeout <= 300:
+        raise ValueError("Smoke wait must be 10–300 seconds")
+    deadline = monotonic() + timeout
     while monotonic() < deadline:
         detail = client.get(url).raise_for_status().json()
         run = next(r for r in detail["runs"] if r["id"] == run_id)
@@ -147,6 +243,8 @@ def verify(root: Path, server: ThreadingHTTPServer):
                       DBFOX_DATABASE_URL="", DBFOX_ENGINE_TOKEN=token_hex(32))
     if server.catalog:
         os.environ["DBFOX_PI_CHAT"] = "catalog"
+    if getattr(server, "workspace", False):
+        os.environ["DBFOX_PI_WORKSPACE"] = "1"
     from engine import main
     from engine.agent.loop import LIVE_STREAM_HUB
     from engine.db import SessionLocal
@@ -206,6 +304,10 @@ def verify(root: Path, server: ThreadingHTTPServer):
         cases = ("success", "success", "wrong_db", "forged", "write", "disconnect", "cancel")
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
+        if getattr(server, "workspace", False):
+            cases = ("workspace_research", "workspace_invalid_batch")
+        if getattr(server, "genui", False):
+            cases = ("genui_both", "genui_prior_snapshot", "genui_forged_slot")
         for index, case in enumerate(cases):
             server.resume.clear()
             server.case = case
@@ -215,6 +317,10 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 "answer_requirements": {"evidence": "when_observed"}, "delivery_mode": "queue",
                 "workspace_context": {}, "selected_artifact_ids": [],
             }
+            if case.startswith("workspace_"):
+                payload["content"] = "/skill:commerce-analysis " + payload["content"]
+            if case.startswith("genui_"):
+                payload["content"] = "生成订单金额筛选、计数及明细界面，保存并在对话中展示。"
             before = len(server.requests)
             with LIVE_STREAM_HUB.subscribe_session(sid) as live:
                 response = client.post(url + "/inputs", json=payload)
@@ -237,7 +343,40 @@ def verify(root: Path, server: ThreadingHTTPServer):
                     invocations = list(db.scalars(select(AgentToolInvocation).where(AgentToolInvocation.run_id == run_id)))
                     assert len(requests) == len(turns)
                     assert all("rows" not in turn.context_snapshot_json for turn in turns)
-                    if case == "discover":
+                    if case == "genui_both":
+                        from engine.agent.repositories.artifact import ArtifactRepository
+
+                        assert run["status"] == "completed" and len(turns) == len(invocations) == 6, run
+                        assert len(evidence) == 2 and server.snapshot_id in {row.artifact_id for row in evidence}
+                        products = {a.id: a for a in ArtifactRepository(db).list_for_run(run_id)}
+                        layout = products[server.surface_id]
+                        assert layout.payload["source"] == server.snapshot_id
+                        assert layout.relations[0].artifact_id == server.snapshot_id
+                        assert layout.resource_refs == products[server.snapshot_id].resource_refs
+                        assert chr(96) * 3 + "dbfox-ui-v2" in run["result"]["answer"]["text"]
+                        assert "{{artifact:" + layout.id + "}}" in run["result"]["answer"]["text"]
+                        frame = client.post(
+                            f"/api/v1/artifacts/{server.snapshot_id}/representations/dbfox.dataframe.v1/read",
+                            params={"session_id": sid}, json={"operation": "page", "parameters": {"page_size": 20}},
+                        ).raise_for_status().json()
+                        assert frame["consistency"] == "durable_snapshot"
+                        field, = frame["payload"]["fields"]
+                        assert field["name"] == "total_cents" and field["type"] == "integer", field
+                        assert sorted(map(str, field["values"])) == ["1800", "4200"], field
+                        source_evidence = next(row for row in evidence if row.artifact_id == server.snapshot_id)
+                        assert json.loads(source_evidence.locator_json)["value"]["citation_index"] == 2
+                    elif case == "genui_prior_snapshot":
+                        assert getattr(server, "prior_attempt_sent", False), "Expected provider to attempt prior snapshot"
+                        assert run["status"] == "failed" and len(turns) == 1 and not invocations and not evidence
+                    elif case == "genui_forged_slot":
+                        assert run["status"] == "failed" and not evidence and len(turns) == len(invocations) == 5
+                    elif case == "workspace_research":
+                        assert run["status"] == "completed" and len(turns) == 6 and len(invocations) == 10, run
+                        assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
+                        assert all(i.status == "succeeded" for i in invocations)
+                    elif case == "workspace_invalid_batch":
+                        assert run["status"] == "failed" and len(turns) == 1 and not invocations and not evidence
+                    elif case == "discover":
                         first = json.dumps(requests[0], ensure_ascii=False)
                         assert table not in first and column not in first
                         assert run["status"] == "completed" and len(requests) == len(invocations) == 6
@@ -266,7 +405,11 @@ def verify(root: Path, server: ThreadingHTTPServer):
                         if case == "write":
                             assert all(not i.tool_name.endswith("sql_execute_readonly") for i in invocations)
                 assert sha256(source.read_bytes()).digest() == digest
-        if server.catalog:
+        if getattr(server, "genui", False):
+            print("PASS: saved and transient UI, authorized Snapshot readback, prior-Run and forged-slot rejection")
+        elif getattr(server, "workspace", False):
+            print("PASS: native Skill expansion, durable multi-call turns, independent result inspection and atomic batch admission")
+        elif server.catalog:
             print("PASS: dynamic schema discovery, aggregate, refusal for metadata-only and foreign scope")
         else:
             print("PASS: product HTTP entry, SDK streaming, SQLite, citations, history, no retries, cancellation")
@@ -274,7 +417,9 @@ def verify(root: Path, server: ThreadingHTTPServer):
 
 if __name__ == "__main__":
     with TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
-        server.catalog = "--catalog" in sys.argv
+        server.genui = "--genui" in sys.argv
+        server.workspace = server.genui or "--workspace" in sys.argv
+        server.catalog = server.workspace or "--catalog" in sys.argv
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             verify(Path(tmp), server)
