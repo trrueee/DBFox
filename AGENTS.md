@@ -1,5 +1,7 @@
 # DBFox — Agent 指南
 
+开展 V2 研发时，先读 [V2 研发交接](v2/README.md)。`v2/` 以 Pi 为基础，`training/` 独立推进模型研究。以下 Core、DLC 和 Sidecar 说明对应原有桌面产品，供选择性迁移和维护时参考。
+
 本地优先的 AI Agent 工作空间（Core 最小运行时 + DLC 扩展的 Agent Harness）：Electron Host 管理 Frozen FastAPI Sidecar 的生命周期，
 React 工作区通过带短期令牌的 HTTP/SSE 访问 Sidecar。修改前先读
 [`CONTRIBUTING.md`](CONTRIBUTING.md)；功能→代码→测试索引见

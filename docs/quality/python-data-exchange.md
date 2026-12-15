@@ -1,5 +1,10 @@
 # Data · Python 手动交换（无应用内执行）
 
+> 文档类型：原桌面候选验证
+> 状态：草案
+> 最后核验：2026-12-15
+> 适用范围：手动交换包和外部执行结果回导。新主干见 [V2 研发交接](../../v2/README.md)。
+
 在当前会话的「数据库 → 数据计算」选择 1–4 个授权快照，填写任意自编或经评审的 Python 源码，点击准备并下载。只能在你控制并允许使用这些数据的外部 Python 环境处理。仓库工具 tools/python_exchange_client.py 提供 open_packet(document) 验证包并返回 alias → Pandas DataFrame；pack_output(packet, dataframe, columns) 封装结果。它不执行 packet["program"]；由操作者运行自己的可信代码，并按 [{"name":"sku","type":"VARCHAR"}] 形式显式声明输出列。可做任意外部变换、分析、统计或建模，但只接收约定的标量表。
 
 导入时选择结果 JSON，显式接受「执行未经 DBFox 验证」再导入。可以重开工作台后在同一会话导入。输出使用现有 Data 数据对象与 SQL 查询。取消使 DBFox 拒绝后续导入，不能取消已下载文件或由你在外部启动的任务。

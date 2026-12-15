@@ -1,5 +1,23 @@
 # DBFox · 电商训练素材与真实工具回执
 
+## V2 公开数据准备
+
+[V2 研发交接](../v2/README.md)中的模型研究与产品分开运行。`training.commerce_data` 只处理公开数据，可独立于旧 Agent 启动。使用仓库锁定的 Python 3.12 环境。下载 UCI [Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail) 和 [Online Shoppers Purchasing Intention](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) 的原始 ZIP，分别命名为 `training/datasets/uci/retail.zip` 与 `training/datasets/uci/visits.zip`。两个来源均按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名，作者、DOI、改动说明和输入摘要见 [构建器](commerce_data.py)。
+
+在仓库根执行。输出目录必须尚不存在，第二次构建请另选目录。
+
+```powershell
+python -m training.commerce_data --sources training/datasets/uci --out training/runs/uci
+```
+
+构建器在解包前匹配两个 SHA-256，将单据重新编号，省略顾客编号、原单号和描述。`retail/` 保存单据和商品明细，日期留在明细，`price_mills` 以千分之一英镑计，保留负数和零值。`visits/` 保存访问和浏览数据，`slice/` 保留同一数据中序号除以 3 余 1 的访问。两份数据没有可直接关联的顾客键。不要将子集当独立验证集。
+
+先由 Python 遍历原记录得到参考数，再用 DuckDB 连接导出的 Parquet 核对。2026-12-15 在 Windows x64、Python 3.12.7、DuckDB 1.5.6 上复算通过。交易为 25,900 张单据、541,909 条明细，含两条负单价，带符号的数量乘单价合计 9,747,747,934 个千分之一英镑。全量访问 12,330 次，其中成交 1,908 次。子集访问 4,110 次，其中成交 608 次。这些是原始数据校验值，尚未评测模型。
+
+`sources.json` 记录来源、构建器版本摘要、文件摘要和参考数。将命令打印的 `sources_sha256` 单独保管，后续以 `checked_data(Path("training/runs/uci"), 已记录的摘要)` 校验。该清单含参考答案，评测时只向实际模型开放题目所需的表和元数据。不要提交数据、权重或本地输出。
+
+## 旧候选的轨迹与实验
+
 **06.01/02 的开发材料，兼有 06.03 的独立 LoRA 实验入口和 09.02 的排重输入。** 不是默认运行时或独立盲测。固定候选的本机脚本替代模型，Pi 1.10.0、授权、Catalog、SQL 校验和执行、Evidence 为真实代码。以下轨迹生成不使用真实模型、预训练权重、付费调用或生产数据；后文的微型管线会生成仅供调试的 Adapter。所有接口仅用于独立研究进程，不改变当前产品开关。
 
 ## 复现

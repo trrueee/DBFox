@@ -1,5 +1,10 @@
 # Generated analysis surfaces
 
+> 文档类型：原桌面候选验证
+> 状态：草案
+> 最后核验：2026-12-15
+> 适用范围：原有声明式分析视图及渲染器。新主干见 [V2 研发交接](../../v2/README.md)。
+
 DBFox accepts a declarative component graph composed for the task, not a disposable HTML application. Conversation preview and saved artifacts use the same component catalog and renderer. The catalog includes descriptive text, field selectors, row counts, row tables, and frequency bars. A selector can link any combination of counts, tables and bars locally without another model call.
 
 ## Two product paths

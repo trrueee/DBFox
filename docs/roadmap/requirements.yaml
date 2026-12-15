@@ -3,9 +3,9 @@ schema_version: 1
 baseline:
   commit: "1397a18083af389a33fc1673e164503dec3d3a63"
   roadmap: docs/roadmap/data-workspace-technical-roadmap-v2.md
-  roadmap_sha256: "0571e1050fe124b9e5ecb72a7ea2a6b567a2dfce4adaeacdb4a77af49edcbef6"
+  roadmap_sha256: "4ef4604b356c712644285d676406e6e0ee7c87e624f6bb2fc45ab53b156388ef"
   governance: docs/roadmap/ai-development-governance.md
-  governance_sha256: "836e6d0de8ea387bfc5c9855acc86d91d85826366f2d02e7095e77c2ab873279"
+  governance_sha256: "f452052849436e13446322a3197a001ee9e8101330d674534dff59d01f01e566"
 scope_approvals:
   - subjects: [INT-01]
     review_ref: docs/roadmap/evidence/int-01.md
@@ -25,6 +25,9 @@ scope_approvals:
     review_ref: docs/roadmap/implementation-reuse-audit.md
   - subjects: [EVD-01]
     review_ref: docs/roadmap/evidence/evd-01.md
+  # 2026-12-15 Pi 主干交接，仅调整原规划的页眉和导航。
+  - subjects: [baseline]
+    review_ref: v2/README.md
 milestones:
   - id: M00
     title: "治理与工程基线"
@@ -1409,7 +1412,7 @@ tasks:
     completion_evidence: "版本、对照和可重放原型结果"
     test_refs: ["desktop/src/features/conversation/__tests__/conversationStreamRuntime.test.ts"]
     history: ["planned"]
-    evidence_refs: []
+    evidence_refs: ["v2/README.md","v2/tests/handoff.test.mjs"]
     review_refs: []
     merge_refs: []
   - id: UI-02
@@ -1712,7 +1715,7 @@ tasks:
     completion_evidence: "数据摘要、版本、评分、截图、审查与交付证据"
     test_refs: ["verification/tests/system/test_cross_source_release_review.py","verification/tests/bench/test_data_workspace_composition_bench.py"]
     history: ["planned"]
-    evidence_refs: []
+    evidence_refs: ["v2/README.md","training/README.md","training/commerce_data.py"]
     review_refs: []
     merge_refs: []
   - id: EVAL-02
