@@ -31,5 +31,7 @@ python -m verification.testkit.pi_restart_gate --interrupt
 
 - 冻结后的 dbfox-engine.exe 在新建目录中运行，通过正式 HTTP API 创建项目、对话并发送输入。临时凭据使用系统凭据库，测试结束后撤销。Pi 向本机 Responses 测试服务实际发出一次请求，接收流式回答，桌面接口返回 completed。该测试验证打包路径，无外部模型推理。
 - DBFox-1.0.5-win-x64.exe 的 SHA-256 为 `F2A949FB27031FCF365FE78C0DC8E73E1EF16BEB8D90C869A360375EAC84F532`。构建后和 win-unpacked 内的 Sidecar 哈希一致，均为 `D0E771BF94FA699482B8BB3A42C609C020C7438C1927E83DF8BDE3384415CA4E`。产物在本地 .dbfox/accept/release-electron 下，不提交二进制。
-- 在当前命令环境，打包应用未产生 DBFOX_ELECTRON_HOST_READY，原版 Electron 运行 --version 也以 0x80000003 退出。尚未确认根因。安装后首启及渲染器验收待完成。
+- 使用 7-Zip 读取 NSIS 内嵌归档时提示归档后还有数据。解出全部 27 个文件后逐个核对 SHA-256，均与 win-unpacked 一致。此步骤只验证安装载荷。
+- 在 desktop 目录运行 npm run test:electron，16 个测试文件的 49 项主进程测试通过。npm run test:sidecar 在全新临时目录通过冻结 Worker 握手、身份验证、Catalog、只读查询、结果 Artifact、表格附件预览、工作区文件重载及重启恢复。机器报告保存在本地 reports/product-sidecar-smoke-x86_64-pc-windows-msvc.json。
+- 在当前命令环境，打包应用未产生 DBFOX_ELECTRON_HOST_READY，原版 Electron 运行 --version 也以 0x80000003 退出。尚未确认根因。安装后首启及渲染器验收待完成。从仓库根目录进入 .dbfox/accept 后运行 node ../../desktop/scripts/smoke-packaged-electron.mjs 可复验本次解包应用。
 - 本机独立 Edge 测试在 Playwright 连接临时浏览器时超时，未进入 Agent 执行阶段。浏览器实机流程仍待验证。
