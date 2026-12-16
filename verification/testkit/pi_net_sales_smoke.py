@@ -69,20 +69,20 @@ def verify(root: Path, server: ThreadingHTTPServer) -> None:
     record = job.run(digest(job.plan))
     assert record["state"] == "succeeded"
     projection = root / record["version_dir"] / "projection.sqlite"
-    for name in ("DBFOX_PI_CHAT", "DBFOX_TESTING", "DBFOX_ALLOW_GUARDRAIL_BYPASS", "DBFOX_BYPASS_CONFIRMATION",
+    for name in ("DBFOX_TESTING", "DBFOX_ALLOW_GUARDRAIL_BYPASS", "DBFOX_BYPASS_CONFIRMATION",
                  "DBFOX_SYSTEM_DLC_DIR", "DBFOX_SYSTEM_DLC_MANIFEST"):
         os.environ.pop(name, None)
     child = subprocess.run([sys.executable, "-m", "verification.bench.capabilities.dbfox_data.commerce.job",
                             "readback", str(root)], capture_output=True, encoding="utf-8", timeout=90, check=True)
     receipt = json.loads(child.stdout)
     runtime = root / ("readback_" + job.job_id) / "runtime"
-    os.environ.update(DBFOX_ENGINE_TOKEN=token_hex(32), DBFOX_RUNTIME_DIR=str(runtime), DBFOX_PI_CHAT="catalog",
+    os.environ.update(DBFOX_ENGINE_TOKEN=token_hex(32), DBFOX_RUNTIME_DIR=str(runtime),
                       DBFOX_PRODUCT_RUNTIME="1", DBFOX_DATABASE_URL=f"sqlite:///{(runtime / 'metadata.sqlite').as_posix()}")
     assert "engine.db" not in sys.modules
     from engine import main
     from engine.db import SessionLocal
     from engine.models import AgentEvidenceRecord
-    from engine.pi_host.bridge import PiChatExecutor
+    from engine.pi_host.bridge import PiHarness
     from verification.bench.capabilities.dbfox_data.direct.runtime import _invoke
 
     profile = SimpleNamespace(model_name="fixture:local", model_digest="a" * 64,
@@ -94,7 +94,7 @@ def verify(root: Path, server: ThreadingHTTPServer) -> None:
     server.catalog = True
     headers = {"X-Local-Token": main.LOCAL_SECURE_TOKEN}
     with patch.object(main, "ManagedLocalModel", lambda *_: local), TestClient(main.app, headers=headers) as client:
-        assert isinstance(main.app.state.agent_coordinator.run_loop, PiChatExecutor)
+        assert isinstance(main.app.state.agent_coordinator.harness, PiHarness)
         snapshot = main.get_active_runtime_snapshot()
         other = receipt["other_project"]
         duplicate = _invoke(snapshot, other, "profiles.create", {

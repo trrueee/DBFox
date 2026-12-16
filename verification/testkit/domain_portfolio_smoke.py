@@ -47,7 +47,7 @@ def run(root):
                  "DBFOX_SYSTEM_DLC_DIR", "DBFOX_SYSTEM_DLC_MANIFEST"):
         os.environ.pop(name, None)
     os.environ.update(DBFOX_ENGINE_TOKEN=token_hex(32), DBFOX_RUNTIME_DIR=str(root / "runtime"),
-                      DBFOX_PI_CHAT="0", DBFOX_PRODUCT_RUNTIME="1", DBFOX_DATABASE_URL="")
+                      DBFOX_PRODUCT_RUNTIME="1", DBFOX_DATABASE_URL="")
     from engine import main
 
     sources, scopes, events = {}, {}, {}

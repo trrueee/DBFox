@@ -1,1 +1,1 @@
-"""Development-only Pi chat candidate. No desktop API or model fallback."""
+"""Native Pi SDK host for desktop conversations."""

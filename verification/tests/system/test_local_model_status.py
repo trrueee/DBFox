@@ -21,33 +21,27 @@ def test_local_output_reserve_supports_file_generation_and_smaller_existing_prof
     assert profile.output_token_limit == output
 
 
-def test_local_composition_allows_buffered_calls_within_the_existing_turn_deadline(tmp_path):
-    from engine.dlc import BuiltinContributionSet, ContributionCompiler
-    from engine.runtime_composition import build_product_run_loop
+def test_pi_uses_installed_local_profile_and_rejects_changed_weights(tmp_path, monkeypatch):
+    from engine.llm.config import LlmConfigurationError
+    from engine.pi_host.session import provider
 
-    profile_path = tmp_path / "local-model.json"
-    profile_path.write_text(LocalModelProfile(
+    profile = LocalModelProfile(
         model_name="verification:local", model_digest="a" * 64, model_size_bytes=1,
         executable=tmp_path / "ollama.exe", models_dir=tmp_path, state_dir=tmp_path,
         scratch_dir=tmp_path, context_length=32768,
-    ).model_dump_json(), encoding="utf-8")
-    model = ManagedLocalModel(profile_path)
-    snapshot = ContributionCompiler(tmp_path / "dlcs").compile(built_ins=BuiltinContributionSet())
-    loop = build_product_run_loop(session_factory=lambda: pytest.fail("Composition must not execute a Run"),
-                                  snapshot=snapshot, local_model=model)
-    try:
-        limits = loop.definition.limits
-        assert limits.model_turn_timeout_seconds == 240
-        assert limits.model_request_timeout_seconds == limits.model_turn_timeout_seconds
-        assert limits.model_first_event_timeout_seconds == limits.model_turn_timeout_seconds
-        assert limits.model_stream_idle_timeout_seconds == limits.model_turn_timeout_seconds
-        assert limits.timeout_seconds == 900
-        assert limits.max_provider_retries == 2
-        assert limits.max_stalled_turns == 2
-        assert limits.max_prompt_tokens == 23552
-    finally:
-        loop.close()
-        model.close()
+    )
+    model = ManagedLocalModel(tmp_path / "local-model.json")
+    model.configured = True
+    monkeypatch.setattr(model, "require_profile", lambda: profile)
+    monkeypatch.setattr(model, "endpoint", lambda: SimpleNamespace(api_base="http://127.0.0.1:10001/v1"))
+    run = SimpleNamespace(request_json=json.dumps({"model_digest": profile.model_digest}), model_name=profile.model_name)
+    target = provider(run, model)
+    assert target["context"] == 32768 and target["tokens"] == 8192
+    assert target["api"] == "openai-responses" and target["model"] == profile.model_name
+    run.request_json = json.dumps({"model_digest": "b" * 64})
+    with pytest.raises(LlmConfigurationError) as error:
+        provider(run, model)
+    assert error.value.code == "LOCAL_MODEL_WEIGHTS_CHANGED"
 
 
 @pytest.mark.parametrize(("has_process", "exit_code", "closed", "available"), [

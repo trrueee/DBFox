@@ -23,7 +23,7 @@ from engine.models import (
 )
 from engine.runtime_composition import (
     authorize_project_resources,
-    build_product_run_loop,
+    build_product_harness,
     initialize_runtime_snapshot,
 )
 from engine.tools.runtime.registry import ToolKey, ToolRegistry
@@ -230,10 +230,11 @@ def test_mysql_harness_uses_production_tool_and_connection_contract(
         )
 
     factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
-    loop = build_product_run_loop(session_factory=factory, snapshot=snapshot)
-    monkeypatch.setattr(loop, "model_factory", model_factory)
+    loop = build_product_harness(session_factory=factory, snapshot=snapshot)
+    from verification.testkit.pi_provider import pi_provider
     try:
-        loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(model_factory):
+            loop.execute(lease=lease, run_id=admission.run_id)
     finally:
         loop.close()
 

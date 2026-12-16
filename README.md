@@ -31,7 +31,7 @@
 
 ## DBFox V2 研发入口
 
-新主干以 Pi 为基础，面向数据专业人员和业务人员共用的电商数据工作空间。请先读 [V2 研发交接](v2/README.md)，其中标明了可运行的 Pi 包、真实数据准备、尚未接通的应用能力和旧版复用入口。下文介绍原有桌面产品。
+桌面对话使用 [Pi SDK](docs/quality/pi-harness.md)。开发环境需安装 Node.js 22.19 或更高版本及锁定的 Pi 依赖。
 
 ## 项目定位
 
@@ -128,6 +128,8 @@ Set-Location DBFox
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --require-hashes -r requirements-dev.lock
+# Node.js >= 22.19.0
+npm ci --prefix engine/pi_host --ignore-scripts
 
 Set-Location desktop
 npm ci

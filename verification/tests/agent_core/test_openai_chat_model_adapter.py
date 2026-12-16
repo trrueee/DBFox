@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from openai.types.chat import ChatCompletionChunk
 
-from engine.agent.loop import ProviderSettings
+from verification.testkit.legacy_loop import ProviderSettings
 from engine.agent.providers import (
     PROVIDER_CHAT,
     PROVIDER_RESPONSES,

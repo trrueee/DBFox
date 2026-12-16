@@ -430,7 +430,7 @@ def test_windows_release_uses_electron_and_hash_checked_sidecar_contracts() -> N
     workflow = WINDOWS_SIGNED_RELEASE_WORKFLOW.read_text(encoding="utf-8")
     builder = (ROOT / "desktop" / "electron-builder.yml").read_text(encoding="utf-8")
 
-    assert 'NODE_VERSION: "22.18.0"' in workflow
+    assert 'NODE_VERSION: "22.19.0"' in workflow
     assert "RUST_VERSION" not in workflow
     assert "TAURI_SIGNING_PRIVATE_KEY" not in workflow
     assert "python-version-file: .sidecar-python-version" in workflow
@@ -485,7 +485,7 @@ def test_npm_lock_is_registry_resolved_and_integrity_verified() -> None:
     assert package["engines"]["node"] == ">=22.18.0"
     assert package["packageManager"] == "npm@10.9.3"
     assert packages[""]["engines"]["node"] == package["engines"]["node"]
-    assert 'NODE_VERSION: "22.18.0"' in workflow
+    assert 'NODE_VERSION: "22.19.0"' in workflow
 
     for package_path, package in packages.items():
         if not package_path:

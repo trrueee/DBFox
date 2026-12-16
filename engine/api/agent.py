@@ -6,6 +6,7 @@ import logging
 import time as _time
 from typing import Any, Literal
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from openai import APIStatusError
@@ -15,7 +16,7 @@ from engine.app.safe_errors import (
     fixed_error_detail,
     log_unexpected_exception,
 )
-from engine.agent.turn import ModelStreamTimeouts, TurnStreamAssembler, TurnStreamError
+from engine.llm.http_clients import get_llm_http_clients
 from engine.llm.config import DEFAULT_LLM_MODEL_NAME, LlmConfigurationError, resolve_product_llm_config_from_credential
 from engine.llm.local_model import ManagedLocalModel
 from engine.llm.providers.openai import classify_openai_status_error, create_openai_responses_client
@@ -118,20 +119,20 @@ def api_local_model_test(request: Request) -> LocalModelTestResponse:
         model = _local_model(request)
         if model is None:
             raise LlmConfigurationError("Local model missing", code="LOCAL_MODEL_NOT_CONFIGURED")
-        result = TurnStreamAssembler().consume(model.adapter().stream(
-            messages=[{"role": "user", "content": "只用中文回复：本地模型已就绪"}],
-            tools=[],
-            stream_timeouts=ModelStreamTimeouts(
-                turn_seconds=120,
-                request_seconds=90,
-                first_event_seconds=60,
-                idle_seconds=60,
-            ),
-        ))
-        if not result.answer_text:
+        profile = model.require_profile()
+        endpoint = model.endpoint()
+        client, _ = get_llm_http_clients(endpoint=endpoint, timeout=120)
+        response = client.post(endpoint.api_base.rstrip("/") + "/responses", json={
+            "model": profile.model_name, "input": "只用中文回复：本地模型已就绪",
+            "max_output_tokens": 64, "store": False, "think": False,
+        })
+        response.raise_for_status()
+        if not any(part.get("text") for item in response.json()["output"] for part in item.get("content", [])):
             error = "MODEL_PROVIDER_INCOMPLETE"
-    except (LlmConfigurationError, TurnStreamError) as exc:
+    except LlmConfigurationError as exc:
         error = exc.code
+    except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError):
+        error = "MODEL_PROVIDER_STREAM_FAILED"
     return LocalModelTestResponse(
         ok=error is None,
         latency_ms=int((_time.monotonic() - started) * 1000),

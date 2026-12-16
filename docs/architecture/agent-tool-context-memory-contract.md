@@ -88,9 +88,9 @@ AgentSession
 | 输入接纳、排队、steer、租约 | `engine/agent/repositories/session.py` | `SessionRepository.admit`、`consume_steering_inputs`、`claim`、`promote_next_input` |
 | Run/Turn 状态与终态原子提交 | `engine/agent/repositories/run.py` | `RunRepository`、`complete`、`fail`、`cancel` |
 | 上下文投影 | `engine/agent/context.py` | `ContextAssembler`、`ContextSnapshot`、`PreviousRunOutcome` |
-| 上下文预算 | `engine/agent/context_budget.py` | `ContextBudgetPlanner`、`ContextPriority` |
-| Prompt 组装 | `engine/agent/prompt.py` | `PromptAssembler` |
-| Agent 主循环 | `engine/agent/loop.py` | `RunLoop` |
+| 上下文与压缩 | `engine/pi_host/host.mjs` | Pi SessionManager、AgentSession |
+| Prompt 组装 | `engine/pi_host/host.mjs` | Pi DefaultResourceLoader 与 context 事件 |
+| Agent 主循环 | `engine/pi_host/host.mjs`、`engine/pi_host/bridge.py` | Pi AgentSession |
 | 完成判断 | `engine/agent/completion.py` | `CompletionPolicy` |
 | 终态回答、Evidence、Memory | `engine/agent/terminalizer.py` | `Terminalizer` |
 | 历史召回 | `engine/agent/conversation_recall.py` | `ConversationRecallService` |

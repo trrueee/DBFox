@@ -6,7 +6,7 @@ from sqlalchemy.orm import sessionmaker
 
 from engine.agent.completion import CompletionGate
 from engine.agent.events import LiveStreamHub
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.turn import TurnStreamItem, TurnStreamKind, TurnTermination
 from engine.tools.runtime.attempt import ResourceScopeRef

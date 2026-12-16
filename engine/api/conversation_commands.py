@@ -273,14 +273,6 @@ def admit_conversation_input(
             model_name = preferences.model_name
             if payload.provider is not None:
                 llm_payload["provider"] = payload.provider
-        if getattr(getattr(active_coordinator, "run_loop", None), "pi_readonly", False) is True:
-            from engine.pi_host.admission import stamp
-
-            stamp(
-                llm_payload, resource_refs, payload.delivery_mode,
-                catalog=getattr(active_coordinator.run_loop, "catalog", False) is True,
-                has_references=bool(payload.references), project_id=str(aggregate.project_id or ""),
-            )
         admission = SessionRepository(db).admit(
             session_id=conversation_id,
             resource_refs=tuple(resource_refs),

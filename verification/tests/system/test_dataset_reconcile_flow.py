@@ -15,7 +15,7 @@ from engine.agent.resource_refs import RequestedResourceRef, load_resource_refs
 from engine.attachments import ATTACHMENT_RESOURCE_KIND, AttachmentService
 from engine.models import AgentEvidenceRecord, AgentRun, AgentToolInvocation, Project
 from engine.runtime_composition import (
-    active_runtime_snapshot, authorize_conversation_resources, build_product_run_loop, initialize_runtime_snapshot,
+    active_runtime_snapshot, authorize_conversation_resources, build_product_harness, initialize_runtime_snapshot,
 )
 from engine.tools.runtime import ToolKey
 from verification.testkit.scripted_provider import tool_call_events
@@ -120,18 +120,19 @@ def test_attachment_to_verified_sql_to_python_dataset_to_queried_artifact(db_ses
     assert lease
     repo.promote_next_input(lease=lease)
     db_session.commit()
-    loop = build_product_run_loop(session_factory=factory, snapshot=snapshot)
+    loop = build_product_harness(session_factory=factory, snapshot=snapshot)
     script = _Script(loop.registry, identifier)
-    loop.model_factory = lambda _: script
+    from verification.testkit.pi_provider import pi_provider
     try:
-        loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(script):
+            loop.execute(lease=lease, run_id=admission.run_id)
     finally:
         loop.close()
 
     db_session.expire_all()
     run = db_session.get(AgentRun, admission.run_id)
     assert run.status == "completed", (run.result_json, script.outputs)
-    calls = {c.provider_call_id: c for c in db_session.scalars(
+    calls = {c.provider_call_id.split("|", 1)[0]: c for c in db_session.scalars(
         select(AgentToolInvocation).where(AgentToolInvocation.run_id == run.id)
     )}
     assert len(calls) == 8 and all(c.status == "succeeded" for c in calls.values())

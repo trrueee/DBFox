@@ -11,13 +11,10 @@ from threading import Event, Lock, Thread
 from typing import TYPE_CHECKING
 
 import httpx
-from openai import AsyncOpenAI
 from pydantic import BaseModel, ConfigDict, Field
 
-from engine.agent.providers.openai import OpenAIModelAdapter
 from engine.llm.config import LlmConfigurationError
 from engine.llm.endpoint_policy import ResolvedLlmEndpoint
-from engine.llm.http_clients import create_llm_async_http_client
 from engine.local_execution.command import local_environment
 
 if TYPE_CHECKING:
@@ -99,22 +96,6 @@ class ManagedLocalModel:
             raise LlmConfigurationError(error, code=error)
         assert self.profile is not None
         return self.profile
-
-    def adapter(self) -> OpenAIModelAdapter:
-        profile = self.require_profile()
-        endpoint = self.endpoint()
-        return OpenAIModelAdapter(
-            client=AsyncOpenAI(
-                api_key="ollama",
-                base_url=endpoint.api_base,
-                max_retries=0,
-                http_client=create_llm_async_http_client(endpoint=endpoint, timeout=120),
-            ),
-            model_name=profile.model_name,
-            owns_client=True,
-            max_output_tokens=profile.output_token_limit,
-            extra_body={"think": False},
-        )
 
     def running_endpoint(self) -> ResolvedLlmEndpoint | None:
         """Observe the owned runtime without starting or restarting a process."""

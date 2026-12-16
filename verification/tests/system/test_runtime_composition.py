@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from engine.agent.completion import CompletionGate
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.runtime_composition import (
     build_attempt_resource_resolver,
     build_default_completion_policy,
@@ -141,12 +141,10 @@ def test_run_loop_requires_explicit_product_composition() -> None:
 
 def test_kernel_modules_do_not_own_concrete_dlc_composition() -> None:
     root = Path(__file__).resolve().parents[3] / "engine"
-    loop_source = (root / "agent" / "loop.py").read_text(encoding="utf-8")
+    assert not (root / "agent" / "loop.py").exists()
     context_source = (root / "agent" / "context.py").read_text(encoding="utf-8")
     completion_source = (root / "agent" / "completion.py").read_text(encoding="utf-8")
 
-    assert "engine.tools.builtin" not in loop_source
-    assert "engine.runtime_composition" not in loop_source
     assert "WorkspaceContextContributor" not in context_source
     assert "completion_data" not in completion_source
     assert "completion_defaults" not in completion_source
@@ -160,4 +158,4 @@ def test_worker_and_engine_startup_use_product_composition_root() -> None:
     assert "build_product_tool_registry()" in worker_source
     assert "build_attempt_resource_resolver()" in worker_source
     assert "register_" not in worker_source
-    assert "run_loop=build_product_run_loop(" in main_source
+    assert "harness=build_product_harness(" in main_source

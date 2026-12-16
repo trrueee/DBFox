@@ -33,7 +33,7 @@ from engine.local_execution.representation import LOG_REPRESENTATION, RESULT_ART
 from engine.models import AgentApproval, AgentRun, AgentSession, AgentToolInvocation, Project
 from engine.representation import ArtifactRepresentationContext, ArtifactRepresentationError, ArtifactRepresentationRequest
 from engine.runtime_composition import (
-    active_runtime_snapshot, authorize_artifact_session_resources, build_product_run_loop, build_product_tool_registry, compose_local_execution,
+    active_runtime_snapshot, authorize_artifact_session_resources, build_product_harness, build_product_tool_registry, compose_local_execution,
     initialize_runtime_snapshot, set_active_runtime_snapshot,
 )
 from engine.tools.runtime import ToolKey
@@ -473,13 +473,15 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
         def stream(self, *, messages, tools, **kwargs):
             for item in messages:
                 if item.get("type") == "function_call_output" and item["call_id"] not in outputs:
+                    if item["call_id"] == "unknown-tool":
+                        assert "Tool unavailable_function not found" in item["output"]
+                        outputs[item["call_id"]] = item["output"]
+                        continue
                     value = json.loads(item["output"])
                     if item["call_id"] in {"search-absolute", "command-absolute"}:
                         assert value["status"] in {"failed", "rejected"}, value
                         assert "relative to the bound project" in item["output"], value
                         assert str(project) not in str(value), value
-                    elif item["call_id"] == "unknown-tool":
-                        assert value["status"] == "rejected" and value["error_code"] == "UNKNOWN_TOOL", value
                     elif item["call_id"] == "invalid-cursor":
                         assert value["status"] == "failed" and "Use after=0 or tail=true" in item["output"], value
                     elif item["call_id"] == "command-multiline":
@@ -509,54 +511,55 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
         lease = repo.claim(session_id="s", owner="verification", ttl_seconds=120)
         repo.promote_next_input(lease=lease)
         db.commit()
-    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
-    loop.model_factory = lambda _: ModelBoundary()
+    loop = build_product_harness(session_factory=sessions, snapshot=snapshot)
     approvals = []
+    from verification.testkit.pi_provider import pi_provider
     try:
-        for _ in range(6):
-            loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(ModelBoundary()):
+            for _ in range(6):
+                loop.execute(lease=lease, run_id=admission.run_id)
+                with sessions() as db:
+                    run = db.get(AgentRun, admission.run_id)
+                    if run.status == "completed":
+                        break
+                    assert run.status == "waiting_approval", (run.status, run.error_message)
+                    pending = db.query(AgentApproval).filter_by(run_id=run.id, status="pending").one()
+                    request = json.loads(pending.requested_action_json)
+                    if "argv" in request["arguments"]:
+                        assert Path(request["review"]["executable"]).is_absolute()
+                        assert request["review"]["cwd"] == str(project.resolve())
+                        approvals.append(pending.id)
+                    ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                    lease = SessionRepository(db).claim(session_id="s", owner="verification-resume", ttl_seconds=120)
+                    SessionRepository(db).bind_run(lease=lease, run_id=admission.run_id)
+                    db.commit()
+            assert len(set(approvals)) == 2 and "publish" in outputs
+            diff = subprocess.check_output([git, "diff", "--", filename], cwd=project, text=True)
+            assert before in diff and after in diff
             with sessions() as db:
-                run = db.get(AgentRun, admission.run_id)
-                if run.status == "completed":
-                    break
-                assert run.status == "waiting_approval", (run.status, run.error_message)
-                pending = db.query(AgentApproval).filter_by(run_id=run.id, status="pending").one()
-                request = json.loads(pending.requested_action_json)
-                if "argv" in request["arguments"]:
-                    assert Path(request["review"]["executable"]).is_absolute()
-                    assert request["review"]["cwd"] == str(project.resolve())
-                    approvals.append(pending.id)
-                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
-                lease = SessionRepository(db).claim(session_id="s", owner="verification-resume", ttl_seconds=120)
-                SessionRepository(db).bind_run(lease=lease, run_id=admission.run_id)
-                db.commit()
-        assert len(set(approvals)) == 2 and "publish" in outputs
-        diff = subprocess.check_output([git, "diff", "--", filename], cwd=project, text=True)
-        assert before in diff and after in diff
-        with sessions() as db:
-            assert db.get(AgentRun, admission.run_id).status == "completed"
-            artifact = ArtifactRepository(db).get(outputs["publish"]["artifact_ids"][0])
-            for foreign_scope in (None, "another-session"):
-                with pytest.raises(ArtifactRepresentationError):
-                    authorize_artifact_session_resources(db, artifact, foreign_scope)
-            authorize_artifact_session_resources(db, artifact, scope.session_id)
-        assert artifact.type == RESULT_ARTIFACT
-        provider = snapshot.get_artifact_representation(RESULT_ARTIFACT, LOG_REPRESENTATION).provider
-        evidence = provider.execute(artifact, ArtifactRepresentationRequest(operation="read"), ArtifactRepresentationContext(lambda _: None))
-        assert evidence.payload["job"]["root_exit_code"] == 0
-        # Artifact identity and exit evidence survive retention; output does not.
-        monkeypatch.setattr("engine.local_execution.broker._LOG_TTL_MS", 0)
-        broker._next_sweep = 0
-        expired = provider.execute(artifact, ArtifactRepresentationRequest(operation="read"), ArtifactRepresentationContext(lambda _: None))
-        assert expired.payload["job"]["id"] == evidence.payload["job"]["id"]
-        assert expired.payload["job"]["root_exit_code"] == 0
-        assert expired.payload["chunks"] == []
-        if evidence.payload["job"]["retained_bytes"]:
-            assert expired.payload["cursor_expired"]
-            assert expired.source_fingerprint != evidence.source_fingerprint
-        else:
-            assert not expired.payload["cursor_expired"]
-            assert expired.source_fingerprint == evidence.source_fingerprint
+                assert db.get(AgentRun, admission.run_id).status == "completed"
+                artifact = ArtifactRepository(db).get(outputs["publish"]["artifact_ids"][0])
+                for foreign_scope in (None, "another-session"):
+                    with pytest.raises(ArtifactRepresentationError):
+                        authorize_artifact_session_resources(db, artifact, foreign_scope)
+                authorize_artifact_session_resources(db, artifact, scope.session_id)
+            assert artifact.type == RESULT_ARTIFACT
+            provider = snapshot.get_artifact_representation(RESULT_ARTIFACT, LOG_REPRESENTATION).provider
+            evidence = provider.execute(artifact, ArtifactRepresentationRequest(operation="read"), ArtifactRepresentationContext(lambda _: None))
+            assert evidence.payload["job"]["root_exit_code"] == 0
+            # Artifact identity and exit evidence survive retention; output does not.
+            monkeypatch.setattr("engine.local_execution.broker._LOG_TTL_MS", 0)
+            broker._next_sweep = 0
+            expired = provider.execute(artifact, ArtifactRepresentationRequest(operation="read"), ArtifactRepresentationContext(lambda _: None))
+            assert expired.payload["job"]["id"] == evidence.payload["job"]["id"]
+            assert expired.payload["job"]["root_exit_code"] == 0
+            assert expired.payload["chunks"] == []
+            if evidence.payload["job"]["retained_bytes"]:
+                assert expired.payload["cursor_expired"]
+                assert expired.source_fingerprint != evidence.source_fingerprint
+            else:
+                assert not expired.payload["cursor_expired"]
+                assert expired.source_fingerprint == evidence.source_fingerprint
     finally:
         loop.close()
 
@@ -620,35 +623,36 @@ def test_authorized_workspace_tools_discover_edit_search_and_move_in_workers(wor
         )
         lease = repository.claim(session_id=scope.session_id, owner="workspace-verification", ttl_seconds=120)
         repository.promote_next_input(lease=lease)
-    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
-    loop.model_factory = lambda _: ModelBoundary()
+    loop = build_product_harness(session_factory=sessions, snapshot=snapshot)
     approved = []
+    from verification.testkit.pi_provider import pi_provider
     try:
-        for _ in range(5):
-            loop.execute(lease=lease, run_id=admission.run_id)
-            with sessions.begin() as db:
-                run = db.get(AgentRun, admission.run_id)
-                if run.status == "completed":
-                    break
-                assert run.status == "waiting_approval", run.result_json
-                pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
-                arguments = json.loads(pending.requested_action_json)["arguments"]
-                assert not destination.exists()
-                if "destination_path" in arguments:
-                    assert source.read_text(encoding="utf-8") == "revision"
-                approved.append(pending.id)
-                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
-                repository = SessionRepository(db)
-                lease = repository.claim(session_id=scope.session_id, owner="workspace-resume", ttl_seconds=120)
-                repository.bind_run(lease=lease, run_id=admission.run_id)
-        assert len(set(approved)) == 4 and "read-moved" in outputs
-        assert not source.exists() and destination.read_text(encoding="utf-8") == "revision"
-        assert occupied.read_text(encoding="utf-8") == "existing"
-        with sessions() as db:
-            assert db.get(AgentRun, admission.run_id).status == "completed"
-            calls = {call.provider_call_id: call for call in db.scalars(select(AgentToolInvocation).filter_by(run_id=admission.run_id))}
-            assert calls["move"].status == "succeeded" and calls["conflict"].status == "failed"
-            assert json.loads(calls["move"].resource_refs_json) == [scope.workspace.model_dump(mode="json")]
+        with pi_provider(ModelBoundary()):
+            for _ in range(5):
+                loop.execute(lease=lease, run_id=admission.run_id)
+                with sessions.begin() as db:
+                    run = db.get(AgentRun, admission.run_id)
+                    if run.status == "completed":
+                        break
+                    assert run.status == "waiting_approval", run.result_json
+                    pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
+                    arguments = json.loads(pending.requested_action_json)["arguments"]
+                    assert not destination.exists()
+                    if "destination_path" in arguments:
+                        assert source.read_text(encoding="utf-8") == "revision"
+                    approved.append(pending.id)
+                    ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                    repository = SessionRepository(db)
+                    lease = repository.claim(session_id=scope.session_id, owner="workspace-resume", ttl_seconds=120)
+                    repository.bind_run(lease=lease, run_id=admission.run_id)
+            assert len(set(approved)) == 4 and "read-moved" in outputs
+            assert not source.exists() and destination.read_text(encoding="utf-8") == "revision"
+            assert occupied.read_text(encoding="utf-8") == "existing"
+            with sessions() as db:
+                assert db.get(AgentRun, admission.run_id).status == "completed"
+                calls = {call.provider_call_id.split("|", 1)[0]: call for call in db.scalars(select(AgentToolInvocation).filter_by(run_id=admission.run_id))}
+                assert calls["move"].status == "succeeded" and calls["conflict"].status == "failed"
+                assert json.loads(calls["move"].resource_refs_json) == [scope.workspace.model_dump(mode="json")]
     finally:
         loop.close()
 
@@ -747,27 +751,28 @@ print(json.dumps(report))
         )
         lease = repository.claim(session_id=scope.session_id, owner="pandas-verification", ttl_seconds=120)
         repository.promote_next_input(lease=lease)
-    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
-    loop.model_factory = lambda _: ModelBoundary()
+    loop = build_product_harness(session_factory=sessions, snapshot=snapshot)
     reviewed = []
+    from verification.testkit.pi_provider import pi_provider
     try:
-        for _ in range(3):
-            loop.execute(lease=lease, run_id=admission.run_id)
-            with sessions.begin() as db:
-                run = db.get(AgentRun, admission.run_id)
-                if run.status == "completed":
-                    break
-                assert run.status == "waiting_approval", run.result_json
-                assert not (project / "report.json").exists()
-                pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
-                request = json.loads(pending.requested_action_json)
-                assert Path(request["review"]["executable"]) == python
-                assert Path(request["review"]["cwd"]) == project.resolve()
-                reviewed.append(request["arguments"])
-                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
-                repository = SessionRepository(db)
-                lease = repository.claim(session_id=scope.session_id, owner="pandas-resume", ttl_seconds=120)
-                repository.bind_run(lease=lease, run_id=admission.run_id)
+        with pi_provider(ModelBoundary()):
+            for _ in range(3):
+                loop.execute(lease=lease, run_id=admission.run_id)
+                with sessions.begin() as db:
+                    run = db.get(AgentRun, admission.run_id)
+                    if run.status == "completed":
+                        break
+                    assert run.status == "waiting_approval", run.result_json
+                    assert not (project / "report.json").exists()
+                    pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
+                    request = json.loads(pending.requested_action_json)
+                    assert Path(request["review"]["executable"]) == python
+                    assert Path(request["review"]["cwd"]) == project.resolve()
+                    reviewed.append(request["arguments"])
+                    ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                    repository = SessionRepository(db)
+                    lease = repository.claim(session_id=scope.session_id, owner="pandas-resume", ttl_seconds=120)
+                    repository.bind_run(lease=lease, run_id=admission.run_id)
     finally:
         loop.close()
     assert len(reviewed) == 2 and reviewed[1]["text"] == "north\n"

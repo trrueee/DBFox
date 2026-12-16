@@ -23,7 +23,7 @@ concurrency:
 
 env:
   PYTHON_VERSION: "3.12.8"
-  NODE_VERSION: "22.18.0"
+  NODE_VERSION: "22.19.0"
   UV_VERSION: "0.13.7"
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
   PIP_NO_INPUT: "1"
@@ -185,6 +185,11 @@ jobs:
           python -m pip install --require-hashes -r requirements-dev.lock
           python -m pip check
 
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix engine/pi_host --ignore-scripts
+
       - name: Run backend tests without external services or live LLM credentials
         run: >-
           python -m pytest verification/tests/system -q --tb=short
@@ -221,6 +226,7 @@ jobs:
           python -m pip install --require-hashes -r requirements-dev.lock
           python -m pip check
           npm --prefix desktop ci
+          npm ci --prefix engine/pi_host --ignore-scripts
 
       - name: Verify real process trees, pipes, authority, recovery and development tasks
         run: |
@@ -380,6 +386,11 @@ jobs:
         run: |
           python -m pip install --require-hashes -r requirements-dev.lock
           python -m pip check
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix engine/pi_host --ignore-scripts
 
       - name: Run deterministic Agent and durable-runtime tests
         run: >-

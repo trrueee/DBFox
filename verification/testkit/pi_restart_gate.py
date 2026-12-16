@@ -1,6 +1,6 @@
-"""Offline Pi opt-in / history / Evidence gate, using the ordinary conversation HTTP API.
+"""Offline Pi restart / history / Evidence gate, using the ordinary conversation HTTP API.
 
-Run from repository root with `python -m verification.testkit.pi_mode_gate`.
+Run from repository root with `python -m verification.testkit.pi_restart_gate`.
 Add --interrupt to kill only the temporary sidecar after SQL, then wait for its
 real lease to expire. Synthetic SQLite and scripted Responses; no model inference.
 """
@@ -8,7 +8,7 @@ real lease to expire. Synthetic SQLite and scripted Responses; no model inferenc
 from __future__ import annotations
 
 import argparse
-from contextlib import asynccontextmanager, closing, contextmanager
+from contextlib import closing, contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -35,14 +35,12 @@ def record(case, **facts):
     print(json.dumps({"pass": case, **facts}, ensure_ascii=False), flush=True)
 
 
-def sidecar(root, mode, token, provider_port, ready):
+def sidecar(root, token, provider_port, ready):
     # This is a spawned child, never the caller's environment or DBFox profile.
     keep = {key: os.environ[key] for key in ("PATH", "LANG", "SYSTEMROOT", "WINDIR") if key in os.environ}
     os.environ.clear()
-    os.environ.update(keep, HOME=str(root), USERPROFILE=str(root), DBFOX_ENGINE_TOKEN=token,
+    os.environ.update(keep, TEMP=str(root), TMP=str(root), HOME=str(root), USERPROFILE=str(root), DBFOX_ENGINE_TOKEN=token,
                       DBFOX_PRODUCT_RUNTIME="1", DBFOX_RUNTIME_DIR=str(root))
-    if mode:
-        os.environ["DBFOX_PI_CHAT"] = mode
     import uvicorn
     from engine import main
     from engine.llm.endpoint_policy import ResolvedLlmEndpoint
@@ -64,28 +62,14 @@ def sidecar(root, mode, token, provider_port, ready):
         def endpoint(self):
             return ResolvedLlmEndpoint(f"http://{HOST}:{provider_port}/v1", "http", HOST, provider_port, (HOST,))
 
-    original_lifespan = main.app.router.lifespan_context
-
-    @asynccontextmanager
-    async def watched_lifespan(app):
-        try:
-            async with original_lifespan(app) as state:
-                yield state
-        except RuntimeError as exc:
-            if str(exc) == "Pending Runs require their original chat runtime":
-                ready.send("pending mode mismatch")
-            raise
-
     class Observed(uvicorn.Server):
         async def startup(self, sockets=None):
             await super().startup(sockets)
             if self.started:
-                loop = main.app.state.agent_coordinator.run_loop
-                ready.send((self.servers[0].sockets[0].getsockname()[1], type(loop).__name__,
-                            getattr(loop, "catalog", False)))
+                loop = main.app.state.agent_coordinator.harness
+                ready.send((self.servers[0].sockets[0].getsockname()[1], type(loop).__name__))
 
     main.ManagedLocalModel = Local
-    main.app.router.lifespan_context = watched_lifespan
     server = Observed(uvicorn.Config(main.app, host=HOST, port=0, access_log=False,
                                       log_level="critical", lifespan="on"))
     server.run()
@@ -100,15 +84,16 @@ class Responses(BaseHTTPRequestHandler):
         try:
             assert self.path == "/v1/responses"
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            assert body["store"] is False and body["parallel_tool_calls"] is False
+            assert body["store"] is False
             assert script.token not in json.dumps(body)
             index = len(script.seen)
             script.seen.append(body["input"])
             script.total += 1
             names = {tool["name"].split("__")[-1]: tool["name"] for tool in body["tools"]}
-            assert len(body["tools"]) == len(script.steps) and set(names) == set(script.steps)
+            assert set(script.steps) <= set(names)
             previous = [json.loads(obj["output"])["facts"] for obj in body["input"]
                         if obj.get("type") == "function_call_output"]
+            previous = previous[script.prior:]
             assert len(previous) == index
             action = script.steps[index]
             if action == "schema_list":
@@ -135,6 +120,8 @@ class Responses(BaseHTTPRequestHandler):
                 if script.hold:
                     script.arrived.set()
                     assert script.release.wait(30)
+            if action != "submit_answer":
+                args["database_id"] = script.dbid
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
@@ -146,33 +133,35 @@ class Responses(BaseHTTPRequestHandler):
             if not script.hold:
                 script.errors.append("provider connection dropped")
         except Exception as exc:
-            script.errors.append(type(exc).__name__)
+            script.errors.append((type(exc).__name__, str(exc)[:100], len(script.seen)))
             self.send_error(400)
 
 
 @contextmanager
-def running(root, script, mode, *, denied=False):
+def running(root, script):
     receive, send = SPAWN.Pipe(duplex=False)
     script.token = token_hex(32)
-    child = SPAWN.Process(target=sidecar, args=(root, mode, script.token, script.server_port, send))
+    child = SPAWN.Process(target=sidecar, args=(root, script.token, script.server_port, send))
     child.start()
     send.close()
     try:
         assert receive.poll(45), "startup timeout"
         info = receive.recv()
-        if denied:
-            assert info == "pending mode mismatch", "wrong mode admitted a pending run"
-            child.join(15)
-            assert not child.is_alive(), "rejected startup did not shut down"
-            yield None, child
-            return
-        port, loop, catalog = info
-        assert loop == ("PiChatExecutor" if mode else "RunLoop") and catalog == (mode == "catalog")
+        port, loop = info
+        assert loop == "PiHarness"
         with httpx.Client(base_url=f"http://{HOST}:{port}/api/v1/", headers={"X-Local-Token": script.token},
                           trust_env=False, timeout=15) as client:
             assert client.get("health").is_success
-            record("cold_start", mode=mode or "unset", engine=loop, catalog=catalog)
+            record("cold_start", engine=loop)
             yield client, child
+            if child.is_alive():
+                # A terminal item is visible just before the scheduler releases its lease.
+                uri = (root / "data" / "dbfox_local.db").as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, uri=True)) as db:
+                    for _ in range(100):
+                        if not db.execute("SELECT 1 FROM agent_sessions WHERE lease_owner IS NOT NULL").fetchone():
+                            break
+                        sleep(0.05)
     finally:
         receive.close()
         if child.is_alive():
@@ -197,7 +186,7 @@ def settled(client, path, rid, *, timeout=40):
         if run["status"] in ("completed", "failed", "cancelled"):
             return snapshot, run["status"]
         sleep(0.1 if timeout <= 40 else 0.75)
-    raise AssertionError("run did not settle")
+    raise AssertionError(("run did not settle", run["status"]))
 
 
 def verify_receipt(client, path, rid, expected, result):
@@ -222,6 +211,7 @@ def inputs(tag):
 
 
 def action(client, script, path, tag, *, history=(), hold=False):
+    script.prior = script.total
     script.steps = SQL if tag == "basic" else CATALOG + SQL
     script.expected = 9200 if tag == "basic" else 8100
     script.seen, script.hold = [], hold
@@ -231,14 +221,12 @@ def action(client, script, path, tag, *, history=(), hold=False):
         assert script.arrived.wait(30), "missing post-SQL barrier"
         assert len(script.seen) == 6 and not script.errors
         return rid, script.result
-    snapshot, status = settled(client, path, rid)
+    snapshot, status = settled(client, path, rid, timeout=170)
     assert not script.errors, script.errors
     assert status == "completed" and len(script.seen) == len(script.steps)
-    # The system prompt itself names validation_artifact_id; inspect only the
-    # projected user/assistant history for raw artifact identifiers.
     first = json.dumps([item for item in script.seen[0]
                         if item.get("role") not in {"system", "developer"}], ensure_ascii=False)
-    assert "function_call_output" not in first and "artifact_" not in first
+    assert ("function_call_output" in first) == bool(history)
     assert f"QA-{tag}" in first
     for mark, amount in (("initial", 8100), ("basic", 9200)):
         assert (f"QA-{mark}" in first) == (mark == tag or mark in history)
@@ -277,7 +265,7 @@ def exercise(root, script, interrupt):
     digest = sha256(source.read_bytes()).hexdigest()
     runtime = root / "runtime"
     runtime.mkdir()
-    with running(runtime, script, None) as (client, _):
+    with running(runtime, script) as (client, _):
         project, other = [post(client, "projects", name=name, idempotency_key=name)["id"]
                           for name in ("project-a", "project-b")]
         prefix = "dlcs/dbfox.data/operations/"
@@ -293,25 +281,25 @@ def exercise(root, script, interrupt):
         assert denied.status_code == 400 and denied.json()["code"] == "INVALID_RESOURCE_INTENT"
         assert script.total == 0
         record("foreign_resource_rejected", status=denied.status_code, provider_calls=script.total)
-    with running(runtime, script, "catalog") as (client, _):
+    with running(runtime, script) as (client, _):
         initial, result, evidence = action(client, script, path, "initial")
         assert client.get(f"projects/{other}/artifacts/{result}").status_code == 404
         record("foreign_result_rejected", status=404)
-    with running(runtime, script, "1") as (client, _):
-        conflict = client.post(path + "/inputs", json=inputs("initial"))
-        assert conflict.status_code == 400 and len(client.get(path).json()["runs"]) == 1
+    with running(runtime, script) as (client, _):
+        repeated = client.post(path + "/inputs", json=inputs("initial"))
+        assert repeated.json()["run_id"] == initial and len(client.get(path).json()["runs"]) == 1
         assert script.total == 6
-        record("incompatible_idempotency_fingerprint_rejected", status=400, provider_delta=0)
-        basic, _, _ = action(client, script, path, "basic")
+        record("idempotent_restart", status=repeated.status_code, provider_delta=0)
+        basic, _, _ = action(client, script, path, "basic", history=("initial",))
         before = sql_ledger(runtime)
         assert {rid for rid, *_ in before} == {initial, basic}
-    with running(runtime, script, "catalog") as (client, child):
+    with running(runtime, script) as (client, child):
         assert post(client, path + "/inputs", **inputs("initial"))["run_id"] == initial
         assert verify_receipt(client, path, initial, 8100, result) == evidence
         assert len(client.get(path).json()["runs"]) == 2 and script.total == 9
         assert sql_ledger(runtime) == before
         record("catalog_reopen_same_receipt_no_replay", provider_delta=0, sql_attempt_delta=0)
-        followup, fresh, _ = action(client, script, path, "followup", history=("initial",))
+        followup, fresh, _ = action(client, script, path, "followup", history=("initial", "basic"))
         assert fresh != result and followup != initial and script.total == 15
         expected_runs = {initial, basic, followup}
         if interrupt:
@@ -325,10 +313,7 @@ def exercise(root, script, interrupt):
         assert {rid for rid, *_ in ledger} == expected_runs
     if interrupt:
         start = monotonic()
-        with running(runtime, script, "1", denied=True):
-            assert script.total == 21
-            record("pending_catalog_denies_basic_owner", provider_delta=0)
-        with running(runtime, script, "catalog") as (client, _):
+        with running(runtime, script) as (client, _):
             snapshot, status = settled(client, path, pending, timeout=170)
             assert status == "failed" and not any(
                 entry["run_id"] == pending and entry["payload"].get("phase") == "final_answer"
@@ -341,7 +326,7 @@ def exercise(root, script, interrupt):
             assert script.total == 21 and sql_ledger(runtime) == ledger
             record("interrupted_fail_closed_no_model_replay", sql_attempt_delta=0, real_wait_s=round(monotonic() - start, 2),
                    result=partial, status=status, provider_delta=0, evidence=0)
-    with running(runtime, script, None) as (client, _):
+    with running(runtime, script) as (client, _):
         assert verify_receipt(client, path, initial, 8100, result) == evidence
         assert script.total == (21 if interrupt else 15) and not script.errors
     assert sql_ledger(runtime) == ledger
@@ -356,7 +341,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--interrupt", action="store_true")
     options = parser.parse_args()
-    with TemporaryDirectory(prefix="dbfox-mode-") as temp, ThreadingHTTPServer((HOST, 0), Responses) as fixture:
+    with TemporaryDirectory(prefix="dbfox-pi-restart-") as temp, ThreadingHTTPServer((HOST, 0), Responses) as fixture:
         fixture.errors, fixture.total = [], 0
         fixture.arrived, fixture.release = Event(), Event()
         Thread(target=fixture.serve_forever, daemon=True).start()

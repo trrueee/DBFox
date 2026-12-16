@@ -52,7 +52,7 @@
 | JNY-02 | 数值变成文本类型，Visualization 拒绝绘图 | [row_serializer.py](../../dlcs/dbfox_data/backend/sql/row_serializer.py) 保留 DB-API native 类型，经内部结果送达 [DataFrame](../../dlcs/dbfox_data/backend/result_view.py)；Decimal仍以无损字符串运输。`test_workbook_product_flow.py` 走真实 RunLoop、worker、DuckDB验证类型；实际图表渲染成功 |
 | JNY-03 | 混合数值列搜索报分页错误 | [sql_backed_view.py](../../dlcs/dbfox_data/backend/sql/sql_backed_view.py) 用现有 SQLGlot AST 在全局文本搜索前 CAST；原生排序、结构化过滤不变。实际 DuckDB page/count反例通过，界面搜索“通识”返回2行 |
 | JNY-04 | 已选旧结果被“本轮不可用”拒绝 | [ToolDispatcher](../../engine/agent/tool_dispatcher.py) 复用 `available_artifact` 的既有来源、会话、顺序和当前版本证明。正常来源反例先失败；版本变化、移除、internal、跨会话、未终结来源继续拒绝 |
-| JNY-05 | 跨轮引用在保存时被删，Evidence为空 | [RunLoop](../../engine/agent/loop.py) 将既有 Run discovery 传入 [Terminalizer](../../engine/agent/terminalizer.py)，收尾与读取采用同一可用性证明。反例先复现删引用，再验证耐久正文和Evidence保留来源ID |
+| JNY-05 | 跨轮引用在保存时被删，Evidence为空 | [RunLoop](../../verification/testkit/legacy_loop.py) 将既有 Run discovery 传入 [Terminalizer](../../engine/agent/terminalizer.py)，收尾与读取采用同一可用性证明。反例先复现删引用，再验证耐久正文和Evidence保留来源ID |
 | JNY-06 | SQL中间工件也被计为用户结果 | [Terminalizer](../../engine/agent/terminalizer.py) 的受限收尾仅计本轮primary成果，改用通用“成果”措辞。实际SQLite创建三种visibility后仅报告1项 |
 | JNY-07 | 重开后刚建立的会话显示8小时前 | [API时间边界](../../engine/api/conversation_common.py) 为SQLite恢复的无时区UTC值补时区并统一输出。回归经过commit/expire/reload；真实重开显示分钟级时间 |
 | JNY-08 | 保存的模型别名不在目录时显示空白 | [LlmConfigPanel](../../desktop/src/components/LlmConfigPanel.tsx) 始终显示当前模型名，沿用Radix Select，不改变配置和凭据。真实目录场景及组件回归通过 |

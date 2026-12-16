@@ -170,7 +170,7 @@ def _run_case(
     )
     from engine.runtime_composition import (
         authorize_project_resources,
-        build_product_run_loop,
+        build_product_harness,
     )
 
     project_id = f"composition-{case.case_id}-{repetition}-{uuid4().hex[:8]}"
@@ -264,11 +264,12 @@ def _run_case(
             provider_evidence,
         )
 
-    loop = build_product_run_loop(session_factory=session_factory, snapshot=snapshot)
+    loop = build_product_harness(session_factory=session_factory, snapshot=snapshot)
     product_registry = loop.registry
-    loop.model_factory = model_factory
+    from verification.testkit.pi_provider import pi_provider
     try:
-        loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(model_factory):
+            loop.execute(lease=lease, run_id=admission.run_id)
     finally:
         loop.close()
 

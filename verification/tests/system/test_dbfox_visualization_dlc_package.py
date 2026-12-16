@@ -29,7 +29,7 @@ from engine.models import AgentObservationRecord, AgentRun, AgentSession, AgentT
 from engine.agent.completion import CompletionGate
 from engine.agent.definition import AgentDefinition
 from engine.agent.events import LiveStreamHub
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.run import RunLimits
 from engine.runtime_composition import (
     active_runtime_snapshot,

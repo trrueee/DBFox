@@ -3,7 +3,7 @@
 This module is the backend product-composition root. It compiles built-in and
 activated DLC contributions into an immutable RuntimeContributionSnapshot, and
 materializes that snapshot into standard ToolRegistry, CompositeResourceResolver,
-and RunLoop instances without any domain DLC branches in Kernel code.
+and Pi sessions without any domain DLC branches in Kernel code.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ from engine.tools.runtime.attempt import CompositeResourceResolver, ScopedResour
 
 
 if TYPE_CHECKING:
-    from engine.agent.loop import RunLoop
+    from engine.pi_host.bridge import PiHarness
     from engine.llm.local_model import ManagedLocalModel
     from engine.local_execution.broker import LocalExecutionBroker
     from engine.computer.runtime import ComputerRuntime
@@ -564,7 +564,13 @@ def build_default_completion_policy(
 ) -> CompletionPolicy:
     """Compose completion semantics from the immutable Runtime snapshot."""
     snap = snapshot or get_active_runtime_snapshot()
+    from engine.tools.runtime.registry import provider_tool_name
+
+    # The supervised command_run starts the same job as command_start and
+    # additionally waits for its result. Only a later success in scope counts.
     return CompletionPolicy(
+        recovers=((provider_tool_name("dbfox.workspace", "command_run"),
+                   provider_tool_name("dbfox.workspace", "command_start")),),
         constraints=tuple(item.constraint for item in snap.completion_constraints),
         supports=tuple(item.support for item in snap.completion_supports),
     )
@@ -590,75 +596,19 @@ def _describe_artifact_representations(
     return tuple(descriptors)
 
 
-def build_product_run_loop(
+def build_product_harness(
     *,
     session_factory: Callable[[], Session],
     snapshot: RuntimeContributionSnapshot | None = None,
     workbench_presentations: WorkbenchPresentationBroker | None = None,
     local_model: ManagedLocalModel | None = None,
-) -> RunLoop:
-    """Construct the production RunLoop with explicit product contributions from snapshot."""
-    from engine.agent.completion import CompletionGate
-    from engine.agent.definition import DEFAULT_AGENT_DEFINITION
-    from engine.agent.loop import ModelAdapter, ProviderSettings, RunLoop, build_remote_model_adapter
-    from engine.llm.config import LlmConfigurationError
+) -> PiHarness:
+    """Bind the product's capability snapshot to the native Pi session host."""
+    from engine.pi_host.bridge import PiHarness
 
-    snap = snapshot or get_active_runtime_snapshot()
-    definition = DEFAULT_AGENT_DEFINITION
-    if local_model is not None and local_model.profile is not None:
-        definition = definition.model_copy(update={
-            "limits": definition.limits.model_copy(update={
-                "max_prompt_tokens": local_model.profile.context_length - local_model.profile.output_token_limit - 1024,
-                # Native local tool parsers can buffer the complete argument
-                # body before exposing an SSE event. Shorter silence windows
-                # would repeatedly cancel a valid generation. The existing
-                # whole-Turn deadline and cancellation probe still bound it.
-                "model_request_timeout_seconds": 240,
-                "model_first_event_timeout_seconds": 240,
-                "model_stream_idle_timeout_seconds": 240,
-                "model_turn_timeout_seconds": 240,
-            }),
-        })
-
-    def model_factory(settings: ProviderSettings) -> ModelAdapter:
-        if settings.model_digest is None:
-            if local_model is not None and local_model.configured:
-                raise LlmConfigurationError("Local model required", code="LOCAL_MODEL_REQUIRED")
-            return build_remote_model_adapter(settings)
-        if local_model is None:
-            raise LlmConfigurationError("Local model missing", code="LOCAL_MODEL_NOT_CONFIGURED")
-        profile = local_model.require_profile()
-        if profile.model_digest != settings.model_digest or profile.model_name != settings.model_name:
-            raise LlmConfigurationError("Run model changed", code="LOCAL_MODEL_WEIGHTS_CHANGED")
-        return local_model.adapter()
-
-    def representation_provider(artifact_type: str, representation_type: str):
-        contribution = snap.get_artifact_representation(
-            artifact_type,
-            representation_type,
-        )
-        return contribution.provider if contribution is not None else None
-
-    def artifact_payload_contract(artifact_type: str, schema_version: int):
-        contribution = snap.get_artifact_contract(artifact_type, schema_version)
-        return contribution.validator if contribution is not None else None
-
-    return RunLoop(
-        session_factory=session_factory,
-        model_factory=model_factory,
-        definition=definition,
-        strict_tool_inputs=not (local_model is not None and local_model.configured),
-        registry=build_product_tool_registry(snap, workbench_presentations=workbench_presentations),
-        context_contributors=default_context_contributors(snap),
-        capability_guidance=default_capability_guidance(snap),
-        resource_providers=snap.resource_providers,
-        resource_discovery=lambda db, run_id: discover_run_resources(db, run_id, snap),
-        resource_resolver=build_attempt_resource_resolver(snapshot=snap),
-        artifact_representation_provider_resolver=representation_provider,
-        artifact_representation_describer=partial(_describe_artifact_representations, snap),
-        artifact_payload_contract_resolver=artifact_payload_contract,
-        runtime_snapshot_id=snap.snapshot_id,
-        completion=CompletionGate(build_default_completion_policy(snap)),
+    return PiHarness(
+        session_factory=session_factory, snapshot=snapshot or get_active_runtime_snapshot(),
+        workbench_presentations=workbench_presentations, local_model=local_model,
     )
 
 

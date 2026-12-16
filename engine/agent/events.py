@@ -385,3 +385,5 @@ class CommitNotificationHub:
 
 
 COMMIT_NOTIFICATIONS = CommitNotificationHub()
+
+LIVE_STREAM_HUB = LiveStreamHub()

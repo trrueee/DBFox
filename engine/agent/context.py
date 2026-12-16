@@ -492,7 +492,7 @@ class ContextAssembler:
         self.resource_discovery = resource_discovery
         self.artifact_representation_describer = artifact_representation_describer
 
-    def build(self, run_id: str) -> ContextSnapshot:
+    def build(self, run_id: str, *, product_only: bool = False) -> ContextSnapshot:
         run = self.session.get(AgentRun, run_id)
         if run is None:
             raise ValueError(f"Agent Run does not exist: {run_id}")
@@ -504,7 +504,14 @@ class ContextAssembler:
             )
 
         sources: list[ContextSource] = []
-        messages, current_request, consumed_steers = self._messages(run, sources)
+        # Pi owns history, compaction and native tool messages. The desktop still
+        # supplies the current project's authorized references and DLC facts.
+        messages: list[dict[str, str]]
+        consumed_steers: list[str]
+        if product_only:
+            messages, current_request, consumed_steers = [], str(run.question), []
+        else:
+            messages, current_request, consumed_steers = self._messages(run, sources)
         archive_stats = ConversationRecallService(self.session).archive_stats(
             str(run.session_id)
         )
@@ -535,7 +542,7 @@ class ContextAssembler:
                 provenance={"canonical_table": "agent_messages"},
             )
         )
-        response_batches = self._response_batches(run, sources)
+        response_batches = [] if product_only else self._response_batches(run, sources)
         selected_artifacts = self._selected_artifacts(aggregate, admitted, sources)
         discovered_resources = list(
             self.resource_discovery(self.session, run_id) if self.resource_discovery else discover_resources_from_providers(
@@ -635,7 +642,7 @@ class ContextAssembler:
         # Core projects only its own bounded working set and evidence
         # references.  Capability-owned durable context keeps arriving through
         # Context contributors instead of being copied into this envelope.
-        memory, compaction_summary = self._session_memory_and_compaction(aggregate, sources)
+        memory, compaction_summary = ({}, None) if product_only else self._session_memory_and_compaction(aggregate, sources)
         context_fragments = self._context_fragments(run, aggregate)
         if context_fragments:
             fragment_stats: dict[str, tuple[str, int]] = {}
@@ -666,7 +673,7 @@ class ContextAssembler:
                 )
         workspace_context = _json_object(admitted.workspace_context_json)
         run_focus = _json_object(run.result_json).get("focus", {})
-        previous_run_outcome = self._previous_run_outcome(run, sources)
+        previous_run_outcome = None if product_only else self._previous_run_outcome(run, sources)
         sources.append(
             ContextSource(
                 kind="workspace_context",

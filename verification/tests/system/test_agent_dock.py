@@ -24,7 +24,7 @@ from engine.dlc.api import DlcOperationContext, DlcOperationError
 from engine.errors import ToolInputError
 from engine.models import AgentRun, AgentSession, AgentToolInvocation, Project
 from engine.runtime_composition import (
-    active_runtime_snapshot, authorize_project_resources, build_attempt_resource_resolver, build_product_run_loop,
+    active_runtime_snapshot, authorize_project_resources, build_attempt_resource_resolver, build_product_harness,
     initialize_runtime_snapshot,
 )
 from engine.tools.builtin.workbench import (
@@ -338,16 +338,17 @@ def test_agent_presents_project_file_through_product_run_loop(
             self.sent = True
             yield from tool_call_events(call_id="open", tool_name=tool_name, arguments={"path": "notes.md"})
 
-    loop = build_product_run_loop(
+    loop = build_product_harness(
         session_factory=sessionmaker(bind=db_session.get_bind()), snapshot=snapshot,
         workbench_presentations=WorkbenchPresentationBroker(),
     )
     provider = Provider()
-    loop.model_factory = lambda _: provider
+    from verification.testkit.pi_provider import pi_provider
     try:
-        without_workspace = materialize_tools(loop.registry, execution_mode="agent_autonomous_read", available_resource_kinds=set())
-        assert tool_name not in {tool.name for tool in without_workspace.tools}
-        loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(provider):
+            without_workspace = materialize_tools(loop.registry, execution_mode="agent_autonomous_read", available_resource_kinds=set())
+            assert tool_name not in {tool.name for tool in without_workspace.tools}
+            loop.execute(lease=lease, run_id=admission.run_id)
     finally:
         loop.close()
 

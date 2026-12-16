@@ -115,7 +115,7 @@
 
 ### 05. Agent调度与完成
 
-入口：[engine/agent/loop.py](../../engine/agent/loop.py)。
+入口：[engine/agent/loop.py](../../verification/testkit/legacy_loop.py)。
 
 已读范围：Coordinator、RunLoop主要控制分支、终态结算和Plan仓库已读。
 

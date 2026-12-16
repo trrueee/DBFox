@@ -77,7 +77,7 @@ flowchart TB
     CLIENT --> API["FastAPI + Security Middleware"]
 
     API --> CAP["Capability contributions"]
-    API --> AGENT["SessionCoordinator / RunLoop"]
+    API --> AGENT["SessionCoordinator / Pi AgentSession"]
     API --> OPS["Backup / Diagnostics / Eval"]
 
     AGENT --> TOOL["Tool Registry / Policy / Executor"]
@@ -238,11 +238,11 @@ Input admission 在单一短事务中创建 SessionInput、用户/助手 Message
 
 等待审批或用户输入的 Session 不因排队输入自唤醒，由回答、取消、到期等明确转换恢复。`engine/agent/lease_heartbeat.py` 复用既有 owner/token 续租循环，供 Coordinator 和 `engine/dlc/action_runs.py` 的手工 ActionRun 使用；失租触发执行取消，正常完成与异常退出均收尾续租线程及执行器。
 
-### 4.10 ReAct Harness
+### 4.10 Pi Agent Harness
 
-RunLoop 每轮：检查控制面 → 构建不可变 Turn → 流式调用模型 → 结算 Turn → 处理 tool calls → CompletionPolicy → 继续/修复/回答/部分回答/失败。模型等待受 Run deadline、per-Turn、request/connect、first-event 与 stream-idle 五层 watchdog 约束；SDK 尚未返回 stream 对象的等待同样可取消且有界。`waiting_model / streaming_answer / preparing_tool_call / executing_tool / waiting_approval / finalizing` 是 provider-neutral 耐久阶段投影。
+`engine/main.py` 通过 `build_product_harness` 组装唯一的对话执行入口。`SessionCoordinator` 负责队列和租约。`engine/pi_host/host.mjs` 创建 Pi AgentSession，交由 ModelRuntime 调用模型、SessionManager 维护对话树，Pi 负责下一轮、上下文压缩、Skill 和工具调度。DBFox Extension 按授权激活工具，在资源发生变化时更新 Pi 的可用工具。
 
-Prompt 和 Context 在 Turn 创建时保存 hash；工具 schema 也物化并冻结。Core System Policy 保持 capability-neutral；DLC 的静态 `CapabilityGuidanceContribution` 只按当前 Project resource kind、实际 Tool 和相关 Artifact 激活，Core 合成为单一 system message 并持久化 guidance identity/hash。Project resource directory 在 Turn snapshot 中只保留 32 条摘要、kind counts 与 truncated 标记，完整目录通过只读分页 Tool 查询，不复制到 Input。模型 finish reason 不能直接决定 Run 完成，Runtime 必须检查工具结算、证据、Artifact、覆盖和预算。
+`engine/pi_host/bridge.py` 将 Pi 事件写入桌面对话，调用原有工具审批与执行服务，并在交付时核对证据。`agent_turns.pi_entries_json` 保存原生会话增量。审批恢复只补入已结算的工具结果。模型流中断时不自动重发。旧对话首次续接只导入已完成的用户与助手消息。旧循环仅保留在验证目录。见[验证记录](../quality/pi-harness.md)。
 
 ### 4.11 Tool Runtime、Policy 与 Approval
 
@@ -336,7 +336,7 @@ sequenceDiagram
     participant UI
     participant API as Conversation API
     participant Session as SessionRepository
-    participant Loop as RunLoop
+    participant Loop as Pi AgentSession
     participant Model
     participant Tool as Tool Runtime
     participant Meta as SQLite

@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from engine.api.agent import LlmTestRequest
 from engine.api.conversation_contracts import ConversationInputRequest
-from engine.agent.loop import ProviderSettings
+from verification.testkit.legacy_loop import ProviderSettings
 from engine.agent.repositories.session import SessionRepository
 from engine.models import AgentRun, AgentSession
 

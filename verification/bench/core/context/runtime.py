@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from engine.agent.completion import CompletionGate, CompletionPolicy
 from engine.agent.definition import AgentDefinition
 from engine.agent.events import LiveStreamHub
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.repositories.session import SessionRepository
 from engine.models import AgentMessage, AgentRun, AgentSession, AgentToolInvocation, AgentTurn
 from engine.tools.builtin.conversation import ConversationReadTool, ConversationSearchTool

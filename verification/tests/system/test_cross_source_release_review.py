@@ -31,7 +31,7 @@ from engine.representation import ArtifactRepresentationRequest
 from engine.runtime_composition import (
     active_runtime_snapshot,
     authorize_conversation_resources,
-    build_product_run_loop,
+    build_product_harness,
     initialize_runtime_snapshot,
 )
 from engine.security import credential_vault
@@ -264,11 +264,12 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
     sessions.promote_next_input(lease=lease)
     db_session.commit()
 
-    loop = build_product_run_loop(session_factory=factory, snapshot=snapshot)
+    loop = build_product_harness(session_factory=factory, snapshot=snapshot)
     provider = ReleaseReviewProvider(loop.registry, table)
-    loop.model_factory = lambda _: provider
+    from verification.testkit.pi_provider import pi_provider
     try:
-        loop.execute(lease=lease, run_id=admitted.run_id)
+        with pi_provider(provider):
+            loop.execute(lease=lease, run_id=admitted.run_id)
     finally:
         loop.close()
 
@@ -279,7 +280,7 @@ def test_release_review_uses_database_project_and_shared_file_in_one_run(db_sess
         (DATABASE_KIND, database_id), (WORKSPACE_KIND, binding.id), (ATTACHMENT_RESOURCE_KIND, source.object.id),
     }
     assert foreign.object.id not in json.dumps(provider.outputs)
-    calls = {item.provider_call_id: item for item in db_session.scalars(
+    calls = {item.provider_call_id.split("|", 1)[0]: item for item in db_session.scalars(
         select(AgentToolInvocation).where(AgentToolInvocation.run_id == run.id),
     )}
     assert len(calls) == 14 and all(item.status == "succeeded" for item in calls.values())
@@ -459,11 +460,12 @@ def test_generated_analysis_publishes_a_reopenable_surface(db_session, tmp_path,
     assert lease is not None
     sessions.promote_next_input(lease=lease)
     db_session.commit()
-    loop = build_product_run_loop(session_factory=factory, snapshot=installed)
+    loop = build_product_harness(session_factory=factory, snapshot=installed)
     provider = GeneratedAnalysisProvider(loop.registry, table)
-    loop.model_factory = lambda _: provider
+    from verification.testkit.pi_provider import pi_provider
     try:
-        loop.execute(lease=lease, run_id=admitted.run_id)
+        with pi_provider(provider):
+            loop.execute(lease=lease, run_id=admitted.run_id)
     finally:
         loop.close()
     db_session.expire_all()

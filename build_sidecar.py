@@ -156,6 +156,7 @@ HIDDEN_IMPORTS = [
 
 
 SIDECAR_RUNTIME_EXCLUDED_DIRS = {
+    "node_modules",
     "__pycache__",
     ".mypy_cache",
     ".pytest_cache",
@@ -237,17 +238,13 @@ def _source_tree_sha256(root: Path) -> str:
 
     digest = hashlib.sha256()
     files: list[tuple[str, Path]] = []
-    for source_path in root.rglob("*"):
-        if not source_path.is_file():
-            continue
-        relative = source_path.relative_to(root)
-        if any(part in SIDECAR_RUNTIME_EXCLUDED_DIRS for part in relative.parts[:-1]):
-            continue
-        if source_path.name == BUILD_PROVENANCE_FILENAME:
-            continue
-        if source_path.name.endswith(SIDECAR_RUNTIME_EXCLUDED_FILE_SUFFIXES):
-            continue
-        files.append((relative.as_posix(), source_path))
+    for folder, dirs, names in os.walk(root):
+        dirs[:] = [name for name in dirs if name not in SIDECAR_RUNTIME_EXCLUDED_DIRS]
+        for name in names:
+            if name == BUILD_PROVENANCE_FILENAME or name.endswith(SIDECAR_RUNTIME_EXCLUDED_FILE_SUFFIXES):
+                continue
+            source_path = Path(folder) / name
+            files.append((source_path.relative_to(root).as_posix(), source_path))
     for relative_name, source_path in sorted(files):
         digest.update(relative_name.encode("utf-8"))
         digest.update(b"\0")
@@ -404,6 +401,19 @@ def prepare_sidecar_engine_tree(
     return staged_engine
 
 
+def stage_pi_runtime(staged_engine: Path) -> Path:
+    """Install only the locked SDK tree and return the Node executable to freeze."""
+    node = shutil.which("node")
+    npm = shutil.which("npm.cmd" if os.name == "nt" else "npm")
+    if not node or not npm:
+        raise RuntimeError("Building DBFox requires Node.js >=22.19 and npm")
+    subprocess.run(
+        [npm, "ci", "--omit=dev", "--ignore-scripts", "--no-bin-links", "--engine-strict",
+         "--no-audit", "--no-fund"], cwd=staged_engine / "pi_host", check=True,
+    )
+    return Path(node).resolve()
+
+
 def build_pyinstaller(python_exe: str) -> Path:
     dist_dir = ROOT / "pyinstaller_dist"
     work_dir = ROOT / "pyinstaller_build"
@@ -419,6 +429,7 @@ def build_pyinstaller(python_exe: str) -> Path:
         provenance,
     )
 
+    node = stage_pi_runtime(staged_engine)
     cmd = [
         python_exe, "-m", "PyInstaller",
         "--onefile",
@@ -429,6 +440,7 @@ def build_pyinstaller(python_exe: str) -> Path:
         "--name", "dbfox-engine",
         "--distpath", str(dist_dir),
         "--workpath", str(work_dir),
+        "--add-binary", f"{node}{os.pathsep}engine/pi_host",
         "--add-data", f"{staged_engine}{os.pathsep}engine",
         "--add-data", f"{staged_engine.parent / 'dlcs'}{os.pathsep}dlcs",
         "--add-data", f"{ROOT / 'alembic.ini'}{os.pathsep}.",

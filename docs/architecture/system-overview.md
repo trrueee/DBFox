@@ -395,7 +395,7 @@ workflow/job 和原始输出；权威命令与分层门禁见 [`quality/engineer
 | Timeline / Artifact | `MessageList.tsx`、`AgentTimeline.tsx`、`ArtifactDock.tsx` |
 | Result 当前页 | `desktop/src/features/workspace/dataFrame/useDataFrameView.ts` |
 | API | `engine/api/__init__.py`、`engine/api/conversations.py`、`engine/api/agent.py` |
-| Agent Harness | `engine/agent/coordinator.py`、`engine/agent/loop.py` |
+| Agent Harness | `engine/agent/coordinator.py`、`engine/pi_host/host.mjs`、`engine/pi_host/bridge.py` |
 | Agent persistence | `engine/agent/repositories/` |
 | Tool Runtime | `engine/tools/runtime/` |
 | Artifact Representation Gateway | `engine/representation.py`、`engine/api/agent_results.py`、DLC `artifact_representations` |

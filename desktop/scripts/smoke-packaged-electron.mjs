@@ -38,7 +38,7 @@ try {
       }
     });
   });
-  await Promise.race([waitForFile(resultPath, 60_000), exitedBeforeProof]);
+  await Promise.race([waitForFile(resultPath, 165_000), exitedBeforeProof]);
   const proof = JSON.parse(await readFile(resultPath, "utf8"));
   if (proof.marker !== "DBFOX_ELECTRON_HOST_READY"
     || proof.runtime !== "electron"

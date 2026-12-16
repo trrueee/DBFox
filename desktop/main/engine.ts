@@ -8,7 +8,8 @@ export type { EngineConfig, EngineStartupStatus } from "../shared/desktopContrac
 
 const ENGINE_PROTOCOL_VERSION = 1;
 const REQUIRED_ENGINE_CAPABILITIES = ["http", "sse", "problem-details"] as const;
-const DEFAULT_STARTUP_TIMEOUT_MS = 20_000;
+// A frozen Windows launch extracts the bundled Node runtime and Pi SDK first.
+const DEFAULT_STARTUP_TIMEOUT_MS = 60_000;
 const DEFAULT_RESTART_LIMIT = 3;
 const DEFAULT_RESTART_WINDOW_MS = 60_000;
 

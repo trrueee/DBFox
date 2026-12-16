@@ -31,7 +31,7 @@ from engine.agent.tool_dispatcher import ToolDispatchOutcome, ToolDispatcher
 from engine.agent.tool_settlement import ToolSettlement
 from engine.agent.context import ContextAssembler, MAX_OBSERVATIONS
 from engine.agent.turn import ModelToolCall, ModelTurnResult, TurnAssistantMessage, TurnTermination
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.completion import CompletionGate, CompletionPolicy
 from engine.json_codec import loads
 from engine.models import AgentArtifactRecord, AgentObservationRecord, AgentRun, AgentSession, AgentSessionInput, AgentToolInvocation, AgentTurn

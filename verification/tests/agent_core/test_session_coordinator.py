@@ -65,7 +65,7 @@ def test_coordinator_serializes_session_and_parallelizes_independent_sessions(db
     factory = sessionmaker(bind=db_session.get_bind(), expire_on_commit=False)
     loop = RecordingLoop(factory)
     coordinator = SessionCoordinator(
-        session_factory=factory, run_loop=loop, max_workers=3, lease_ttl_seconds=30,
+        session_factory=factory, harness=loop, max_workers=3, lease_ttl_seconds=30,
     )
     coordinator.start()
     deadline = time.monotonic() + 3
@@ -180,7 +180,7 @@ def test_queued_input_does_not_reschedule_a_formally_waiting_session(db_session)
     sessions.release(lease=lease)
     sessions.admit(**{**arguments, "content": "second"}, idempotency_key="second")
     db_session.commit()
-    coordinator = SessionCoordinator(session_factory=sessionmaker(bind=db_session.get_bind()), run_loop=object())
+    coordinator = SessionCoordinator(session_factory=sessionmaker(bind=db_session.get_bind()), harness=object())
     try:
         assert coordinator._has_work(session.id) is False
         assert session.id not in coordinator._recoverable_sessions()
@@ -194,7 +194,7 @@ def test_queued_input_does_not_reschedule_a_formally_waiting_session(db_session)
 def test_finished_callback_cannot_remove_a_newer_session_worker() -> None:
     coordinator = SessionCoordinator(
         session_factory=object(),
-        run_loop=object(),
+        harness=object(),
         max_workers=1,
     )
     older: Future[None] = Future()
@@ -213,7 +213,7 @@ def test_wake_hints_are_bounded_without_creating_a_second_durable_queue() -> Non
     release = threading.Event()
     coordinator = SessionCoordinator(
         session_factory=object(),
-        run_loop=object(),
+        harness=object(),
         max_workers=1,
         max_scheduled_sessions=2,
     )
@@ -237,7 +237,7 @@ def test_scheduled_capacity_cannot_be_smaller_than_worker_capacity() -> None:
     with pytest.raises(ValueError, match="at least max_workers"):
         SessionCoordinator(
             session_factory=object(),
-            run_loop=object(),
+            harness=object(),
             max_workers=2,
             max_scheduled_sessions=1,
         )
@@ -281,7 +281,7 @@ def test_stop_interrupts_active_run_before_waiting_for_workers(db_session, test_
     loop = InterruptibleLoop()
     coordinator = SessionCoordinator(
         session_factory=factory,
-        run_loop=loop,
+        harness=loop,
         max_workers=1,
         lease_ttl_seconds=30,
     )

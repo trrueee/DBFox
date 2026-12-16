@@ -145,10 +145,11 @@ function verifyFrozenWorkerEntrypoint() {
   ];
   const probe = spawnSync(sidecarPath, ["--tool-worker"], {
     input: frames.map(frame => JSON.stringify(frame)).join("\n") + "\n",
-    encoding: "utf8", timeout: 20_000, windowsHide: true,
+    encoding: "utf8", timeout: 90_000, windowsHide: true,
     env: { ...process.env, DBFOX_RUNTIME_DIR: runtimeDir },
   });
-  const output = probe.stdout.trim().split(/\r?\n/).map(line => JSON.parse(line));
+  if (probe.error) throw probe.error;
+  const output = probe.stdout.trim().split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
   if (probe.status !== 2 || output.length !== 2 || output[0].kind !== "ready"
     || output[1].error_code !== "TOOL_WORKER_INVALID_REQUEST") {
     throw new Error("Frozen isolated worker failed its protocol admission check");
@@ -499,7 +500,7 @@ async function reservePort() {
 }
 
 async function waitUntilHealthy(processHandle, selectedPort, token, capturedStderr) {
-  const deadline = Date.now() + 40_000;
+  const deadline = Date.now() + 150_000;
   while (Date.now() < deadline) {
     if (processHandle.exitCode !== null) {
       throw new Error(

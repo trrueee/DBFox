@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from engine.agent.completion import CompletionGate
 from engine.agent.coordinator import SessionCoordinator
 from engine.agent.definition import AgentDefinition
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.providers.openai import OpenAIModelAdapter
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.turn import TurnStreamCancelled
@@ -87,7 +87,7 @@ def _coordinator(db_session, registry, handler, *, model="gpt-5.4", limits=None)
                    definition=AgentDefinition(allowed_tool_groups=("review",), limits=limits or RunLimits()),
                    context_contributors=default_context_contributors(),
                    completion=CompletionGate(build_default_completion_policy()))
-    return SessionCoordinator(session_factory=factory, run_loop=loop), admission.run_id
+    return SessionCoordinator(session_factory=factory, harness=loop), admission.run_id
 
 
 @pytest.mark.parametrize("forged", [False, True], ids=["approval-still-required", "search-cannot-invent-authority"])

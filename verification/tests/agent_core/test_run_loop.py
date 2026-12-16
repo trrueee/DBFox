@@ -22,7 +22,7 @@ from engine.agent.completion import (
 )
 from engine.agent.definition import AgentDefinition
 from engine.agent.events import LiveStreamHub
-from engine.agent.loop import RunLoop
+from verification.testkit.legacy_loop import RunLoop
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.repositories.approval import ApprovalRepository
 from engine.agent.repositories.question import QuestionRepository

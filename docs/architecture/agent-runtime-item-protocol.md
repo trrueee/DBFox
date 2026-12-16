@@ -122,7 +122,7 @@ Conversation snapshot 返回 protocol version、Runs、RunItems、游标和分�
 
 - SDK 事件适配：`engine/agent/providers/openai.py`
 - Turn stream 组装：`engine/agent/turn.py`
-- 循环：`engine/agent/loop.py`
+- 循环：`engine/pi_host/host.mjs`、`engine/pi_host/bridge.py`
 - RunItem Schema 与投影：`engine/agent/run_item.py`
 - 事件与投影持久化：`engine/agent/repositories/events.py`
 - Context 重建：`engine/agent/context.py`

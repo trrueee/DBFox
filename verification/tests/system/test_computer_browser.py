@@ -98,7 +98,7 @@ def test_production_run_loop_approvals_artifacts_and_native_image_input(computer
     from engine.agent.repositories.artifact import ArtifactRepository
     from engine.agent.repositories.session import SessionRepository
     from engine.models import AgentApproval, AgentRun, AgentObservationRecord, AgentTurn
-    from engine.runtime_composition import authorize_artifact_session_resources, build_product_run_loop, build_product_tool_registry
+    from engine.runtime_composition import authorize_artifact_session_resources, build_product_harness, build_product_tool_registry
     from engine.tools.runtime import ToolKey
     from verification.tests.integration.stream_fixtures import final_turn, tool_turn
     runtime, url, sessions, snapshot = computer
@@ -157,45 +157,46 @@ def test_production_run_loop_approvals_artifacts_and_native_image_input(computer
         lease = repo.claim(session_id="s", owner="computer-verification", ttl_seconds=120)
         repo.promote_next_input(lease=lease)
         db.commit()
-    loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot)
-    loop.model_factory = lambda _: ModelBoundary()
+    loop = build_product_harness(session_factory=sessions, snapshot=snapshot)
     approvals = []
+    from verification.testkit.pi_provider import pi_provider
     try:
-        for _ in range(5):
-            loop.execute(lease=lease, run_id=admission.run_id)
+        with pi_provider(ModelBoundary()):
+            for _ in range(5):
+                loop.execute(lease=lease, run_id=admission.run_id)
+                with sessions() as db:
+                    run = db.get(AgentRun, admission.run_id)
+                    if run.status == "completed":
+                        break
+                    assert run.status == "waiting_approval", (run.status, run.error_message)
+                    pending = db.query(AgentApproval).filter_by(run_id=run.id, status="pending").one()
+                    request = json.loads(pending.requested_action_json)
+                    assert "target" in request["review"]
+                    review = request["review"]
+                    if review["action"] in {"type_text", "click"}:
+                        source = outputs["navigate" if review["action"] == "type_text" else "type"]["facts"]
+                        assert review["observation_artifact_id"] == source["observation_artifact_id"]
+                        assert review["image_width"] == source["observation"]["image_width"]
+                        assert review["image_height"] == source["observation"]["image_height"]
+                        assert review["observed_at"] == source["observation"]["observed_at"]
+                    approvals.append(pending.id)
+                    ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
+                    lease = SessionRepository(db).claim(session_id="s", owner="computer-resume", ttl_seconds=120)
+                    SessionRepository(db).bind_run(lease=lease, run_id=admission.run_id)
+                    db.commit()
+            assert len(set(approvals)) == 3 and len(image_hashes) == 3
             with sessions() as db:
-                run = db.get(AgentRun, admission.run_id)
-                if run.status == "completed":
-                    break
-                assert run.status == "waiting_approval", (run.status, run.error_message)
-                pending = db.query(AgentApproval).filter_by(run_id=run.id, status="pending").one()
-                request = json.loads(pending.requested_action_json)
-                assert "target" in request["review"]
-                review = request["review"]
-                if review["action"] in {"type_text", "click"}:
-                    source = outputs["navigate" if review["action"] == "type_text" else "type"]["facts"]
-                    assert review["observation_artifact_id"] == source["observation_artifact_id"]
-                    assert review["image_width"] == source["observation"]["image_width"]
-                    assert review["image_height"] == source["observation"]["image_height"]
-                    assert review["observed_at"] == source["observation"]["observed_at"]
-                approvals.append(pending.id)
-                ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0, approved=True, actor="user")
-                lease = SessionRepository(db).claim(session_id="s", owner="computer-resume", ttl_seconds=120)
-                SessionRepository(db).bind_run(lease=lease, run_id=admission.run_id)
-                db.commit()
-        assert len(set(approvals)) == 3 and len(image_hashes) == 3
-        with sessions() as db:
-            assert db.get(AgentRun, admission.run_id).status == "completed"
-            observations = db.query(AgentObservationRecord).filter_by(run_id=admission.run_id).all()
-            assert observations and all("base64" not in row.model_output_json for row in observations)
-            turns = db.query(AgentTurn).filter_by(run_id=admission.run_id).all()
-            assert all("base64" not in row.context_snapshot_json for row in turns)
-            artifacts = ArtifactRepository(db).list_for_run(admission.run_id)
-            captures = [artifact for artifact in artifacts if artifact.type == "dbfox.computer.observation"]
-            assert [artifact.payload["image_sha256"] for artifact in captures] == image_hashes
-            runtime.stop("s", target_id=grant.id)
-            authorize_artifact_session_resources(db, captures[-1], "s")
-            assert runtime.read_capture(__import__("engine.computer.contracts", fromlist=["Observation"]).Observation.model_validate(captures[-1].payload)).startswith(b"\x89PNG")
+                assert db.get(AgentRun, admission.run_id).status == "completed"
+                observations = db.query(AgentObservationRecord).filter_by(run_id=admission.run_id).all()
+                assert observations and all("base64" not in row.model_output_json for row in observations)
+                turns = db.query(AgentTurn).filter_by(run_id=admission.run_id).all()
+                assert all("base64" not in row.context_snapshot_json for row in turns)
+                artifacts = ArtifactRepository(db).list_for_run(admission.run_id)
+                captures = [artifact for artifact in artifacts if artifact.type == "dbfox.computer.observation"]
+                assert [artifact.payload["image_sha256"] for artifact in captures] == image_hashes
+                runtime.stop("s", target_id=grant.id)
+                authorize_artifact_session_resources(db, captures[-1], "s")
+                assert runtime.read_capture(__import__("engine.computer.contracts", fromlist=["Observation"]).Observation.model_validate(captures[-1].payload)).startswith(b"\x89PNG")
     finally:
         loop.close()
 

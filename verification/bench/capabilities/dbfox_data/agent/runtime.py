@@ -335,13 +335,13 @@ def run_real_provider(
 
     from engine.agent.evidence import citation_references
     from engine.agent.answer_requirements import AnswerRequirements
-    from engine.agent.providers.openai import OpenAIModelAdapter
+    from unittest.mock import patch
     from engine.agent.repositories.session import SessionRepository
     from engine.agent.resource_refs import RequestedResourceRef
     from engine.dlc.api import DlcOperationContext
     from engine.runtime_composition import (
         authorize_project_resources,
-        build_product_run_loop,
+        build_product_harness,
         initialize_runtime_snapshot,
     )
     from engine.db import (
@@ -808,12 +808,14 @@ def run_real_provider(
                 else None
             )
 
-    loop = build_product_run_loop(session_factory=session_factory, snapshot=snapshot, local_model=local_model)
+    loop = build_product_harness(session_factory=session_factory, snapshot=snapshot, local_model=local_model)
+    credential = None
     if local_model is None:
         # Only the remote test credential boundary is supplied by this evaluator.
         # Managed local runs retain the complete production factory and budgets.
         assert config is not None
-        loop.model_factory = lambda _settings: OpenAIModelAdapter.from_config(config)
+        credential = patch("engine.pi_host.session.resolve_product_llm_config_from_credential", return_value=config)
+        credential.start()
     records: list[TrialRecord] = []
     try:
         for repetition in range(1, repetitions + 1):
@@ -918,6 +920,8 @@ def run_real_provider(
                     runtime_evidence["status"] = "unavailable"
             identity = replace(identity, runtime_evidence=runtime_evidence)
     finally:
+        if credential is not None:
+            credential.stop()
         loop.close()
         if local_model is not None:
             local_model.close()

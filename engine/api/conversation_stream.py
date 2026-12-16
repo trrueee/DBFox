@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from starlette.types import Receive
 
 from engine.agent.events import COMMIT_NOTIFICATIONS, LiveStreamGap, RuntimeEvent
-from engine.agent.loop import LIVE_STREAM_HUB
+from engine.agent.events import LIVE_STREAM_HUB
 from engine.agent.repositories.events import EventHistoryGap, EventRepository
 from engine.agent.run_item import RunItemDelta
 from engine.db import SessionLocal, get_db

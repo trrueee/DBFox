@@ -44,7 +44,7 @@ from engine.api import router
 from engine.db import SessionLocal, initialize_metadata_database
 from engine.agent.coordinator import SessionCoordinator
 from engine.runtime_composition import (
-    build_product_run_loop,
+    build_product_harness,
     default_credential_reference_probes,
     get_active_runtime_snapshot,
 )
@@ -179,28 +179,15 @@ async def lifespan(application: FastAPI) -> Any:
 
         workbench_presentations = WorkbenchPresentationBroker()
         application.state.workbench_presentations = workbench_presentations
-        from engine.pi_host.admission import selected
-
-        if pi_mode := selected(SessionLocal):
-            from engine.pi_host.bridge import PiChatExecutor
-
-            agent_coordinator = SessionCoordinator(
+        agent_coordinator = SessionCoordinator(
+            session_factory=SessionLocal,
+            harness=build_product_harness(
                 session_factory=SessionLocal,
-                run_loop=PiChatExecutor(
-                    session_factory=SessionLocal, snapshot=runtime_snapshot, local_model=local_model,
-                    catalog=pi_mode == "catalog",
-                ),
-            )
-        else:
-            agent_coordinator = SessionCoordinator(
-                session_factory=SessionLocal,
-                run_loop=build_product_run_loop(
-                    session_factory=SessionLocal,
-                    snapshot=runtime_snapshot,
-                    workbench_presentations=workbench_presentations,
-                    local_model=local_model,
-                ),
-            )
+                snapshot=runtime_snapshot,
+                workbench_presentations=workbench_presentations,
+                local_model=local_model,
+            ),
+        )
         agent_coordinator.start()
         application.state.agent_coordinator = agent_coordinator
 

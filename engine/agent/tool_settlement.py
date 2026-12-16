@@ -23,7 +23,7 @@ _OUTPUT_CONTRACT_SUMMARY = "工具输出未通过合同校验。"
 
 @dataclass(frozen=True)
 class TransientToolOutput:
-    """Provider input retained only in RunLoop memory for the current Run."""
+    """Transient tool output for the current request."""
 
     call_id: str
     output: str

@@ -1,3 +1,4 @@
+# Historical fixture for pre-Pi regression cases. Never shipped with DBFox.
 """The single explicit ReAct-style DBFox Agent execution loop."""
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from engine.agent.guidance import (
     materialize_capability_guidance,
 )
 from engine.agent.definition import AgentDefinition, DEFAULT_AGENT_DEFINITION
-from engine.agent.events import LiveStreamHub
+from engine.agent.events import LIVE_STREAM_HUB, LiveStreamHub
 from engine.agent.progress_guard import ProgressGuard
 from engine.agent.prompt import PromptAssembler
 from engine.agent.providers import (
@@ -148,7 +149,6 @@ class _PlannedToolCall:
     provider_call_index: int
 
 
-LIVE_STREAM_HUB = LiveStreamHub()
 _FINALIZATION_TOOL_NAMES = frozenset({"update_plan", "submit_answer"})
 
 

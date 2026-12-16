@@ -80,11 +80,11 @@ def run(root, server):
                  "DBFOX_SYSTEM_DLC_DIR", "DBFOX_SYSTEM_DLC_MANIFEST"):
         os.environ.pop(name, None)
     os.environ.update(DBFOX_ENGINE_TOKEN=token_hex(32), DBFOX_RUNTIME_DIR=str(root / "runtime"),
-                      DBFOX_PI_CHAT="catalog", DBFOX_PRODUCT_RUNTIME="1", DBFOX_DATABASE_URL="")
+                       DBFOX_PRODUCT_RUNTIME="1", DBFOX_DATABASE_URL="")
     from engine import main
     from engine.db import SessionLocal
     from engine.models import AgentEvidenceRecord
-    from engine.pi_host.bridge import PiChatExecutor
+    from engine.pi_host.bridge import PiHarness
 
     profile = SimpleNamespace(model_name="fixture:local", model_digest="b"*64,
                               context_length=32768, output_token_limit=4096)
@@ -93,7 +93,7 @@ def run(root, server):
     auth = {"X-Local-Token": main.LOCAL_SECURE_TOKEN}
     server.catalog = True
     with patch.object(main, "ManagedLocalModel", lambda *_: process), TestClient(main.app) as client:
-        assert isinstance(main.app.state.agent_coordinator.run_loop, PiChatExecutor)
+        assert isinstance(main.app.state.agent_coordinator.harness, PiHarness)
         c = Console(client, auth)
         assert client.post(f"{DATA}/catalog.methods", params={"project_id": c.project}, json={}).status_code in (401, 403)
         client.headers.update(auth)

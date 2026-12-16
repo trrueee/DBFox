@@ -179,13 +179,13 @@ requirements:
     priority: required
     disposition: active
     baseline: existing
-    observation: "产品 Host、FastAPI 和 RunLoop 路径存在，进程、队列和发布门禁需重新验证。"
+    observation: "正式桌面对话由 Pi SDK 执行。已验证 HTTP、流式输出、工具审批和中断恢复，安装包另验。"
     source: [{section: "35", start: 595, end: 606}, {section: "37", start: 646, end: 649}, {section: "02", start: 24, end: 40}]
-    implementation_refs: ["desktop/main/engine.ts","engine/main.py","engine/agent/loop.py"]
+    implementation_refs: ["desktop/main/engine.ts","engine/main.py","engine/pi_host/host.mjs","engine/pi_host/bridge.py"]
     acceptance:
       - id: ARC-001-A1
         criterion: "隔离环境保留真实启动、HTTP/SSE、单一 Harness 和 Pydantic Tool Runtime，生成客户端和构建通过。"
-        evidence_refs: []
+        evidence_refs: ["docs/quality/pi-harness.md"]
   - id: ARC-002
     title: "Core 保持领域无关，以单一装配根注入 Resource、Tool、Representation 与 Adapter 合同"
     task: INT-01
@@ -1135,11 +1135,11 @@ requirements:
     baseline: existing
     observation: "基线有明确源码或验证入口，尚待同一提交的整体验收。"
     source: [{section: "02", start: 32, end: 40}, {section: "30", start: 519, end: 534}, {section: "37", start: 654, end: 655}]
-    implementation_refs: ["engine/agent/loop.py","engine/agent/terminalizer.py"]
+    implementation_refs: ["engine/pi_host/host.mjs","engine/pi_host/bridge.py","engine/agent/terminalizer.py"]
     acceptance:
       - id: ARC-004-A1
         criterion: "同会话 FIFO/lease 串行、跨会话并行、工具结算和终态原子提交，断线与重启通过持久 cursor/snapshot，取消或未知副作用无法重放。"
-        evidence_refs: []
+        evidence_refs: ["docs/quality/pi-harness.md"]
   - id: SEC-006
     title: "保留短期令牌和凭据库边界"
     task: INT-01

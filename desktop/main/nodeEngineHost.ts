@@ -188,7 +188,8 @@ function sha256(path: string): Promise<string> {
 export function createEngineHealthProbe(rendererOrigin: string): EngineHealthProbe {
   return {
     async waitUntilHealthy(port: number, token: string, signal: AbortSignal): Promise<void> {
-      const deadline = Date.now() + 20_000;
+      // A new profile runs all metadata migrations before serving health.
+      const deadline = Date.now() + 90_000;
       let lastError = "health endpoint was not reachable";
       while (Date.now() < deadline) {
         if (signal.aborted) throw abortError();

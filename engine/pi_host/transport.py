@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 from queue import Empty, Full, Queue
 import shutil
+import sys
 import subprocess
 import tempfile
 from threading import Event, Thread
@@ -17,7 +18,7 @@ from typing import Any
 from engine.agent.control import LeaseAwareRunControl
 from engine.json_codec import dumps, load_object
 
-_MAX_FRAME = 1_048_576
+_MAX_FRAME = 16 * 1024 * 1024
 
 
 class Host:
@@ -66,11 +67,20 @@ class Host:
             self.closed.set()
 
     def send(self, message: dict[str, Any]) -> None:
-        data = dumps(message).encode("utf-8") + b"\n"
+        self.send_json(dumps(message))
+
+    def send_json(self, frame: str) -> None:
+        data = frame.encode("utf-8") + b"\n"
         self.control.checkpoint()
         if len(data) > _MAX_FRAME or self.closed.is_set():
             raise RuntimeError("Pi transport unavailable")
-        self.writes.put_nowait(data)
+        while not self.closed.is_set():
+            try:
+                self.writes.put(data, timeout=0.1)
+                return
+            except Full:
+                self.control.checkpoint()
+        raise RuntimeError("Pi disconnected")
 
     def receive(self, deadline: float) -> dict[str, Any]:
         while monotonic() < deadline:
@@ -93,22 +103,34 @@ def open_host(node: str, control: LeaseAwareRunControl) -> Iterator[Host]:
                    PATH=str(Path(node).parent), NO_COLOR="1")
         with subprocess.Popen(
             [node, str(Path(__file__).with_name("host.mjs"))], cwd=path, env=env,
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ) as process:
             host = Host(process, control)
             try:
                 yield host
             finally:
                 host.closed.set()
-                if process.poll() is None:
+                host.writer.join(timeout=0.2)
+                if not host.writer.is_alive() and process.stdin is not None:
+                    try:
+                        process.stdin.close()
+                    except OSError:
+                        pass
+                try:
+                    process.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
                     process.kill()
-                process.wait(timeout=5)
+                    process.wait(timeout=5)
                 host.writer.join(timeout=1)
                 host.reader.join(timeout=1)
 
 
 def node_path() -> str:
-    binary = shutil.which("node")
-    if not binary:
-        raise RuntimeError("Missing Node.js for the Pi chat candidate")
+    root = Path(__file__).resolve().parent
+    binary = (str(root / ("node.exe" if os.name == "nt" else "node"))
+              if getattr(sys, "frozen", False) else shutil.which("node"))
+    if not binary or not Path(binary).is_file():
+        raise RuntimeError("DBFox requires Node.js 22.19+ for Pi")
+    if not (root / "node_modules/@earendil-works/pi-coding-agent/package.json").is_file():
+        raise RuntimeError("Install the Pi SDK with npm ci --prefix engine/pi_host")
     return str(Path(binary).resolve())

@@ -24,7 +24,7 @@
 
 ### Agent Runtime
 
-现有运行时已有单一 RunLoop、版本化授权、审批、取消、事件回放和 Artifact 生命周期。先复用其 Provider、Tool、Representation 与现有验证入口。候选组件只有在某个现有缺口能清楚描述并独立验证时才进入原型。整体替换需另立 ADR，并按现有 Core 解冻批准流程验证运行时合同。 [Core Kernel 宪章](../architecture/core-kernel-constitution.md) · [现有 RunLoop](../../engine/agent/loop.py)
+现有运行时已有单一 RunLoop、版本化授权、审批、取消、事件回放和 Artifact 生命周期。先复用其 Provider、Tool、Representation 与现有验证入口。候选组件只有在某个现有缺口能清楚描述并独立验证时才进入原型。整体替换需另立 ADR，并按现有 Core 解冻批准流程验证运行时合同。 [Core Kernel 宪章](../architecture/core-kernel-constitution.md) · [现有 RunLoop](../../verification/testkit/legacy_loop.py)
 
 | 候选及来源 | 功能和契合度 | 许可、依赖与分发 | 性能、维护和迁移 |
 | --- | --- | --- | --- |

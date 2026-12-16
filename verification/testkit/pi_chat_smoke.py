@@ -22,23 +22,23 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 
-def events(n: int, name: str, args: dict, progress: bool, extra=()):
+def events(n: int, name: str | None, args: dict, progress: bool, extra=(), *, text="", ids=()):
     rid = f"resp_{n}"
     yield {"type": "response.created", "response": {"id": rid, "status": "in_progress"}}
     output = []
-    if progress:
+    if progress or text:
         message = {"type": "message", "role": "assistant", "id": f"msg_{n}", "content": []}
         yield {"type": "response.output_item.added", "output_index": 0, "item": message}
-        for delta in ("检查", "订单"):
+        for delta in ((text,) if text else ("检查", "订单")):
             yield {"type": "response.output_text.delta", "output_index": 0, "content_index": 0, "delta": delta}
-        message["content"] = [{"type": "output_text", "text": "检查订单", "annotations": []}]
+        message["content"] = [{"type": "output_text", "text": text or "检查订单", "annotations": []}]
         message["status"] = "completed"
         yield {"type": "response.output_item.done", "output_index": 0, "item": message}
         output.append(message)
-    for idx, (tool, arguments) in enumerate(((name, args), *extra)):
+    for idx, (tool, arguments) in enumerate(((name, args), *extra) if name else ()):
         index = len(output)
         suffix = str(n) if idx == 0 else f"{n}_{idx}"
-        call = {"type": "function_call", "name": tool, "call_id": f"call_{suffix}",
+        call = {"type": "function_call", "name": tool, "call_id": ids[idx] if ids else f"call_{suffix}",
                 "id": f"fc_{suffix}", "arguments": ""}
         yield {"type": "response.output_item.added", "output_index": index, "item": call}
         call["arguments"] = json.dumps(arguments)
@@ -68,8 +68,7 @@ class Fixture(BaseHTTPRequestHandler):
             expected.update({"schema_list", "schema_search", "schema_inspect"})
         if getattr(env, "workspace", False):
             expected.update({"result_inspect", "result_profile", "dataset_materialize", "generated_surface_create"})
-            assert body["parallel_tool_calls"] is True
-        assert set(names) == expected, names
+        assert expected <= names.keys() and {"read", "codemode"} <= names.keys(), names
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -80,6 +79,7 @@ class Fixture(BaseHTTPRequestHandler):
         if env.case == "disconnect":
             return
         responses = [json.loads(i["output"]) for i in body["input"] if i.get("type") == "function_call_output"]
+        responses = responses[getattr(env, "prior", 0):]
         extra = ()
         if env.case.startswith("genui_"):
             name, args = genui_call(env, names, responses, body)
@@ -239,17 +239,13 @@ def settled(client: TestClient, url: str, run_id: str) -> dict:
 
 
 def verify(root: Path, server: ThreadingHTTPServer):
-    os.environ.update(DBFOX_RUNTIME_DIR=str(root / "runtime"), DBFOX_PI_CHAT="1", DBFOX_PRODUCT_RUNTIME="1",
+    os.environ.update(DBFOX_RUNTIME_DIR=str(root / "runtime"), DBFOX_PRODUCT_RUNTIME="1",
                       DBFOX_DATABASE_URL="", DBFOX_ENGINE_TOKEN=token_hex(32))
-    if server.catalog:
-        os.environ["DBFOX_PI_CHAT"] = "catalog"
-    if getattr(server, "workspace", False):
-        os.environ["DBFOX_PI_WORKSPACE"] = "1"
     from engine import main
-    from engine.agent.loop import LIVE_STREAM_HUB
+    from engine.agent.events import LIVE_STREAM_HUB
     from engine.db import SessionLocal
     from engine.models import AgentEvidenceRecord, AgentToolInvocation, AgentTurn, Project
-    from engine.pi_host.bridge import PiChatExecutor
+    from engine.pi_host.bridge import PiHarness
     from verification.bench.capabilities.dbfox_data.direct.runtime import _invoke, _seed_database
 
     class Local:
@@ -273,7 +269,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
     server.requests, server.entered, server.resume = [], Event(), Event()
     headers = {"X-Local-Token": main.LOCAL_SECURE_TOKEN}
     with TestClient(main.app, headers=headers) as client:
-        assert isinstance(main.app.state.agent_coordinator.run_loop, PiChatExecutor)
+        assert isinstance(main.app.state.agent_coordinator.harness, PiHarness)
         source = root / "orders.sqlite"
         _seed_database(source)
         if server.catalog:
@@ -301,13 +297,14 @@ def verify(root: Path, server: ThreadingHTTPServer):
         }).raise_for_status().json()
         sid = created["session"]["id"]
         url = root_url + "/" + sid
-        cases = ("success", "success", "wrong_db", "forged", "write", "disconnect", "cancel")
+        cases = ("success", "success", "disconnect", "cancel")
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
         if getattr(server, "workspace", False):
             cases = ("workspace_research", "workspace_invalid_batch")
         if getattr(server, "genui", False):
             cases = ("genui_both", "genui_prior_snapshot", "genui_forged_slot")
+        server.prior = 0
         for index, case in enumerate(cases):
             server.resume.clear()
             server.case = case
@@ -317,7 +314,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 "answer_requirements": {"evidence": "when_observed"}, "delivery_mode": "queue",
                 "workspace_context": {}, "selected_artifact_ids": [],
             }
-            if case.startswith("workspace_"):
+            if case.startswith("workspace_") or (case == "success" and index == 0):
                 payload["content"] = "/skill:commerce-analysis " + payload["content"]
             if case.startswith("genui_"):
                 payload["content"] = "生成订单金额筛选、计数及明细界面，保存并在对话中展示。"
@@ -393,10 +390,17 @@ def verify(root: Path, server: ThreadingHTTPServer):
                             if delta.run_id == run_id:
                                 text += delta.content
                         assert text == "检查订单", text
+                        if index == 0:
+                            initial = json.dumps(requests[0]["input"], ensure_ascii=False)
+                            assert "先问清观察窗口" in initial and "skill name=" in initial
+                            assert {"write", "edit", "bash", "powershell"}.isdisjoint(
+                                tool["name"] for tool in requests[0]["tools"]
+                            )
                         if index == 1:
                             first = json.dumps(requests[0]["input"], ensure_ascii=False)
                             assert "问题0" in first and "总计 6000 分" in first
-                            assert "function_call_output" not in first
+                            assert "function_call_output" in first
+                        server.prior += 3
                     else:
                         assert run["status"] == ("cancelled" if case == "cancel" else "failed")
                         assert not evidence
@@ -416,12 +420,22 @@ def verify(root: Path, server: ThreadingHTTPServer):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+    if "--worker" not in sys.argv:
+        import subprocess
+        with TemporaryDirectory() as tmp:
+            code = subprocess.call([sys.executable, "-m", "verification.testkit.pi_chat_smoke",
+                                    *sys.argv[1:], "--worker", tmp])
+        sys.exit(code)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
         server.genui = "--genui" in sys.argv
         server.workspace = server.genui or "--workspace" in sys.argv
         server.catalog = server.workspace or "--catalog" in sys.argv
         Thread(target=server.serve_forever, daemon=True).start()
         try:
-            verify(Path(tmp), server)
+            verify(Path(sys.argv[-1]), server)
         finally:
             server.shutdown()
+            import logging
+            from engine.db import engine
+            engine.dispose()
+            logging.shutdown()

@@ -460,6 +460,7 @@ class AgentTurn(Base):  # type: ignore[misc,valid-type]
     reasoning_summary = Column(Text, nullable=False, default="")
     tool_calls_json = Column(Text, nullable=False, default="[]")
     response_items_json = Column(Text, nullable=False, default="[]")
+    pi_entries_json = Column(Text, nullable=True)
     usage_json = Column(Text, nullable=False, default="{}")
     termination = Column(String, nullable=True)
     error_code = Column(String, nullable=True)

@@ -55,13 +55,13 @@ class SessionCoordinator:
         self,
         *,
         session_factory: Callable[[], Session],
-        run_loop: AdmittedRunExecutor,
+        harness: AdmittedRunExecutor,
         max_workers: int = 4,
         max_scheduled_sessions: int | None = None,
         lease_ttl_seconds: int = 120,
     ) -> None:
         self.session_factory = session_factory
-        self.run_loop = run_loop
+        self.harness = harness
         self.lease_ttl_seconds = lease_ttl_seconds
         self.max_scheduled_sessions = (
             max_workers * 2
@@ -117,7 +117,7 @@ class SessionCoordinator:
         """Forward cancellation to each invocation's owning Tool."""
 
         for invocation_id, tool_name in invocations:
-            self.run_loop.tool_dispatcher.cancel_invocation(invocation_id, tool_name)
+            self.harness.tool_dispatcher.cancel_invocation(invocation_id, tool_name)
 
     def stop(self, *, wait: bool = True) -> None:
         self._stopped.set()
@@ -125,9 +125,9 @@ class SessionCoordinator:
             for active in self._active.values():
                 active.interrupt.set()
         self._executor.shutdown(wait=wait, cancel_futures=False)
-        close_run_loop = getattr(self.run_loop, "close", None)
-        if callable(close_run_loop):
-            close_run_loop()
+        close_harness = getattr(self.harness, "close", None)
+        if callable(close_harness):
+            close_harness()
         maintenance = self._maintenance
         if maintenance is not None and maintenance is not current_thread():
             maintenance.join(timeout=2)
@@ -155,11 +155,11 @@ class SessionCoordinator:
             )
             heartbeat.start()
             try:
-                self.run_loop.execute(lease=lease, run_id=run_id, lease_lost=interrupt)
+                self.harness.execute(lease=lease, run_id=run_id, lease_lost=interrupt)
             except Exception:
-                logger.exception("Agent RunLoop failed run_id=%s", run_id)
+                logger.exception("Agent execution failed run_id=%s", run_id)
                 try:
-                    self.run_loop.terminalizer.fail(
+                    self.harness.terminalizer.fail(
                         lease,
                         run_id,
                         "AGENT_RUNTIME_ERROR",

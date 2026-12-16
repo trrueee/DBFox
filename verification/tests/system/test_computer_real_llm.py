@@ -29,7 +29,7 @@ def test_real_local_vision_model_completes_the_browser_fixture(computer, tmp_pat
     from engine.computer.contracts import ShareInput
     from engine.llm.local_model import ManagedLocalModel
     from engine.models import AgentApproval, AgentRun
-    from engine.runtime_composition import build_product_run_loop
+    from engine.runtime_composition import build_product_harness
     runtime, _url, sessions, snapshot = computer
     output = Path(os.environ.get("DBFOX_COMPUTER_EVIDENCE_DIR", str(tmp_path / "evidence"))).resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -92,7 +92,7 @@ def test_real_local_vision_model_completes_the_browser_fixture(computer, tmp_pat
             lease = repository.claim(session_id="s", owner="computer-real-model", ttl_seconds=900)
             repository.promote_next_input(lease=lease)
             db.commit()
-        loop = build_product_run_loop(session_factory=sessions, snapshot=snapshot, local_model=model)
+        loop = build_product_harness(session_factory=sessions, snapshot=snapshot, local_model=model)
         for _ in range(12):
             loop.execute(lease=lease, run_id=admission.run_id)
             with sessions() as db:

@@ -25,6 +25,8 @@
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --require-hashes -r requirements-dev.lock
+# Node.js >= 22.19.0
+npm ci --prefix engine/pi_host --ignore-scripts
 ```
 
 安装前端依赖：

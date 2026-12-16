@@ -174,9 +174,11 @@ class CompletionPolicy:
         self,
         constraints: tuple[CompletionConstraint, ...],
         supports: tuple[CompletionSupport, ...],
+        recovers: tuple[tuple[str, str], ...] = (),
     ) -> None:
         self.constraints = constraints
         self.supports = supports
+        self.recovers = recovers
 
     def evaluate(
         self,
@@ -206,7 +208,7 @@ class CompletionPolicy:
 
         turn_budget_reached = turn_count >= max_turns
 
-        if _has_unrecovered_action(context.observations):
+        if _has_unrecovered_action(context.observations, self.recovers):
             return CompletionDecision(
                 kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.REPAIR,
                 reason=(
@@ -414,7 +416,7 @@ class CompletionPolicy:
         Terminalizer. Core never infers domain evidence from an Artifact payload.
         """
 
-        unresolved_action = _has_unrecovered_action(context.observations)
+        unresolved_action = _has_unrecovered_action(context.observations, self.recovers)
         if not unresolved_action and model_result.has_completed_answer_candidate:
             decision = self.evaluate(
                 context=context,
@@ -470,7 +472,7 @@ class CompletionPolicy:
         )
 
 
-def _has_unrecovered_action(observations: list[ContextObservation]) -> bool:
+def _has_unrecovered_action(observations: list[ContextObservation], recovers: tuple[tuple[str, str], ...] = ()) -> bool:
     """Keep operational failures separate from a corrected discovery miss."""
     failures: list[tuple[ContextObservation, tuple[tuple[str, str], ...]]] = []
     recoveries: dict[tuple[str, tuple[tuple[str, str], ...]], int] = {}
@@ -489,9 +491,11 @@ def _has_unrecovered_action(observations: list[ContextObservation]) -> bool:
             else:
                 failures.append((item, scope))
         if item.status == "succeeded" and (item.contributes_progress or item.artifact_ids):
-            key = (item.tool_name, scope)
-            recoveries[key] = max(recoveries.get(key, -1), item.sequence)
-            recoveries_by_tool[item.tool_name] = max(recoveries_by_tool.get(item.tool_name, -1), item.sequence)
+            names = {item.tool_name, *(prior for success, prior in recovers if success == item.tool_name)}
+            for name in names:
+                key = (name, scope)
+                recoveries[key] = max(recoveries.get(key, -1), item.sequence)
+                recoveries_by_tool[name] = max(recoveries_by_tool.get(name, -1), item.sequence)
     return (
         unknown_tool_failure >= 0 and unknown_tool_failure >= max(recoveries_by_tool.values(), default=-1)
     ) or any(

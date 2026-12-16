@@ -11,14 +11,12 @@ from urllib.parse import quote
 
 import duckdb
 import httpx
-from openai import AsyncOpenAI
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from dbfox_dlc_api import RequestedResourceRef, ToolKey
 from engine.agent.context import ContextAssembler
-from engine.agent.providers.openai import OpenAIModelAdapter
 from engine.agent.references import ConversationInputReference
 from engine.agent.repositories.session import SessionRepository
 from engine.attachments import ATTACHMENT_RESOURCE_KIND, AttachmentService
@@ -27,7 +25,7 @@ from engine.dlc import DlcPackageService
 from engine.models import AgentArtifactRecord, AgentRun, AgentToolInvocation, Project
 from engine.representation import ArtifactRepresentationRequest, DATAFRAME_REPRESENTATION_TYPE
 from engine.runtime_composition import (active_runtime_snapshot, authorize_conversation_resources,
-    build_product_run_loop, build_product_tool_registry, discover_run_resources, initialize_runtime_snapshot, set_active_runtime_snapshot)
+    build_product_harness, build_product_tool_registry, discover_run_resources, initialize_runtime_snapshot, set_active_runtime_snapshot)
 from scripts.build_dbfox_data_dlc_fixture import build_dbfox_data_dlc_fixture
 from verification.support.metadata import create_migrated_metadata_engine
 from verification.testkit.workbook_fixtures import sectioned_plan
@@ -104,14 +102,11 @@ class WorkbookProvider:
             items.append({"id": "answer", "type": "message", "role": "assistant", "status": "completed",
                 "phase": "final_answer", "content": [{"type": "output_text", "annotations": [], "logprobs": [],
                 "text": self.answer() + "{{cite:" + self.result_id + "}}"}]})
-        events = []
-        for index, item in enumerate(items):
-            events.extend([{"type": "response.output_item.added", "output_index": index, "item": {**item, "status": "in_progress"}},
-                           {"type": "response.output_item.done", "output_index": index, "item": item}])
-        events.append({"type": "response.completed", "response": {"id": f"response_{len(self.requests)}", "object": "response",
-            "created_at": 0, "model": payload["model"], "status": "completed", "output": items,
-            "parallel_tool_calls": False, "tool_choice": "auto", "tools": payload["tools"]}})
-        body = "".join(f"event: {e['type']}\ndata: {json.dumps({**e, 'sequence_number': i})}\n\n" for i, e in enumerate(events))
+        from verification.testkit.pi_chat_smoke import events
+        item = items[-1]
+        events = list(events(len(self.requests), item.get("name"), json.loads(item.get("arguments", "{}")),
+                             False, text=item.get("content", [{}])[0].get("text", ""), ids=[item.get("call_id")]))
+        body = "".join(f"data: {json.dumps(e)}\n\n" for e in events)
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 
     def plan(self):
@@ -306,14 +301,11 @@ def test_product_first_question_followup_and_private_result_lifecycle(tmp_path, 
                     assert attachment_id in json.dumps([f.model_dump() for f in context.context_fragments])
             provider = TabularProvider if tabular else SectionedWorkbookProvider if sectioned else WorkbookProvider
             model = provider(registry, followup=followup)
-            loop = build_product_run_loop(session_factory=factory, snapshot=snapshot)
-            def model_factory(settings):
-                client = AsyncOpenAI(api_key="test-only", base_url="https://workbook-provider.invalid/v1", max_retries=0,
-                    http_client=httpx.AsyncClient(transport=httpx.MockTransport(model.respond)))
-                return OpenAIModelAdapter(client=client, model_name=settings.model_name, owns_client=True)
-            loop.model_factory = model_factory
+            loop = build_product_harness(session_factory=factory, snapshot=snapshot)
+            from verification.testkit.pi_provider import pi_provider
             try:
-                loop.execute(lease=lease, run_id=admission.run_id)
+                with pi_provider(model):
+                    loop.execute(lease=lease, run_id=admission.run_id)
             finally:
                 loop.close()
             assert not model.errors, model.errors
