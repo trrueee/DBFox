@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-import re
+import hashlib
+from itertools import zip_longest
+import json
 from typing import Any
+from pydantic import ValidationError
 
 from dbfox_dlc_api import (
     BaseTool,
@@ -17,20 +20,26 @@ from dbfox_dlc_api import (
     ToolSemanticSpec,
 )
 
-from .catalog_knowledge import inspected_knowledge
+from .catalog_graph import cross_source_paths
+from .catalog_index import tokens as search_tokens
+from .catalog_knowledge import clock, inspected_knowledge, reviewed_keys
 from .catalog_pack import method
 from .connection import DataConnectionBoundary
-from .contracts import DatabaseHandle
+from .contracts import DatabaseHandle, FileDatasetHandle
 from .database_selection import select_database
 from .inventory import InspectedTable
 from .published_window import published_guide
 from .resource_kind import DATABASE_RESOURCE_KIND
-from .store import MAX_CATALOG_TOKENS, DataStateStore
+from .store import MAX_CATALOG_TOKENS, DataStateStore, current_catalog_revision
 from .workbench import DataCatalogWorkbench
 from .tool_contracts import (
     CatalogOverviewOutput,
     CatalogRefreshOutput,
     DatabaseTargetInput,
+    InspectionCursor,
+    SchemaDiscoverInput,
+    SchemaDiscoverOutput,
+    SchemaInspection,
     SchemaInspectInput,
     SchemaInspectOutput,
     SchemaListInput,
@@ -38,17 +47,16 @@ from .tool_contracts import (
     SchemaSearchInput,
     SchemaSearchOutput,
     SearchResultSet,
+    SqlValidateInput,
 )
 
 
-def _tokens(query: str) -> tuple[str, ...]:
-    tokens: list[str] = []
-    for token in re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+", query.casefold()):
-        if token not in tokens:
-            tokens.append(token)
-        if len(tokens) == MAX_CATALOG_TOKENS:
-            break
-    return tuple(tokens)
+def _encoded(value: Any) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def _scope(output):
+    return {key: output[key] for key in ("database_id", "resource_version", "catalog_revision")}
 
 
 class _CatalogTool:
@@ -233,11 +241,13 @@ class SchemaSearchTool(
     name = "schema_search"
     group = "catalog"
     description = (
-        "Search names, comments and exact confirmed business aliases. Verify hints with schema_inspect."
+        "Find tables, columns and connecting paths by names, comments and reviewed aliases. "
+        "Combine co-occurring fields in a query, separate independent concepts. Links are hypotheses. "
+        "Measure key multiplicity with sql_validate(profile) then sql_execute_readonly before joining."
     )
     input_model = SchemaSearchInput
     output_model = SchemaSearchOutput
-    version = "3"
+    version = "6"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -256,12 +266,14 @@ class SchemaSearchTool(
         ref, handle = select_database(context, tool_input.database_id)
         if ref.version != handle.scope_version:
             raise ToolInputError("Database scope changed before catalog search.")
-        queries = [(query, _tokens(query)) for query in tool_input.queries]
+        queries = [(query, search_tokens(query, MAX_CATALOG_TOKENS, distinct_tables=tool_input.distinct_tables))
+                   for query in tool_input.queries]
         try:
-            revision, batches = self._store.search_catalog(
+            revision, batches, graph = self._store.search_catalog(
                 handle.id,
                 queries,
                 tool_input.limit_per_query,
+                distinct_tables=tool_input.distinct_tables,
                 expected_resource_version=handle.scope_version,
             )
         except ValueError as exc:
@@ -292,6 +304,8 @@ class SchemaSearchTool(
                     candidates[key] = candidate
                 else:
                     candidate["matched_queries"].append(query)
+                    if item.get("term_variants"):
+                        candidate["term_variants"] = {**candidate.get("term_variants", {}), **item["term_variants"]}
                     for field in ("matched_fields", "reasons"):
                         candidate[field] = list(dict.fromkeys([*candidate[field], *item[field]]))
                     candidate["score"] = max(
@@ -307,7 +321,10 @@ class SchemaSearchTool(
             ),
         )
         return SchemaSearchOutput(
+            database_id=handle.id, resource_version=handle.scope_version,
             searches=searches,
+            **graph,
+            unmatched_queries=[s.query for s in searches if not s.returned_count],
             candidates=ranked,
             returned_count=len(ranked),
             catalog_revision=revision,
@@ -317,15 +334,189 @@ class SchemaSearchTool(
         if status != "success":
             return ToolObservationProjection(summary="数据库对象搜索失败。")
         candidates = list(output.get("candidates") or [])
+        facts = {
+            **_scope(output),
+            "returned_count": len(candidates),
+            **{key: output[key] for key in ("table_context", "join_paths", "hints", "unmatched_queries")
+               if output.get(key)},
+        }
+        paths = output.get("join_paths") or []
+        if len(paths) == 1 and len(paths[0]["steps"]) == 1 and len(output["searches"]) > 1:
+            step = paths[0]["steps"][0]
+            profile = {
+                side: {"table": ".".join(filter(None, step[end])),
+                       "columns": [pair[i] for pair in step["columns"]]}
+                for i, (side, end) in enumerate((("left", "from"), ("right", "to")))
+            }
+            try:
+                draft = SqlValidateInput.model_validate({"database_id": output["database_id"], "profile": profile})
+            except ValidationError:
+                pass  # A wide or unaddressable constraint cannot be profiled as a partial key.
+            else:
+                facts["sql_validate_input"] = draft.model_dump(mode="json", exclude_defaults=True)
+                facts["hints"] = [*facts.get("hints", []),
+                    "To measure this candidate, call sql_validate with sql_validate_input, then "
+                    "sql_execute_readonly with its validation_artifact_id. No counts have been measured yet."]
+        # Preserve each query's actual leader even when a merged score came from a different intent.
+        leaders = {(hit["schema_name"], hit["name"], hit["type"])
+                   for group in output["searches"] for hit in group["results"][:1]}
+        selected = []
+        remaining = 30_000 - len(_encoded(facts))
+        for candidate in sorted(candidates, key=lambda c: (c["schema_name"], c["name"], c["type"]) not in leaders):
+            size = len(_encoded(candidate)) + 1
+            if size <= remaining:
+                selected.append(candidate)
+                remaining -= size
+            if len(selected) == 20:
+                break
         return ToolObservationProjection(
             summary=f"数据库对象搜索完成，得到 {len(candidates)} 个候选项。",
             facts={
-                "returned_count": len(candidates),
-                "candidates": candidates[:20],
-                "projection_truncated": len(candidates) > 20,
-                "catalog_revision": output.get("catalog_revision"),
+                **facts,
+                "candidates": [c for c in candidates if c in selected],
+                "projection_truncated": len(candidates) > len(selected),
             },
         )
+
+
+class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDiscoverOutput]):
+    name = "schema_discover"
+    group = "catalog"
+    description = (
+        "Compare the same concepts across 2-8 selected databases or prepared files. Returns per-source "
+        "matches, field types, query indexes (zero based) and tentative cross-source key pairs. "
+        "No source rows read. Narrow with schema_search and verify with schema_inspect. "
+        "Cross-source hypotheses do not prove identity, coverage or cardinality."
+    )
+    input_model = SchemaDiscoverInput
+    output_model = SchemaDiscoverOutput
+    version = "2"
+    policy = ToolPolicy(risk_level="safe")
+    execution = ToolExecutionSpec(
+        recovery="retry_safe", capabilities=("filesystem_read",), concurrency="parallel_safe",
+        required_resources=(ToolResourceRequirement(kind=DATABASE_RESOURCE_KIND, selector_field="database_ids"),),
+    )
+    semantics = ToolSemanticSpec(produces=("dbfox.data.schema_metadata",))
+    presentation = ToolPresentation(title="跨来源查找数据", category="explore")
+
+    def run(self, tool_input: SchemaDiscoverInput, context: ExtensionToolRunContext) -> SchemaDiscoverOutput:
+        selected = [select_database(context, uid) for uid in tool_input.database_ids]
+        queries = [(q, search_tokens(q, MAX_CATALOG_TOKENS, distinct_tables=tool_input.distinct_tables))
+                   for q in tool_input.queries]
+        tables, sources = [], []
+        matched = set()
+        # Reserve space for links and give each source an independent share of the observation.
+        budget = (26_000 - 2 * len(_encoded(tool_input.queries))) // len(selected)
+        with self._store._connect() as db:
+            def stamp(ref, handle):
+                if ref.version != handle.scope_version or ref.id != handle.id:
+                    raise ToolInputError("Resource changed before discovery.")
+                if isinstance(handle, FileDatasetHandle):
+                    if self._store.get_file_dataset(ref.id) != handle:
+                        raise ToolInputError("Prepared dataset changed during discovery.")
+                    return 1, None
+                return current_catalog_revision(db, ref.id, ref.version), clock(db, ref.id)
+
+            try:
+                before = [stamp(*pair) for pair in selected]
+                for (ref, handle), (revision, _) in zip(selected, before, strict=True):
+                    if context.is_cancelled():
+                        raise ToolInputError("Discovery cancelled.")
+                    current, batches, _ = self._store.search_catalog(
+                        ref.id, queries, 4, expected_resource_version=ref.version, include_neighborhood=False,
+                        distinct_tables=tool_input.distinct_tables,
+                    )
+                    if current != revision:
+                        raise ValueError("Catalog changed")
+                    hits: list[dict] = []
+                    source = dict(database_id=ref.id, resource_version=ref.version, catalog_revision=current,
+                                  dialect=handle.dialect, matches=hits, truncated=False)
+                    sources.append(source)
+                    local: dict[tuple[str, str], dict[str, str | None]] = {}
+                    for group in zip_longest(*batches):
+                        for index, hit in enumerate(group):
+                            if hit is None:
+                                continue
+                            matched.add(index)
+                            schema, name = hit["schema_name"], hit["table_name"]
+                            key = schema, name
+                            if key not in local:
+                                if len(local) >= min(6, 24 // len(selected)):
+                                    source["truncated"] = True
+                                    continue
+                                table, columns = self._store.resolve_catalog_table(
+                                    ref.id, ".".join(filter(None, key)), expected_resource_version=ref.version,
+                                )
+                                local[key] = {c["column_name"]: c["data_type"] for c in columns}
+                                reviews = reviewed_keys(db, ref.id, ref.version, revision, table["id"])
+                                tables.append(dict(database_id=ref.id, schema_name=schema, table_name=name,
+                                                   columns=columns, reviewed_keys=reviews))
+                            column = hit.get("column_name")
+                            entry = dict(query=index, schema_name=schema, table_name=name, reasons=hit["reasons"])
+                            if hit.get("term_variants"):
+                                entry["term_variants"] = hit["term_variants"]
+                            if column:
+                                entry.update(column_name=column, data_type=local[key].get(column))
+                            if hit.get("related_columns"):
+                                entry["related_columns"] = hit["related_columns"]
+                            hits.append(entry)
+                            if len(_encoded(source)) > budget:
+                                hits.pop()
+                                source["truncated"] = True
+                paths = cross_source_paths(tables)
+                db.execute("BEGIN")
+                if [stamp(*pair) for pair in selected] != before:
+                    raise ValueError("Catalog changed")
+            except (ValueError, KeyError) as exc:
+                raise ToolInputError("Catalog changed or table name is ambiguous. Check the selected sources.") from exc
+        return SchemaDiscoverOutput(
+            queries=tool_input.queries, sources=sources, cross_source_paths=paths,
+            unmatched_queries=[q for i, q in enumerate(tool_input.queries) if i not in matched],
+        )
+
+    def project_observation(self, *, status, output, artifacts):
+        if status != "success":
+            return ToolObservationProjection(summary="跨来源查找失败。")
+        return ToolObservationProjection(summary=f"已比较 {len(output['sources'])} 个来源。", facts=output)
+
+
+def _inspection_page(item: SchemaInspection, scope: dict, cursor: InspectionCursor | None,
+                     budget: int) -> SchemaInspection:
+    """Page after checking knowledge against the complete live shape, before runtime size checks."""
+    if cursor is None and len(item.model_dump_json().encode()) <= budget:
+        return item
+    table = item.details
+    if not isinstance(table, InspectedTable):
+        if cursor:
+            raise ToolInputError("Inspection cursor requires a table.")
+        return item
+    digest = hashlib.sha256(_encoded(scope) + item.model_dump_json().encode()).hexdigest()
+    sections = ("primary_key", "columns", "foreign_keys_out", "foreign_keys_in", "indexes")
+    counts = {key: len(getattr(table, key)) for key in sections}
+    if cursor and (cursor.fingerprint != digest or cursor.offset >= counts[cursor.section]):
+        raise ToolInputError("Inspection changed or cursor is invalid. Inspect the table again without cursor.")
+    page: dict[str, list[Any]] = {key: [] for key in sections}
+    header = item.model_copy(update={"details": table.model_copy(update=page)})
+    remaining = budget - len(header.model_dump_json().encode()) - 400
+    start = sections.index(cursor.section) if cursor else 0
+    next_cursor = None
+    for key in sections[start:]:
+        offset = cursor.offset if cursor and key == cursor.section else 0
+        values = getattr(table, key)
+        for index in range(offset, len(values)):
+            value = values[index]
+            size = len(_encoded(value) if isinstance(value, str) else value.model_dump_json().encode()) + 1
+            if size > remaining:
+                if not any(page.values()):
+                    raise ToolInputError("Metadata entry too large. Inspect a single table or named column.")
+                next_cursor = InspectionCursor(fingerprint=digest, section=key, offset=index)
+                break
+            page[key].append(value)
+            remaining -= size
+        if next_cursor:
+            break
+    return item.model_copy(update={"details": table.model_copy(update=page),
+                                   "section_counts": counts, "next_cursor": next_cursor})
 
 
 class SchemaInspectTool(
@@ -336,11 +527,12 @@ class SchemaInspectTool(
     group = "catalog"
     description = (
         "Live-inspect one to five authorized database tables or columns, including "
-        "keys, indexes, and relationships."
+        "keys, indexes, and relationships. For paged tables section_counts describes the full shape. "
+        "Continue with one target and its next_cursor before assuming a field or constraint is absent."
     )
     input_model = SchemaInspectInput
     output_model = SchemaInspectOutput
-    version = "4"
+    version = "5"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -383,7 +575,17 @@ class SchemaInspectTool(
                     extra["catalog_knowledge"] = notes
             if tool_input.method:
                 extra["method"] = method(tool_input.method)
-            return output.model_copy(update=extra)
+            scope = {"database_id": handle.id, "resource_version": handle.scope_version,
+                     "catalog_revision": output.catalog_revision}
+            omitted = []
+            # Preserve at least half of the observation for structure. Never split a reviewed definition.
+            for key in ("method", "published_guide", "catalog_knowledge"):
+                if len(_encoded(extra)) > 14_000 and key in extra:
+                    del extra[key]
+                    omitted.append(key)
+            budget = (30_000 - len(_encoded(extra))) // len(output.inspections)
+            pages = [_inspection_page(item, scope, tool_input.cursor, budget) for item in output.inspections]
+            return output.model_copy(update={**extra, "inspections": pages, "omitted_context": omitted})
         except ToolInputError:
             raise
         except Exception as exc:
@@ -400,6 +602,7 @@ class SchemaInspectTool(
                    if output.get(key)},
                 "inspections": inspections,
                 "inspection_count": len(inspections),
-                "catalog_revision": output.get("catalog_revision"),
+                **_scope(output),
+                "omitted_context": output["omitted_context"],
             },
         )

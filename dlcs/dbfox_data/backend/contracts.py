@@ -191,7 +191,7 @@ class ComputeBundleSource(BaseModel):
 
     inputs: tuple[ComputeInputBinding, ...] = Field(min_length=2, max_length=4)
     language: Literal["sql"]
-    policy: Literal["bounded-duckdb.v1"]
+    policy: Literal["bounded-duckdb.v1", "bounded-duckdb.v2"]
     program_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     executed_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     duckdb_version: str

@@ -2,7 +2,9 @@
 
 > 文档类型：架构决策
 >
-> 状态：当前
+> 状态：历史
+>
+> 以下为旧 Python 循环的设计。桌面现由 [Pi 原生压缩](../quality/pi-harness.md) 接管。
 >
 > 最后核验：2026-11-24
 >
@@ -34,7 +36,7 @@ DBFox Core 采用 **方案 1**，不引入 LLM 摘要，也不依赖 Provider �
 - 被淘汰 Turn 的 Observation 通过证据账本注入（最多 8 条、每 facts 512 字符），并标明“Runtime-authored ledger”。
 - `ContextAssembler` 注入有界的 Session Memory（working set + 最近证据引用，总大小 ≤4 KiB）。
 - 长历史消息由 `conversation_archive` 计数暴露给模型，需要原文时调用检索工具。
-- 当前 Run 的上下文窗口按模型能力收紧（`engine/llm/model_capabilities.py`），未知模型保留定义中的显式预算。
+- 当前 Run 的上下文窗口按模型能力收紧（`verification/testkit/model_capabilities.py`），未知模型保留定义中的显式预算。
 
 ## 4. 不采用 LLM 摘要的原因
 

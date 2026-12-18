@@ -4,11 +4,37 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-12-17
+> 最后核验：2026-12-18
 >
 > 适用范围：桌面产品 Pi 执行链路
 
-[正式入口](../../engine/main.py) 固定创建 [PiHarness](../../engine/pi_host/bridge.py)。[Pi SDK 1.10.0](../../engine/pi_host/host.mjs) 在独立 Node 进程内执行。桌面保留项目授权、SQL 校验与只读执行、审批、证据和 SQLite 投影。Pi 原生 read 仅开放已安装的技能文件。项目文件、命令和浏览器操作经受控工具执行。旧 Python 循环只供历史回归测试使用。
+[正式入口](../../engine/main.py) 固定创建 [PiHarness](../../engine/pi_host/bridge.py)。[Pi SDK 1.10.0](../../engine/pi_host/host.mjs) 在独立 Node 进程内执行。桌面保留项目授权、SQL 校验与只读执行、审批、证据和 SQLite 投影。Pi 原生工具在授权项目中使用 [Workspace operations](../../engine/pi_host/workspace.mjs)。原生能力、剩余限制与隔离选项见[桌面 Pi 接入](../architecture/pi-integration.md)。旧 Python 循环只供历史回归测试使用。
+
+## 上游与桌面职责
+
+| 机制 | 实现与复核要点 |
+| --- | --- |
+| 模型注册 | [models.mjs](../../engine/pi_host/models.mjs) 先按 API、完整 ID 和端点匹配 Pi ModelRuntime 目录。同端点改用另一协议时保留一致的模型能力。代理仅继承同 API、同 ID 的一致能力，不复制路由或认证。未知部署交给 [Pi models.json](https://docs.pi.dev/latest/models) 补默认值。目录不会自动知道私有部署的真实规格。配置文件仅在单次私有目录内存在，密钥经 setRuntimeApiKey 注入。旧前缀表已移到 verification/testkit。 |
+| 本机推理 | 仅在启动受管服务时核对模型名称与摘要，读取 [Ollama 能力](https://docs.ollama.com/api/show)，预加载后读取[实际窗口](https://docs.ollama.com/api/ps)。旧配置中已保存的窗口继续传给服务。取消固定输出配额和 think 覆盖，不指定 thinkingLevel。 |
+| 历史与压缩 | SessionManager 维护分支和原生压缩。SQLite 保存原生条目，恢复受授权范围约束。context 事件只提供项目事实。无自编截断、摘要或压缩参数。锁定版本默认 reserveTokens 为 16384，窗口小于等于该值可能过早触发压缩，升级时复验。 |
+| 调度与终止 | Pi 决定工具调度、轮次和自然结束。单条业务管道顺序结算，不强制全局串行。无默认总时限，保留显式预算、工具超时、撤销、租约和进程故障恢复保护。收尾仅转交用户追加输入并核验证据、计划与快照。工具被拒后允许如实说明，不能把工具拒绝当作操作成功。伪造引用阻止交付。 |
+| 网络与执行 | 凭据只能送往核准地址，固定 SSE 与解析地址，禁用重定向、额外预热和中断后重放。仅加载可信扩展和技能。Codemode 可组合已授权工具，关闭会使用会话凭据调用其他模型的 models 接口。管道单帧与媒体大小保护进程内存，超出时报错，不静默裁剪会话。 |
+
+2026-12-18 已通过 Pi 目录与代理 1M 窗口、未知 ID、显式配置和本地能力验证。四组脚本流验证覆盖历史恢复、取消、拒绝、伪造引用和多工具结算。真实模型结果见[受管模型复测](pi-data-model.md)。未重建安装包。
+
+## 数据工具按需加载
+
+桌面通过注册表传递 ToolKey 的所有者、本地名称与原有函数合同，避免从线上函数名反推插件。资源类型决定可用范围。当前允许 schema_search 时，直接声明 schema_search、schema_list、schema_inspect、sql_validate 和 sql_execute_readonly。其余数据工具和可视化工具按所属插件归入 Pi 命名空间，随会话查询、工作台、结果读取及计划等工具按需加载。submit_answer 保持 model-only。没有数据库的场景保留原有直接声明。
+
+选择 Pi 1.10 的 defaultTools、扩展 exposure 和内置 tool_search，依据是锁定包中的 docs/extensions.md、docs/codemode.md 及 core/sdk.js 的恢复语义。显式 tools 名单会替代默认选择，阻止原生恢复。新会话由 Pi 计算初始声明，已有分支沿用其工具记录。当前产品加载器关闭环境扩展。授权工作区优先声明原生工具，file_read、file_write、file_edit 和 command_run 按需加载。Pi 对 deferred 工具允许 Codemode 直接发现并调用。缺少所需资源的工具必须隐藏或排除，仅从激活列表删除无法阻止调用。项目资源、Artifact、版本、审批仍由原有执行链逐次核验。
+
+## 工作区复验
+
+2026-12-18 在 Windows 上用 [test_pi_native_project_operations_and_approved_shell_resume](../../verification/tests/system/test_local_execution.py) 通过正式 Harness、Pi SDK、脚本化 Responses 服务、真实审批与进程验证。ls、write、按行 read、多处 edit、PowerShell 调用 Python 读取文件、Codemode 内嵌命令恢复和拒绝写入均通过。嵌套调用的追加内容只出现一次。未授权路径没有返回文件内容。无项目目录的 HTTP 冒烟验证写入与执行工具不在首屏。脚本化模型不能证明自主解题效果。既有项目修复与 Pandas 用例通过原生 tool_search 找回旧合同。
+
+不另建路由器、工具索引、预算或会话存储。按需加载会增加一轮搜索，长分支累积的工具声明仍有成本。更新 Pi 后需复核扩展默认激活、恢复、隐藏工具是否可调用及内置工具清单。回退时可恢复原宿主配置，无数据库迁移。小窗口差异见[真实模型记录](pi-data-model.md)。
+
+数据工具通过 Pi 原生 outputSchema 和 structuredContent 向 Codemode 交付结构化对象。脚本直接读取 status、facts、artifact_ids、retryable，错误观察保留 error_code 与 error_message。调用前错误可能抛出异常。旧脚本应去掉对数据工具返回值的 JSON.parse。模型仍收到同一份有界观察文本，既不暴露原始工具输出，也不向会话记录再写一份 structuredContent。实时调用的 isError 和中断恢复都来自已持久化的观察状态。SQL 校验工具成功返回 can_execute=false 仍表示查询被拒，不能当作执行许可。
 
 ## 复验
 
@@ -16,7 +42,13 @@
 
 ```powershell
 npm ci --prefix engine/pi_host --ignore-scripts
+node --test verification/tests/system/pi_models.test.mjs
+python -m pytest verification/tests/system/test_local_execution.py -k pi_native -q
 python -m verification.testkit.pi_chat_smoke
+python -m verification.testkit.pi_chat_smoke --catalog
+python -m verification.testkit.pi_chat_smoke --workspace
+python -m verification.testkit.pi_chat_smoke --genui
+python -m verification.testkit.pi_data_codemode --survey
 python -m verification.testkit.pi_restart_gate --interrupt
 ```
 
@@ -24,6 +56,8 @@ python -m verification.testkit.pi_restart_gate --interrupt
 - 上述两条 Python 命令使用本地脚本提供 Responses 流。Pi SDK、SQLite 查询、校验 Artifact、证据与会话恢复实际运行。覆盖技能展开、SSE 增量、重复提交、断线和取消。
 - 重启测试累计 21 次模型请求和 4 次 SQL 执行。查询后强制中断测试 Sidecar，等待租约过期后恢复，额外模型请求和 SQL 执行均为 0。已完成的原始证据可重新打开。
 - 表格转换、跨源查询、工作区命令审批与文件编辑经 Pi 执行。
+
+本轮脚本验证覆盖 tool_search 发现、同分支恢复、Codemode 调用未展开的快照与计算工具、跨会话资源拒绝、正确与错误快照证据。另在独立宿主探针里依次无资源、授予、加载、撤销，观察模型声明及 Codemode 的 ALL_TOOLS 均撤下对应工具。按当前运行时语义，校验每个调用的资源，拒绝越权请求不会撤销同轮已成功的只读操作。要求仅凭元数据不能交付时显式指定 required。已保存数据视图允许复用同会话授权快照，临时视图要求当次运行已检查的快照。验证沿用已有数据证据与视图合同，不修改前端。
 
 ## Windows x64 候选基线
 

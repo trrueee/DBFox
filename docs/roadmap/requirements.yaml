@@ -1314,9 +1314,9 @@ tasks:
     constraints: "复用 DataConnectionBoundary、Catalog、SQLAlchemy 和 sqlglot，资源代次与 vault 约束保持"
     verification: "真实数据库和工作簿验证能力差异、权限、连接/取消"
     completion_evidence: "适配决策、端到端和负向结果"
-    test_refs: ["verification/tests/system/test_data_generation_fencing.py","verification/tests/system/test_workbook_analysis.py"]
-    history: ["planned","ready","in_progress","implemented","verified"]
-    evidence_refs: ["docs/roadmap/evidence/data-01.md"]
+    test_refs: ["verification/tests/system/test_data_generation_fencing.py","verification/tests/system/test_workbook_analysis.py","verification/tests/system/test_catalog_search.py","verification/tests/system/test_catalog_retrieval.py","verification/tests/system/test_data_key_profile.py","verification/tests/system/test_query_context.py"]
+    history: ["planned","ready","in_progress","implemented","verified","in_progress","implemented","verified","in_progress","implemented","verified","in_progress","implemented","verified","in_progress","implemented","verified"]
+    evidence_refs: ["docs/roadmap/evidence/data-01.md","docs/quality/data-discovery.md","docs/quality/catalog-retrieval.md","docs/quality/schema-linking.md","docs/quality/pi-data-model.md","docs/quality/pi-harness.md","docs/quality/catalog-exploration.md","docs/quality/data-legacy-review.md","docs/quality/data-evidence-research.md","docs/quality/catalog-hybrid.md","docs/quality/key-coverage.md","docs/quality/query-context.md","docs/quality/pi-python-pair.md"]
     review_refs: []
     merge_refs: []
   - id: DATA-02
@@ -1349,7 +1349,7 @@ tasks:
     test_refs: ["verification/tests/system/test_sql_backed_view.py","verification/tests/system/test_dbfox_visualization_dlc_package.py","verification/tests/system/test_dataset_materialization.py","verification/tests/system/test_cross_source_release_review.py"]
     history: ["planned","ready","in_progress","blocked"]
     pause_reason: "DATA-005-A3 等待真实授权飞书空间与 FS-02 只读接入；本地验收已通过，后续任务可依批准的本地验收继续。"
-    evidence_refs: ["docs/roadmap/evidence/data-03.md"]
+    evidence_refs: ["docs/roadmap/evidence/data-03.md", "docs/quality/pi-data-interop.md"]
     review_refs: []
     merge_refs: []
   - id: TOOL-01
@@ -1365,7 +1365,7 @@ tasks:
     completion_evidence: "工具快照差异、实际文件操作记录"
     test_refs: ["verification/tests/system/test_workspace_mutation_safety.py","verification/tests/system/test_resource_seam_closure.py","verification/tests/system/test_local_execution.py"]
     history: ["planned","ready","in_progress","implemented","verified"]
-    evidence_refs: ["docs/roadmap/evidence/tool-01.md"]
+    evidence_refs: ["docs/roadmap/evidence/tool-01.md", "docs/quality/pi-harness.md"]
     review_refs: []
     merge_refs: []
   - id: TOOL-02

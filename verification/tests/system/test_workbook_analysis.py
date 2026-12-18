@@ -58,14 +58,16 @@ def prepared(runtime, file=None, **options):
     return service.prepare(src, project_id=src.project_id, sheet="订单明细", header_row=1, **options)
 
 
-def query(runtime, handle, sql):
+def query(runtime, handle, sql=None, *, profile=None, prepared_program=False):
     validate, execute = tool(runtime, "sql_validate"), tool(runtime, "sql_execute_readonly")
     ref = ResourceScopeRef(kind="dbfox.data.database", id=handle.id, version=handle.scope_version)
     context = lambda name, **kwargs: ToolRunContext.for_invocation(request=None, tool_name=name,
         invocation_id="invocation_" + uuid4().hex, idempotency_key=uuid4().hex,
         scope_refs=(ref,), resources={ref.canonical(): handle}, **kwargs)
-    outcome = validate.run(validate.input_model.model_validate({"database_id": handle.id, "sql": sql}), context("sql_validate"))
-    if not outcome.output.can_execute:
+    outcome = validate.run(validate.input_model.model_validate({
+        "database_id": handle.id, "sql": sql, "profile": profile, "prepared": prepared_program,
+    }), context("sql_validate"))
+    if not outcome.output.can_execute and sql is not None:
         module = importlib.import_module(validate.__class__.__module__.rsplit(".", 1)[0] + ".workbook_query")
         module.validate_workbook_query(sql)
         with module.open_workbook_query(handle) as diagnostic:
@@ -85,6 +87,65 @@ def query(runtime, handle, sql):
                                  artifact_relation_loader=lambda _id, _relation: ()))
     assert result.artifacts[0].payload["source"] == handle.source.model_dump(mode="json")
     return result, validated, safety
+
+
+def test_compose_windows(runtime):
+    from dbfox_dlc_api import ToolInputError
+    left = prepared(runtime)
+    right = prepared(runtime, source("second/orders.xlsx", session_id=left.session_id))
+    compose = tool(runtime, "dataset_compose")
+
+    def bind(*parents, **params):
+        refs = tuple(ResourceScopeRef(kind="dbfox.data.database", id=h.id, version=h.scope_version) for h in parents)
+        ctx = ToolRunContext.for_invocation(
+            request=None, tool_name=compose.name, invocation_id=uuid4().hex, idempotency_key=uuid4().hex,
+            scope_refs=refs, resources={ref.canonical(): h for ref, h in zip(refs, parents)},
+        )
+        return compose.run(compose.input_model.model_validate({
+            "database_ids": [h.id for h in parents], **params,
+        }), ctx)
+
+    keys = dict(left_columns=["商品类别", "币种"], right_columns=["商品类别", "币种"])
+    profile = bind(left, right, **keys)
+    assert profile.input_rows == [left.row_count, right.row_count]
+    bundle = compose._store.get_file_dataset(profile.database_id)
+    result, _, _ = query(runtime, bundle, prepared_program=True)
+    row = result.output.rows[0]
+    assert int(row["left_rows"]) == left.row_count
+    assert int(row["right_rows"]) == right.row_count
+    assert int(row["many_to_many_keys"]) > 0
+    direct = bind(left, right, sql='SELECT COUNT(*) AS n FROM s1 JOIN s2 USING ("商品类别", "币种")')
+    other, _, _ = query(runtime, compose._store.get_file_dataset(direct.database_id), prepared_program=True)
+    assert int(row["inner_rows"]) == int(other.output.rows[0]["n"])
+    with pytest.raises(ToolInputError):
+        bind(left, prepared(runtime), **keys)
+    with pytest.raises(ToolInputError):
+        bind(left, right, left_columns=["商品类别"], right_columns=["数量"])
+    with pytest.raises(ToolInputError):
+        bind(left, right, sql="SELECT * FROM s1")
+    with pytest.raises(ToolInputError):
+        query(runtime, left, prepared_program=True)
+
+
+def test_search_and_profile_prepared_dataset(runtime):
+    handle = prepared(runtime)
+    search = tool(runtime, "schema_search")
+    ref = ResourceScopeRef(kind="dbfox.data.database", id=handle.id, version=handle.scope_version)
+    context = ToolRunContext.for_invocation(
+        request=None, tool_name="schema_search", invocation_id="discover", idempotency_key=uuid4().hex,
+        scope_refs=(ref,), resources={ref.canonical(): handle},
+    )
+    found = search.run(search.input_model.model_validate({
+        "queries": ["main.data", "__source_row", "商品类别"],
+    }), context)
+    assert [group.results[0]["name"] for group in found.searches] == [
+        "data", "data.__source_row", "data.商品类别",
+    ]
+    result, _, _ = query(runtime, handle, profile={
+        "left": {"table": "main.data", "columns": ["商品类别", "币种"]}, "top_k": 2,
+    })
+    assert len(result.output.rows) == 2
+    assert int(result.output.rows[0]["total_rows"]) == handle.row_count
 
 
 def test_original_order_totals_and_category_followup(runtime):

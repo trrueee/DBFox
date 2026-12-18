@@ -180,7 +180,10 @@ class DataCatalogWorkbench:
                     if column is None or target == name:
                         raise ToolInputError("Workbook column is unavailable; inspect main.data first.")
                     details.append(InspectedColumnObject(**column.model_dump(), table="data", schema_name="main", dialect="duckdb"))
-            return SchemaInspectOutput(inspections=[SchemaInspection(target=t, details=d) for t, d in zip(request.targets, details, strict=True)], catalog_revision=1)
+            return SchemaInspectOutput(
+                database_id=handle.id, resource_version=handle.scope_version, catalog_revision=1,
+                inspections=[SchemaInspection(target=t, details=d) for t, d in zip(request.targets, details, strict=True)],
+            )
         details = self._reflector.inspect_objects(
             handle,
             request.targets,
@@ -189,6 +192,7 @@ class DataCatalogWorkbench:
         )
         state = self._store.catalog_state(handle.id, expected_resource_version=handle.scope_version)
         return SchemaInspectOutput(
+            database_id=handle.id, resource_version=handle.scope_version,
             inspections=[
                 SchemaInspection(target=target, details=detail)
                 for target, detail in zip(request.targets, details, strict=True)

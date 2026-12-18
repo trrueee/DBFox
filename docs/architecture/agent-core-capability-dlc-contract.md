@@ -412,7 +412,7 @@ refresh 先完成远端全量反射，再在一个本地事务中替换指定 `D
 `(database_resource_id, schema_name, table_name)` 确定，因此分页 cursor 在无结构变化的 refresh 之间
 稳定；ConnectionProfile 下的多个数据库不会共享 revision 或 catalog rows。
 
-`catalog_overview / catalog_refresh / schema_list / schema_search / schema_inspect` v2 现在全部由
+`catalog_overview / catalog_refresh / schema_list / schema_search / schema_inspect` 全部由
 `dbfox.data` 注册。每个 Tool 都从 frozen Run scope 显式选择 `database_id`，多数据库 Run 省略选择时
 直接拒绝；刷新、实时检查和取消只经过 Data-owned connection boundary。Core 不提供 Catalog Session、
 DataSource mapper 或 requested-resource fallback。`SchemaInventory` 与 `SyncResult` 的 identity 字段也已
@@ -428,12 +428,14 @@ DataSource mapper 或 requested-resource fallback。`SchemaInventory` 与 `SyncR
 检索，不复制 legacy FTS fallback 链。Legacy Core Catalog 暂时只服务默认启用的旧 Data composition，
 删除条件是 Preview/Result/Backup/Restore 完成迁移并切换 production snapshot。
 
-`schema_search` v2 的数据库搜索在同一只读快照中核对授权句柄、来源代次与 Catalog 修订，
+`schema_search` v5 的数据库搜索在同一只读快照中核对授权句柄、来源代次与 Catalog 修订，
 一次处理至多四条查询。库更换或目录在读取期间刷新时拒绝交付旧批次。按数据库筛选表与列，
-在本地 SQLite 中先按限定名、对象名、完整注释、去分隔符标识符、词项子串分级，再稳定排序和取前 K。
-下划线不作任意字符；中英文别称须存在于名称或注释，不推断同义词。返回命中字段和理由，
-不传回原始注释。`score` 仅用于同批相对排序，不是置信度。文件数据集仍按原有列名规则检索。
-这是有界输出，不是固定查询开销；没有增加全文索引或数据库迁移。
+用本地 SQLite FTS5 召回后核对原文，结合限定名、对象名、注释、已确认别称及父表线索排序。
+下划线按字面处理。返回命中字段和理由，不传回原始注释。`score` 仅用于同批相对排序。
+文件数据集直接在已准备的元数据上排序。外键分组、检索上下文、`schema_inspect` v5 分页和
+`sql_validate` v3 的统计输入见[数据交互与升级合同](data-sql-results.md)。
+
+`schema_discover` v1 在已验证的输入中用 database_ids 选择二至八个不同来源。Tool Runtime 的 selector_field 支持显式 ID 列表，仍只声明一次资源种类。逐个从本次发现的资源中取得当前版本，冻结完整集合。空列表、重复、无效或缺失成员会拒绝整个请求。单 ID 工具的选择和授权规则保持原样。候选只依据本地元数据生成。
 
 第八步已迁移结构化 `data_preview`。System Data Tool 先从 Data-owned catalog 精确解析表与列，未初始化、
 未知或歧义对象直接拒绝；projection/filter/order identifier 必须属于同一 DatabaseResource 的 catalog。

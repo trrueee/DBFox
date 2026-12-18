@@ -196,3 +196,78 @@ def test_native_dataset_connection_is_read_only_and_denies_unapproved_file(captu
             connection.execute("SELECT * FROM read_csv(?)", [str(attachment.path)])
         with pytest.raises(duckdb.InvalidInputException, match="read-only"):
             connection.execute("INSERT INTO data VALUES ('0009', 1)")
+
+
+def test_native_bundle_keeps_typed_columns_without_pulling_rows_into_python(capture, monkeypatch):
+    from dlcs.dbfox_data.backend import dataset_compute as compute, dataset_materialization as material
+
+    store, _, attached, run = capture
+    snapshot = run(sql='SELECT sku AS "a""b", CAST(amount AS DECIMAL(30,8)) AS price FROM data')
+    empty = run("empty", sql="SELECT sku FROM data WHERE 1=0")
+    inputs = [attached, snapshot, empty]
+    request = compute.ComputeRequest(language="sql", inputs=[
+        compute.NamedInput(alias=f"s{i}", database_id=h.id, resource_version=h.scope_version)
+        for i, h in enumerate(inputs)
+    ], program='SELECT s1.price FROM s0 JOIN s1 ON s0.sku=s1."a""b" LEFT JOIN s2 ON s0.sku=s2.sku')
+    monkeypatch.setattr(material, "_write_snapshot", lambda *_: pytest.fail("Python row replay"))
+    bundle, _ = compute.prepare_compute_bundle(store, request, inputs, cancelled=lambda: False)
+    assert bundle.row_count == 4
+    assert bundle.source.policy == "bounded-duckdb.v2"
+    old = type(bundle.source).model_validate({**bundle.source.model_dump(), "policy": "bounded-duckdb.v1"})
+    assert old.output_version(bundle.project_id, bundle.session_id) != bundle.scope_version
+    with open_workbook_query(bundle) as con:
+        assert con.execute("SELECT * FROM data ORDER BY input_index, v0_0, v1_0").fetchall() == [
+            (0, "0007", "12345678901234567890.12003456", None, None, None),
+            (0, "0008", None, None, None, None),
+            (1, None, None, "0007", Decimal("12345678901234567890.12003456"), None),
+            (1, None, None, "0008", None, None),
+        ]
+        allowed, = con.execute("SELECT current_setting('allowed_paths')").fetchone()
+        assert all(h.path.as_posix() not in allowed for h in inputs)
+        with pytest.raises(duckdb.Error):
+            con.execute("SELECT * FROM src0.main.data")
+
+
+def test_native_bundle_rejects_changed_inputs_and_cleans_staging(capture, monkeypatch):
+    from dbfox_dlc_api import DlcOperationError
+    from dlcs.dbfox_data.backend import dataset_compute as compute
+
+    store, _, attached, run = capture
+    snapshot = run()
+    inputs = [attached, snapshot]
+    request = compute.ComputeRequest(language="sql", inputs=[
+        compute.NamedInput(alias=f"s{i}", database_id=h.id, resource_version=h.scope_version)
+        for i, h in enumerate(inputs)
+    ], program="SELECT COUNT(*) FROM s0 JOIN s1 USING(sku)")
+    before = set(store.file_dataset_root.iterdir())
+
+    def bind(parents, cancel=lambda: False):
+        compute.prepare_compute_bundle(store, request, parents, cancelled=cancel)
+
+    with pytest.raises(DlcOperationError) as error:
+        bind([attached, snapshot.model_copy(update={"row_count": 80})])
+    assert error.value.code == "COMPUTE_INPUT_CHANGED"
+    with monkeypatch.context() as limited:
+        limited.setattr(compute, "MAX_DATASET_BYTES", 4 * 5 * 17 + 1)
+        with pytest.raises(DlcOperationError):
+            bind(inputs)
+    with pytest.raises(CancelledError):
+        bind(inputs, lambda: any(store.file_dataset_root.glob("*.tmp")))
+    assert set(store.file_dataset_root.iterdir()) == before
+    snapshot.path.with_suffix(".duckdb.wal").write_bytes(b"unverified")
+    with pytest.raises(ToolInputError, match="journal"):
+        bind(inputs)
+
+
+def test_native_writer_locks_access_and_attaches_only_readonly(capture, tmp_path):
+    from dlcs.dbfox_data.backend.dataset_materialization import snapshot_writer
+
+    _, attachment, _, run = capture
+    snapshot = run()
+    with snapshot_writer(tmp_path / "stage.tmp", lambda: None, inputs=[snapshot]) as con:
+        assert con.execute("SELECT current_setting('enable_external_access'), "
+                           "current_setting('lock_configuration')").fetchone() == (False, True)
+        with pytest.raises(duckdb.PermissionException):
+            con.execute("SELECT * FROM read_csv(?)", [str(attachment.path)])
+        with pytest.raises(duckdb.Error, match="read-only"):
+            con.execute("DELETE FROM src0.main.data")

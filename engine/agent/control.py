@@ -70,7 +70,10 @@ class RunControl:
         if started_at.tzinfo is None:
             started_at = started_at.replace(tzinfo=UTC)
         elapsed = max(0.0, (datetime.now(UTC) - started_at).total_seconds())
-        self.deadline = time.monotonic() + max(0.0, limits.timeout_seconds - elapsed)
+        self.deadline = (
+            float("inf") if limits.timeout_seconds is None
+            else time.monotonic() + max(0.0, limits.timeout_seconds - elapsed)
+        )
         self.limits = limits
         self.consumed_tokens = int(run.consumed_tokens or 0)
         self.consumed_cost_usd = float(run.consumed_cost_usd or 0.0)

@@ -15,7 +15,6 @@ from engine.json_codec import canonical_dumps, load_array, load_object
 from engine.llm.config import LlmConfigurationError, resolve_product_llm_config_from_credential
 from engine.llm.endpoint_policy import resolve_runtime_llm_endpoint
 from engine.llm.local_model import ManagedLocalModel
-from engine.llm.model_capabilities import resolve_model_limits
 from engine.models import AgentMessage, AgentObservationRecord, AgentRun, AgentToolInvocation, AgentTurn
 
 ENGINE_ID = "pi-sdk-1.10"
@@ -32,8 +31,10 @@ def provider(run: AgentRun, local: ManagedLocalModel | None) -> dict[str, Any]:
         profile = local.require_profile()
         if profile.model_digest != request.get("model_digest") or profile.model_name != model:
             raise LlmConfigurationError("Local model changed", code="LOCAL_MODEL_WEIGHTS_CHANGED")
-        return dict(local=True, url=local.endpoint().api_base.rstrip("/"), model=model, addresses=["127.0.0.1"],
-                    key="ollama", api="openai-responses", context=profile.context_length, tokens=profile.output_token_limit)
+        endpoint = local.endpoint()
+        return dict(local=True, url=endpoint.api_base.rstrip("/"), model=model, addresses=["127.0.0.1"],
+                    key="ollama", api="openai-responses", context=local.loaded_context or profile.context_length,
+                    capabilities=local.capabilities, tokens=profile.output_token_limit)
     if request.get("model_digest"):
         raise LlmConfigurationError("Local model unavailable", code="LOCAL_MODEL_NOT_CONFIGURED")
     api = {"openai-responses": "openai-responses", "openai-chat": "openai-completions"}.get(
@@ -44,10 +45,8 @@ def provider(run: AgentRun, local: ManagedLocalModel | None) -> dict[str, Any]:
         llm_credential_id=run.llm_credential_id, api_base=run.api_base, model_name=run.model_name,
     )
     endpoint = resolve_runtime_llm_endpoint(config.api_base)
-    limits = resolve_model_limits(config.model_name)
     return dict(local=False, url=endpoint.api_base.rstrip("/"), addresses=endpoint.addresses,
-                key=config.api_key, api=api, model=config.model_name,
-                context=limits.context_window if limits else 65536, tokens=limits.max_output_tokens if limits else 8192)
+                key=config.api_key, api=api, model=config.model_name)
 
 
 def product_context(context: ContextSnapshot) -> str:

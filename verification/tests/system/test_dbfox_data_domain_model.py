@@ -102,7 +102,7 @@ def test_data_package_owns_query_result_completion_semantics(tmp_path: Path) -> 
         ("dbfox.data", "flat_file_analysis", "1"),
         ("dbfox.data", "conversation_workbooks", "1"),
         ("dbfox.data", "workbook_analysis", "1"),
-        ("dbfox.data", "analytical_work", "2"),
+        ("dbfox.data", "analytical_work", "4"),
     ]
 
 

@@ -104,6 +104,17 @@ def test_lifecycle_including_history_and_no_silent_use_of_old_revision(ledger):
     assert not ledger.search("日收款") and "catalog_knowledge" not in ledger.inspect()
 
 
+def test_search_collapses_reviewed_table_and_column_without_reviving_old_alias(ledger):
+    ledger.publish({**definition(), "aliases": ["fee_total"]})
+    args = dict(queries=["fee_total"], distinct_tables=True)
+    hit, = ledger.call("schema_search", **args)["candidates"]
+    assert hit["name"] == "incoming" and "confirmed_alias_hint" in hit["reasons"]
+    ledger.refresh()
+    column, = ledger.call("schema_search", **args)["candidates"]
+    assert column["name"] == "incoming.fee"
+    assert "confirmed_alias_hint" not in column["reasons"]
+
+
 def test_candidates_require_real_columns_keys_and_fresh_source(ledger):
     with pytest.raises(DlcOperationError):
         ledger.review(definition={**definition(), "fields": {"ref": "ref", "amount": "gross"}})
@@ -113,6 +124,22 @@ def test_candidates_require_real_columns_keys_and_fresh_source(ledger):
         with pytest.raises(ValidationError):
             ledger.review(definition={**definition(), **invalid})
     assert not _invoke(ledger.snapshot, "catalog.knowledge", "ours", ledger.scope).events
+
+
+def test_project_specific_knowledge_is_reviewed_scoped_and_revocable(ledger):
+    ledger.publish({
+        "entity": "project:observation", "aliases": ["雨量记录"], "grain": "一次采样",
+        "meaning": "整点降水量", "fields": {"sample": "ref", "rainfall": "fee"}, "keys": ["ref"],
+        "applies_when": "仅有效采样", "time_basis": "UTC", "unit": "mm", "source_id": "lab.1",
+    }, term="测站观测")
+    assert ledger.search("observation")[0]["reasons"] == ["confirmed_alias_hint"]
+    assert ledger.search("雨量记录")[0]["table_name"] == ledger.leaf
+    assert ledger.inspect()["catalog_knowledge"]["items"][0]["definition"]["unit"] == "mm"
+    assert _invoke(ledger.snapshot, "catalog.domain_portfolio", "ours", {
+        "entities": ["project:observation"],
+    }).items
+    ledger.review("withdraw", 2, term="测站观测")
+    assert not ledger.search("雨量记录")
 
 
 def test_live_shape_catalog_refresh_and_project_authorization(ledger):

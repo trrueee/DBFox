@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from hashlib import sha256
 
 from dbfox_dlc_api import (
     ArtifactDraft,
@@ -32,6 +33,8 @@ from .connection import DataConnectionBoundary
 from .database_selection import select_database
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .sql.dialect_context import canonical_sql_dialect
+from .key_profile import profile_sql
+from .dataset_compute import bound_program
 from .query_identity import query_fingerprint
 from .sql.safety_contracts import DatabaseSafetyScope, ExecutionPolicy
 from .sql.row_serializer import serialize_rows
@@ -55,11 +58,13 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
     description = (
         "Validate one read-only query against the selected database dialect, "
         "safety rules, and an EXPLAIN dry-run. A successful call creates an "
-        "immutable SQL Artifact for later execution."
+        "immutable SQL Artifact for later execution. Supply sql OR profile OR prepared=true for dataset_compose. A profile measures "
+        "nulls, distinct keys and duplicates. Add top_k to see frequent tuples and coverage. "
+        "With two keys in one database, check unmatched rows and join fanout before combining tables."
     )
     input_model = SqlValidateInput
     output_model = SqlValidateOutput
-    version = "2"
+    version = "4"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -107,13 +112,27 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
             if context.execution_mode == "user_requested_read"
             else "agent_readonly"
         )
+        sql = tool_input.sql
+        expected = None
+        profile_binding = {}
+        if tool_input.prepared:
+            sql, expected = bound_program(self._store, resource_ref)
+        if tool_input.profile is not None:
+            sql, revision = profile_sql(self._store, handle, tool_input.profile)
+            profile_binding = {"keyProfile": {
+                "catalogRevision": revision,
+                **tool_input.profile.model_dump(mode="json", exclude_none=True),
+            }}
+        assert sql is not None
         decision = gate.execution_decision(
             scope,
-            tool_input.sql,
+            sql,
             policy=policy,
         )
         decision_payload = decision.model_dump(mode="json")
         safe_sql = str(decision.safe_sql or "")
+        if expected and decision.can_execute and sha256(safe_sql.encode()).hexdigest() != expected:
+            raise ToolInputError("Validated SQL differs from the bound program.")
         output = SqlValidateOutput(
             can_execute=decision.can_execute,
             requires_confirmation=decision.requires_confirmation,
@@ -163,6 +182,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
                 "dialect": dialect,
                 "queryFingerprint": fingerprint,
                 "parameters": {},
+                **profile_binding,
                 **({"source": handle.source.model_dump(mode="json")} if handle.dialect == "duckdb" else {}),
             },
             resource_refs=(resource_ref,),

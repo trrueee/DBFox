@@ -31,9 +31,10 @@ def catalog(tmp_path):
         resources=build_attempt_resource_resolver(snapshot=snapshot).resolve(refs),
     )
 
-    def search(*queries, database_id=uid, limit=3):
+    def search(*queries, database_id=uid, limit=3, distinct_tables=False):
         request = tool.input_model.model_validate(
-            {"database_id": database_id, "queries": list(queries), "limit_per_query": limit}
+            {"database_id": database_id, "queries": list(queries), "limit_per_query": limit,
+             "distinct_tables": distinct_tables}
         )
         return tool.run(request, ctx)
 
@@ -116,8 +117,8 @@ def test_refresh_during_batch_rejects_stale_output(catalog, monkeypatch):
     original = tool._store._rank_catalog
     calls = []
 
-    def interleave(*args):
-        rows = original(*args)
+    def interleave(*args, **kwargs):
+        rows = original(*args, **kwargs)
         calls.append([row["name"] for row in rows])
         if len(calls) == 1:
             refresh(dict(table_name="new"))
@@ -129,3 +130,42 @@ def test_refresh_during_batch_rejects_stale_output(catalog, monkeypatch):
     assert calls == [["old"], []]
     assert search("new").catalog_revision == 2
     assert not search("old").candidates
+
+
+def test_distinct_tables_selects_before_limit_with_schema_and_sibling_evidence(catalog):
+    _, _, _, search, refresh = catalog
+    refresh(
+        dict(table_name="a", columns=[dict(column_name=f"flow_{i}") for i in range(120)]),
+        *[dict(table_name="measurements", table_schema=schema,
+               columns=[dict(column_name="flow_rate"), dict(column_name="level")])
+          for schema in ("raw", "validated")],
+    )
+    assert {hit["table_name"] for hit in search("flow").candidates} == {"a"}
+    broad, joint = search("flow", "flow level", distinct_tables=True).searches
+    assert [(r["schema_name"], r["table_name"]) for r in broad.results[1:]] == [
+        ("raw", "measurements"), ("validated", "measurements")]
+    assert joint.results[0]["related_columns"] == ["flow_rate"]
+    assert joint.results[0]["column_name"] == "level"
+
+
+def test_refresh_reuses_unchanged_postings_and_invalidates_only_changed_text(catalog):
+    _, tool, _, search, refresh = catalog
+    stable = dict(column_name="station_id", data_type="INTEGER")
+    refresh(dict(table_name="readings", comment="historic", columns=[
+        stable, dict(column_name="value", column_comment="pressure"), dict(column_name="retired")]),
+        dict(table_name="removed"))
+    with tool._store._connect() as db:
+        db.execute("""CREATE TRIGGER preserve_station BEFORE DELETE ON catalog_docs_v1
+                      WHEN OLD.column_name='station_id' BEGIN SELECT RAISE(ABORT,'unexpected reindex'); END""")
+    refresh(dict(table_name="readings", comment="current", columns=[
+        dict(column_name="value", column_comment="humidity"), dict(stable, data_type="BIGINT"),
+        dict(column_name="quality")]))
+    assert not search("historic", "pressure", "retired", "removed").candidates
+    results = search("current", "humidity", "station_id", "quality")
+    assert results.catalog_revision == 2
+    assert [s.results[0]["name"] for s in results.searches] == [
+        "readings", "readings.value", "readings.station_id", "readings.quality"]
+    with tool._store._connect() as db:
+        assert db.execute("SELECT count(*) FROM catalog_grams_v1").fetchone()[0] == 4
+        assert db.execute("SELECT data_type FROM catalog_columns WHERE column_name='station_id'").fetchone()[0] == "BIGINT"
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()

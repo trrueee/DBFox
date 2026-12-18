@@ -88,7 +88,8 @@ def run(root, server):
 
     profile = SimpleNamespace(model_name="fixture:local", model_digest="b"*64,
                               context_length=32768, output_token_limit=4096)
-    process = SimpleNamespace(configured=True, require_profile=lambda: profile, close=lambda: None,
+    process = SimpleNamespace(configured=True, loaded_context=None, capabilities=None,
+                            require_profile=lambda: profile, close=lambda: None,
                               endpoint=lambda: SimpleNamespace(api_base=f"http://127.0.0.1:{server.server_port}/v1"))
     auth = {"X-Local-Token": main.LOCAL_SECURE_TOKEN}
     server.catalog = True

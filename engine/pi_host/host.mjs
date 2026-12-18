@@ -1,7 +1,6 @@
 // Pi owns the conversation tree, provider, tool loop, compaction and steering.
 // The parent owns desktop permissions, the durable projection and the vault.
 import { createInterface } from "node:readline";
-import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Agent, fetch } from "undici";
@@ -39,8 +38,8 @@ globalThis.fetch = (resource, init) => {
   return fetch(resource,{...init,dispatcher,redirect:"error"});
 };
 
-const {createAgentSession, ModelRuntime, SessionManager, DefaultResourceLoader,
-  SettingsManager, createCodemodeExtension, createToolSearchExtension, createReadToolDefinition} =
+const {createAgentSession, SessionManager, DefaultResourceLoader,
+  SettingsManager, createCodemodeExtension, createToolSearchExtension} =
   await import("@earendil-works/pi-coding-agent");
 
 const cwd = process.cwd();
@@ -55,7 +54,10 @@ function checkpoint() {
     if (msg?.role !== "toolResult") return entry;
     // Project only the durable observation; transient rows and image bytes stay out of SQLite.
     const output = durable.get(msg.toolCallId);
-    if (output !== undefined) return {...entry,message:{...msg,content:[{type:"text",text:output}],details:{}}};
+    if (output !== undefined) {
+      const {structuredContent,...record} = msg;
+      return {...entry,message:{...record,content:[{type:"text",text:output}],details:{}}};
+    }
     if (msg.toolName==="codemode") {
       return {...entry,message:{...msg,content:[{type:"text",text:"Code execution finished. Refer to the project artifacts for results."}],details:{}}};
     }
@@ -66,24 +68,16 @@ function checkpoint() {
   offset = all.length;
   return delta;
 }
-const provider = "dbfox";
-const cost = {input:0,output:0,cacheRead:0,cacheWrite:0};
-const modelRuntime = await ModelRuntime.create({
-  refreshOnCreate:false,allowModelNetwork:false,authPath:resolve(cwd,"auth.json"),modelsPath:null,
-});
-modelRuntime.registerProvider(provider,{
-  api:cfg.api,baseUrl:cfg.url,apiKey:"DBFOX_IN_MEMORY",
-  models:[{id:cfg.model,name:cfg.model,reasoning:false,input:cfg.local?["text"]:["text","image"],
-    cost,contextWindow:cfg.context,maxTokens:cfg.tokens,
-    ...(cfg.api==="openai-completions"?{compat:{supportsDeveloperRole:false,supportsStore:false}}:{})}],
-});
-await modelRuntime.setRuntimeApiKey(provider,cfg.key);
+const {resolveModel} = await import("./models.mjs");
+const {modelRuntime,model} = await resolveModel(cwd,cfg);
+const provider = model.provider;
 const settings = SettingsManager.inMemory({
+  defaultTools:["+codemode","+tool_search"],
+  // Only pinned SSE is authorized. Do not replay an interrupted desktop request.
   enableAnalytics:false,cacheWarming:"off",transport:"sse",
   retry:{enabled:false,provider:{maxRetries:0}},
-  compaction:{enabled:true,reserveTokens:Math.min(16384,Math.floor(cfg.context/4)),
-    keepRecentTokens:Math.min(20000,Math.floor(cfg.context/3))},
 });
+const cost = {input:0,output:0,cacheRead:0,cacheWrite:0};
 for (const {role,content} of cfg.legacy) {
   // One-time import of existing conversations before their first native entry.
   manager.appendMessage({role,content:[{type:"text",text:content}],timestamp:Date.now(),
@@ -97,20 +91,27 @@ if (cfg.resume) {
   for (const call of last?.content ?? []) {
     if (call.type!=="toolCall" || settled.has(call.id)) continue;
     const result = cfg.resume.find(item=>item.id===call.id);
+    // QuickJS was stopped for approval. Pi 1.10 identifies its nested tools
+    // as <callerId>/<n>. Report settlements without re-running the script.
+    if (call.name==="codemode" && !result) {
+      const children=cfg.resume.filter(item=>item.id.startsWith(call.id+"/"));
+      const interrupted="Script interrupted for desktop interaction. Do not replay completed operations.";
+      const report=live=>[interrupted,...children.map(item=>
+        item.id+" "+(live && item.transient || item.output))].join("\n");
+      durable.set(call.id,report(false));
+      manager.appendMessage({role:"toolResult",toolCallId:call.id,toolName:call.name,
+        content:[{type:"text",text:report(true)}],isError:true,timestamp:Date.now()});
+      continue;
+    }
+    if (result?.transient) durable.set(call.id,result.output);
     manager.appendMessage({role:"toolResult",toolCallId:call.id,toolName:call.name,
-      content:[{type:"text",text:result?.output ?? "Call interrupted before settlement. Check the current state before proceeding."}],
+      content:[{type:"text",text:result?.transient ?? result?.output ?? "Call interrupted before settlement. Check the current state before proceeding."}],
       isError:!result || result.error,timestamp:Date.now()});
   }
 }
 
 const skillRoot = fileURLToPath(new URL("../../dlcs/dbfox_data/backend/commerce/skills/",import.meta.url));
 const skills = new Set();
-const authorize = async path=>{
-  if (!skills.has(resolve(path))) throw new Error("Use project file tools for workspace documents.");
-};
-const read = createReadToolDefinition(cwd,{operations:{
-  access:authorize,readFile:async path=>{await authorize(path);return readFile(path);},
-}});
 let pending = Promise.resolve();
 function rpc(event) {
   // Codemode may start several calls at once. Serialize only the business IPC.
@@ -122,27 +123,69 @@ function rpc(event) {
   return response;
 }
 const boundary = text=>({continue:true,entries:[{type:"custom_message",customType:"dbfox",content:text,display:false}]});
-const loadout = names=>["read","codemode","tool_search",...names];
+async function invoke(id,name,args) {
+  const reply = await rpc(()=>({type:"invoke",id,name,args,entries:checkpoint()}));
+  if (reply.id!==id) fail();
+  durable.set(id,reply.durable);
+  return reply;
+}
+const {workspaceTools}=await import("./workspace.mjs");
+const native=workspaceTools({cwd,catalog:cfg.tools,active:cfg.active,skills,invoke});
+// Keep the ordinary discovery -> validation -> execution path immediately usable.
+// Pi owns search, activation, Codemode discovery and transcript restoration.
+const dataEntry = new Set(["schema_search","schema_list","schema_inspect","sql_validate","sql_execute_readonly"]);
+const dataSearch = cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="schema_search");
+// The script sees the same bounded observation as the model. The DLC's raw
+// output model may have additional fields that must never cross this boundary.
+const observationSchema = {
+  type:"object",required:["status","facts","summary","artifact_ids","retryable"],
+  properties:{
+    status:{type:"string"},summary:{type:"string"},facts:{type:"object",additionalProperties:true},
+    artifact_ids:{type:"array",items:{type:"string"}},retryable:{type:"boolean"},
+    error_code:{type:"string"},error_message:{type:"string"},
+  },
+};
+function exposure({name,owner,local}, allowed) {
+  // Inactive deferred tools are still callable from Codemode.
+  if (!allowed.includes(name)) return "hidden";
+  if (name==="submit_answer") return "model-only";
+  if (owner==="dbfox.workspace" && ["file_read","file_write","file_edit","command_run"].includes(local))
+    return "deferred";
+  if (!dataSearch || !allowed.includes(dataSearch.name)) return "direct";
+  if (owner==="dbfox.data") return dataEntry.has(local)?"direct":"deferred";
+  if (owner==="dbfox.visualization" || name.startsWith("dock_") ||
+      name.startsWith("workbench_") || name.startsWith("conversation_") ||
+      name==="artifact_read" || name==="update_plan") return "deferred";
+  return "direct";
+}
 function product(pi) {
-  pi.registerTool(read);
-  if (cfg.local) pi.on("before_provider_request", ({payload})=>({...payload,think:false}));
+  pi.on("before_agent_start", event=>{
+    // The transport directory changes on every restart and is never the
+    // shell's cwd. Keep Pi's structured prompt and its native section diff.
+    event.systemPromptOptions.sections.cwd = native.some(t=>t.name==="ls")
+      ? ". (authorized project root; use relative paths)"
+      : "No project folder currently available";
+  });
   pi.on("context", ({messages})=>({
     messages:[{role:"user",content:[{type:"text",text:cfg.facts}],timestamp:Date.now()},...messages],
   }));
-  for (const tool of cfg.tools) {
+  function register(tool, visibility) {
+    const structured = tool.owner==="dbfox.data";
     pi.registerTool({
       name:tool.name,label:tool.name,parameters:tool.parameters,description:tool.description,
-      executionMode:"sequential",exposure:tool.name==="submit_answer"?"model-only":"direct",
+      ...(structured ? {outputSchema:observationSchema} : {}),
+      ...(visibility==="deferred" && tool.owner ? {namespace:{name:tool.owner}} : {}),
+      exposure:visibility,
       async execute(id,args) {
-        const reply = await rpc(()=>({type:"invoke",id,name:tool.name,args,entries:checkpoint()}));
-        if (reply.id!==id) fail();
-        durable.set(id,reply.durable);
+        const reply = await invoke(id,tool.name,args);
         const content=[{type:"text",text:reply.output}];
         if (reply.image) content.push(reply.image);
-        return {content,details:{},terminate:reply.terminal};
+        return {content,details:{},terminate:reply.terminal,isError:reply.error,
+          ...(structured ? {structuredContent:JSON.parse(reply.output)} : {})};
       },
     });
   }
+  for (const tool of cfg.tools) register(tool,exposure(tool,cfg.active));
   pi.on("turn_start",async()=>{
     await rpc(()=>({type:"start",session:manager.getSessionId(),leaf:manager.getLeafId()}));
   });
@@ -159,8 +202,16 @@ function product(pi) {
     const reply=await rpc(()=>({type:"checkpoint",entries:checkpoint()}));
     cfg.facts=reply.facts;
     if (JSON.stringify(reply.active)!==JSON.stringify(cfg.active)) {
-      cfg.active=reply.active;
-      pi.setActiveTools(loadout(cfg.active));
+      const active = new Set(pi.getActiveTools());
+      for (const tool of cfg.tools) {
+        const next = exposure(tool,reply.active);
+        if (next===exposure(tool,cfg.active)) continue;
+        register(tool,next);
+        if (next==="hidden" || next==="deferred") active.delete(tool.name);
+        else active.add(tool.name);
+      }
+      cfg.active.splice(0,cfg.active.length,...reply.active);
+      pi.setActiveTools([...active]);
     }
     if (reply.steer.length) return boundary(reply.steer.join("\n"));
   });
@@ -182,17 +233,19 @@ const loader = new DefaultResourceLoader({
 await loader.reload();
 for (const skill of loader.getSkills().skills) skills.add(resolve(skill.filePath));
 const {session}=await createAgentSession({
-  cwd,agentDir:cwd,modelRuntime,model:modelRuntime.getModel(provider,cfg.model),
+  cwd,agentDir:cwd,modelRuntime,model,
   sessionManager:manager,settingsManager:settings,resourceLoader:loader,
-  tools:["read","codemode","tool_search",...cfg.tools.map(t=>t.name)],
-  excludeTools:["bash","powershell","write","edit","grep","find","ls"],
+  customTools:native,
+  // Only use SDK definitions with scoped operations. The stock local backends
+  // would access the account hosting the model, including via Codemode.
+  excludeTools:["read","bash","powershell","write","edit","grep","find","ls"]
+    .filter(name=>!native.some(t=>t.name===name)),
 });
 // A closed parent pipe revokes this session even during a silent model call.
 input.off("close",fail);
 const abort = () => { void session.abort().finally(fail); };
 input.once("close",abort);
 await session.bindExtensions({onError:fail});
-session.setActiveToolsByName(loadout(cfg.active));
 try {
   if (cfg.resume) {
     await session.sendCustomMessage({customType:"dbfox",content:cfg.prompt,display:false},{triggerTurn:true});

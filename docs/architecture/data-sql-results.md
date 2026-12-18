@@ -1,10 +1,12 @@
 # Data、SQL 与结果链
 
+[Pi 与数据引擎互操作实测](../quality/pi-data-interop.md) 记录调用方式、计算位置及类型交换的选择。跨源绑定使用 `bounded-duckdb.v2`，由专用写连接只读挂载已核验的输入，拒绝残留 WAL，直接在 DuckDB 内合并。旧 v1 记录可读取，两版输出身份分离。模型 SQL 仍由独立的校验和只读执行链处理。
+
 > 文档类型：架构说明
 >
 > 状态：当前
 >
-> 最后核验：2026-12-14
+> 最后核验：2026-12-17
 >
 > 代码边界：`dlcs/dbfox_data/`、`engine/representation.py`、`engine/api/agent_results.py`
 
@@ -32,6 +34,50 @@ Tool 只能从 `ExtensionToolRunContext` 读取已授权资源。多个数据库
 Catalog 是可重建的派生缓存，必须绑定 connection/resource generation。反射提交在同一事务中核对来源版本；配置换源或恢复后使缓存失效，旧反射不能覆盖新来源。Data 私有 schema v5 仅清理无法证明来源的旧目录缓存，保留连接、资源、结果与备份。Workbench 目录请求和树状态也按来源版本隔离，同源刷新保留进行中的加载。
 
 `catalog_overview` 和项目 Workbench 的 `catalog.overview` 同时返回资源代次及支持的操作。数据库与已准备的 DuckDB 数据集支持 SQL、Schema 检视、表格读取和结果导出。原始 Excel 通过 `workbook_inspect` 声明范围检视和准备数据集，以原附件 ID 和内容摘要识别。完成 `workbook_prepare` 才会获得可查询的 DuckDB 资源及独立代次。能力描述用于选择现有工具，具体操作仍按本次授权、来源版本和执行策略准入。产品分析路径只读，数据库连接配置中的读写标记不授予写入能力。 [数据源本地验证](../roadmap/evidence/data-01.md)
+
+### Pi 如何探索陌生数据
+
+授权资源目录给出本轮允许访问的来源。先按目的区分已知线索和未知结构。已知术语可直接检索，未知结构可从概览、表清单或项目资料开始。不要为了探索而把全部结构、业务行和历史结果加入提示词。[Pi 扩展](https://docs.pi.dev/latest/extensions)将 Data 工具注册到同一会话。未直接声明的可用工具可用 tool_search 加载，或在 [Codemode](https://docs.pi.dev/latest/codemode) 中通过 searchTools 发现。Data 工具通过 structuredContent 交给脚本有界观察对象。直接检查 status 后处理 facts，无需再次解析 JSON。检索返回唯一直接路径的 sql_validate_input 时可在脚本内复核并原样传递。只向模型交回有用的差异、待证实的假设和引用。详见[原生工具加载与恢复](../quality/pi-harness.md)。
+
+| 需要判断的问题 | 可组合操作 | 保留的限制 |
+| --- | --- | --- |
+| 数据在哪里 | catalog_overview 查覆盖，schema_list 分页，schema_search 一次对一至四个概念检索。schema_search 和 schema_discover 可用 distinct_tables 按查询保留每表最强命中，并提示可能的英文单复数变体 | 默认检索保留同表多列。修订号为零时先刷新数据库目录。按来源分别比较，分数只用于批内排序 |
+| 对象如何关联 | 根据匹配列、主键和最多三跳的外键路径找桥表，用 schema_inspect 检查实时结构、入边、出边和已确认知识 | verified 表示目录声明。方向始终从引用表指向被引用表。同名同类型仅是线索。共享父表、平行角色及多条最短路径需要区分 |
+| 一行代表什么 | sql_validate 的 profile.left 指定 table 和有序 columns。只给左侧可测复合键缺失、去重和重复。加 right 检查同一来源两侧的匹配行、未匹配行、连接行数和[双向键覆盖与放大](../quality/key-coverage.md) | 等值连接按列位置配对。含空值的元组计入未匹配行。many_to_many_keys 按左键统计。行覆盖率不证明业务含义。[历史键画像](../quality/query-context.md)只提示曾经检验的列组 |
+| 值如何编码 | 单侧 profile 加 top_k 可取最常见的一至二十个联合取值。k0、k1 等对应输入列，freq 计组内行数，total_rows 和 total_groups 是截取前分母，含空值组 | 返回真实值，仅按任务需要调用。空表没有分组行。大表全量聚合可能昂贵，限定范围时改用带过滤条件的只读查询。已有结果可用 result_profile 看样本 |
+
+profile 与 sql 二选一。键名必须精确解析到当前目录。复用已有 SQLGlot 标识符引用、TrustGate 和 EXPLAIN，后续 sql_execute_readonly 只接受不可变校验 Artifact。两个键分别聚合后计算连接基数，减少明细展开。跨库仍使用受控的数据集计算，Pi 中的候选比较无需把两库原始行交给模型。已准备文件的 main.data、来源列和显示名通过同一检索入口发现。
+
+**上下文与失效。** 目录检索和实时检查携带来源、资源代次和目录修订。实时检查先核对完整结构和获准分享的知识，再按字节分配各目标的观察空间。section_counts 是各部分总数，next_cursor 只续读一个目标。再检查时对完整结构与来源计算指纹，变化则要求重读。分页仍需重新反射，不提供跨请求事务快照。额外说明超出预算时在 omitted_context 列出省略项。数据值、注释及附件内容均按不可信输入处理。
+
+**选择与成本。** 旧系统中值得保留的边界包括连接授权、实时反射、人工确认和撤回、不可变查询及可重用结果。参考 [CHESS](https://arxiv.org/abs/2405.16755) 对检索与结构筛选的分工，采用元数据先召回、原文校验、局部关系扩展、按需测量。数据库目录复用 [SQLite FTS5](https://www.sqlite.org/fts5.html) 的倒排检索，对名称和注释构造一至三字符片段以支持短中文词和带分隔符的标识符。常见短词仍会命中很多对象。首次回填和刷新增加写入、空间及锁占用。已确认别名由原知识生命周期控制。当前证据不足以支持新增嵌入模型、外部检索服务、全库值索引或独立 Agent 循环。没有新增第三方依赖。
+
+**升级。** Data 自有 state.sqlite3 从版本 6 升至 7，事务内重建外键表并保留旧列对。[SQLAlchemy Inspector](https://docs.sqlalchemy.org/en/20/core/reflection.html) 的外键序号仅在本次反射的引用表内有效。旧记录没有分组，检索提示刷新后恢复路径，不猜测组合。刷新会按原合同改变目录修订并使旧知识待复核。升级前应保留一致备份，旧版无法打开版本 7。回滚需恢复升级前的状态库。索引随目录替换而更新，不写源库。复验见[实际数据对照](../quality/data-discovery.md)和[升级与分页回归](../../verification/tests/system/test_catalog_navigation.py)。
+
+### 跨来源发现和后续认知
+
+Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/skills/data-exploration/SKILL.md)。Skill 通过已有 [Pi Skills](https://docs.pi.dev/latest/skills) 目录发布，内容适用于数据库、附件和数据集。通用方法包括限定列检查、按目标续读、冲突消解和组合统计。数据库操作仍由各自的工具决定授权和执行范围。程序示例在 Codemode 内复用 Pi 提供的工具，Python 仍通过已授权工作目录和有类型的数据交换进入分析。
+
+`schema_discover` 对二至八个明确选择的来源比较一组线索。每个来源保留自己的代次、修订、字段类型和检索理由，结果中的 query 对应输入 queries 的零基下标。每条查询每源最多取四项。轮流从不同线索选表，每源最多六表、合计最多二十四表。跨来源路径最多六条。来源 ID、schema、表名三部分共同标识端点。检索前后核对目录修订和人工知识变化，已准备文件核对当前句柄。某一来源失效会拒绝整批。核对的是本地目录状态，未在多个业务库上形成一致读快照。发现阶段不会自动拉取业务行或试运行跨库连接。
+
+跨来源测量复用 [会话数据计算](../quality/dataset-compute.md) 的 SQLGlot 名称解析、DuckDB 类型化输入和现有资源授权。Pi 调用 `dataset_compose` 显式选择同会话二至四个文件或捕获窗口。按顺序映射为 s1 到 s4，接受使用全部输入的 SELECT 或两个窗口的有序键列。后者复用同库聚合，要求对应列类型一致。按窗口计算，空键计入未匹配行。保留原始类型有助于避免将文本编号 0007 与数值 7 隐式合并。手写 SQL 仍要自行核对转换、时间基准和粒度。
+
+绑定阶段只冻结输入。用返回的 database_id 调用 `sql_validate(prepared=true)`，重新解析输入与版本，复编译并核对 SQL 摘要，再走原有安全检查、Artifact 和只读执行。这样 Pi 无需传回展开的内部字段和长 SQL。未新增执行器、依赖、迁移或并行目录。代价是需要复制有界窗口和复编译，沿用计算引擎的行数、列数、单元格、字节与语法树预算。长复合键或宽表可能超过预算，可先投影必要列。跨库捕获时刻可能不同。
+
+采用两种有不同可信度和失效方式的历史信息。
+
+- **同会话内的查询线索**。参考 [OpenMetadata 的使用关系](https://docs.open-metadata.org/v1.12.x/how-to-guides/data-discovery/discover)及 [DataHub 的 SQL 解析](https://github.com/datahub-project/datahub/blob/master/docs/lineage/sql_parsing.md)，[QueryContext](../../dlcs/dbfox_data/backend/query_context.py) 从内核已授权的近期 Artifact 中匹配完成运行的查询和执行结果，核对来源、版本和查询指纹。使用 SQLGlot 的作用域解析提取直接物理表、等值连接和分组。最多保留三组不同结构和 2,200 字符的条目。省略表达式、谓词值和业务行，保留可回查的结果引用。不会把 CTE 名当成物理表，也不从校验成功推导已执行。旧查询只提供探索方向。没有建立第二份历史库。
+- **项目内明确共享的解释**。通过现有 catalog.review 操作可用 project: 前缀声明非内置实体，如 `project:station`。草案须由人确认并同意分享。两侧实体和键角色集合一致时，即使列名无共同字面，也可以按角色生成候选。键类型、单位、时间基准、粒度和适用范围不同会在路径中标出。候选保留两侧术语和修订。必须实时检查完整解释并验证值域。撤回或过期后不再用它产生候选。Agent 无权自行确认事实。
+
+关联判断参考 [MetricFlow 的实体图](https://docs.getdbt.com/docs/build/join-logic) 和 [RAT-SQL](https://aclanthology.org/2020.acl-main.677/) 对关系的显式处理。项目不要求先建立完整语义层。语义角色、完整主键、角色前缀和桥表是不同来源的线索，不能只靠匹配覆盖率确认身份。跨来源推断始终标记为未验证。实测与边界见[关联实验](../quality/schema-linking.md)。
+
+### 研究结果如何影响工具设计
+
+[Spider 2.0](https://arxiv.org/abs/2411.07763) 把企业级数据任务放在复杂目录和多步工作流中考察。这里分别测目录候选质量、匿名结构下的工具组合和模型独立选择工具的能力，避免用任一层结果替代最终任务完成率。
+
+1. [目录实验](../quality/catalog-retrieval.md)对比整表文档 BM25、拆词 BM25、字符 TF-IDF 和本地对象级检索。[跨语言复测](../quality/catalog-hybrid.md)比较了多语向量与按表召回。刷新时在同一事务中只为新增或名称、注释变动的对象重建 FTS5 词项。列属性、外键、目录代次仍完整刷新，每次清除本库旧修订的别名。多词检索尾延迟仍高。
+2. [原生 Pi 实验](../quality/data-discovery.md)从未知表开始组合检索和键测量，再通过新一轮输入加载 Skill，使用历史线索并发现另一来源的异名列。程序由脚本提供，验证工具和上下文合同。
+3. [真实模型实验](../quality/pi-data-model.md)发现可空对象引用容易被本机小模型写成 JSON 字符串。现在用 Pydantic 的 WithJsonSchema 从同一份输入类型展开 profile、left 和 right 的对象声明，省略未用参数。拒绝字符串化对象。多概念查询只返回一条直接路径时，可给出 sql_validate_input 草案。是否选择这条关系、是否值得全量聚合仍由任务决定。最终结果须通过既有执行和引用检查。实测专业链路仍有成本及交付稳定性问题。
 
 ### 对话中的表格文件
 
@@ -140,7 +186,7 @@ SQLite 备份和恢复的复制、完整性校验、checksum 共用 60 秒操作
 | package contributions | `dlcs/dbfox_data/backend/contributions.py` |
 | durable domain state | `dlcs/dbfox_data/backend/store.py` |
 | connection/resource | `connection.py`、`database_selection.py`、`resource_kind.py` |
-| Catalog | `catalog_reflection.py`、`catalog_tools.py`、`inventory.py` |
+| Catalog | `catalog_reflection.py`、`catalog_index.py`、`catalog_graph.py`、`catalog_tools.py`、`inventory.py`、`key_profile.py` |
 | validation/execution | `tools.py`、`sql_admission.py`、`backend/sql/` |
 | Result/Snapshot 与 DataFrame | `result_tool.py`、`result_view.py`、`dataset_materialization.py`、`result_analysis.py`、`backend/sql/sql_backed_view.py` |
 | backup | `backup.py` |

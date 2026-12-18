@@ -151,8 +151,13 @@ class AnalysisContract(_Model):
         return members <= roles
 
 
+def _known_entity(entity: str) -> bool:
+    # Keep the packaged dictionary closed. A reviewer can explicitly define a project-local term.
+    return bool(re.fullmatch(r"project:[\w.-]+", entity)) or entity in vocabulary()["entities"]
+
+
 class Definition(_Model):
-    entity: Word
+    entity: Word = Field(description="Packaged entity or project:<local entity> for other domains.")
     aliases: list[Word] = Field(default_factory=list, max_length=6)
     grain: Note
     meaning: Note
@@ -167,7 +172,7 @@ class Definition(_Model):
 
     @model_validator(mode="after")
     def check(self):
-        if (self.entity not in vocabulary()["entities"] or len(set(self.keys)) != len(self.keys)
+        if (not _known_entity(self.entity) or len(set(self.keys)) != len(self.keys)
                 or not set(self.keys) <= set(self.fields.values())):
             raise ValueError("Unknown entity, duplicate key, or key outside mapped columns.")
         if self.analysis and not self.analysis.uses_only(set(self.fields)):
@@ -235,8 +240,8 @@ class PortfolioInput(_Model):
 
     @model_validator(mode="after")
     def known_entities(self):
-        if not set(self.entities) <= set(vocabulary()["entities"]):
-            raise ValueError("Unknown commerce entity filter.")
+        if not all(map(_known_entity, self.entities)):
+            raise ValueError("Unknown catalog entity filter.")
         return self
 
 
@@ -282,15 +287,21 @@ def _event(row, active, carried_from=None):
 _MATCH = "database_id=? AND source_version=? AND catalog_revision=? AND table_id=?"
 
 
-def _shape_digest(db, table_id):
+def _shape_digest(db: sqlite3.Connection, table_id: str) -> str:
     # Comments, row estimates, and source contents can change independently of
     # schema shape. A shape match only permits human re-review, never auto-share.
     table = db.execute("SELECT object_type FROM catalog_tables WHERE id=?", (table_id,)).fetchone()
     columns = db.execute("""SELECT column_name,data_type,column_type,is_nullable,is_primary_key,
         is_foreign_key FROM catalog_columns WHERE table_id=? ORDER BY ordinal_position,column_name""", (table_id,))
-    foreign = db.execute("""SELECT column_name,referenced_schema,referenced_table,referenced_column
-        FROM catalog_foreign_keys WHERE table_id=? ORDER BY 1,2,3,4""", (table_id,))
-    payload = (table[0], [tuple(row) for row in columns], [tuple(row) for row in foreign])
+    # Reflection order may change. Hash whole constraints, preserving repeated
+    # pairs shared by two roles. A legacy ungrouped inventory cannot certify
+    # that a later grouped inventory has the same shape.
+    groups: dict[int | None, list[tuple]] = {}
+    for row in db.execute("""SELECT constraint_index,column_name,referenced_schema,
+            referenced_table,referenced_column FROM catalog_foreign_keys WHERE table_id=?""", (table_id,)):
+        groups.setdefault(row[0], []).append(tuple(row[1:]))
+    foreign = sorted((index is None, sorted(pairs)) for index, pairs in groups.items())
+    payload = (table[0], [tuple(row) for row in columns], foreign)
     return sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -313,6 +324,7 @@ def _review(db, target: Review, project, *, carried_from=None):
             raise _error()
         body = Definition.model_validate_json(previous["body"])
         status = "confirmed" if target.action == "confirm" else "withdrawn"
+    assert body is not None  # Enforced by Review.transition for proposals.
     expires = body.expires_on.isoformat() if body.expires_on else "9999-12-31"
     if status != "withdrawn":
         columns = {r[0] for r in db.execute(
@@ -336,7 +348,8 @@ def _review(db, target: Review, project, *, carried_from=None):
     db.execute("INSERT INTO catalog_claim_bindings_v1(seq,shape_sha256,carried_from) VALUES(?,?,?)",
                (seq, _shape_digest(db, target.table_id), carried_from))
     if status == "confirmed":
-        aliases = vocabulary()["entities"][body.entity]["aliases"]
+        aliases = ([body.entity.removeprefix("project:")] if body.entity.startswith("project:")
+                   else vocabulary()["entities"][body.entity]["aliases"])
         terms = {term, body.entity, *aliases, *body.fields, *body.aliases}
         db.executemany("INSERT INTO catalog_terms_v1 (table_id,seq,alias,expires) VALUES (?,?,?,?)",
                        [(target.table_id, seq, a, expires) for a in sorted({_fold(t) for t in terms})])
@@ -482,7 +495,7 @@ def _alias_spans(query):
     return list(found.items())
 
 
-def rank_with_aliases(db, database_id, query, rows, limit, alias_score):
+def rank_with_aliases(db, database_id, query, rows, limit, alias_score, *, distinct_tables=False):
     """Confirm matches by indexed alias lookup; do not search raw definitions."""
     matches = db.execute("""
         SELECT t.schema_name,t.table_name,MAX(CAST(json_extract(q.value,'$[1]') AS INTEGER)) AS tier,
@@ -511,7 +524,37 @@ def rank_with_aliases(db, database_id, query, rows, limit, alias_score):
         item["score"] = max(item["score"], float(score))
         item["reasons"].append("confirmed_alias_hint" if exact else "confirmed_alias_phrase_hint")
         item["matched_fields"].append("catalog_alias")
-    return sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"]))[:limit]
+    ranked = sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"]))
+    if distinct_tables:
+        # Alias and column evidence can compete for the same physical relation.
+        winners = {}
+        for item in ranked:
+            winners.setdefault((item["schema_name"], item["table_name"]), item)
+        ranked = list(winners.values())
+    return ranked[:limit]
+
+def active_reviews(db, database_id, version, revision, table_id):
+    """Only terms still shared for this exact inventory may participate in discovery."""
+    return db.execute(f"""
+        SELECT c.* FROM catalog_claims_v1 c WHERE {_MATCH} AND status='confirmed'
+        AND EXISTS(SELECT 1 FROM catalog_terms_v1 a WHERE a.table_id=c.table_id
+            AND a.seq=c.seq AND a.expires>?)
+        ORDER BY c.seq DESC LIMIT 5
+    """, (database_id, version, revision, table_id, _today())).fetchall()
+
+
+def reviewed_keys(db, database_id, version, revision, table_id):
+    keys = []
+    for row in active_reviews(db, database_id, version, revision, table_id):
+        definition = Definition.model_validate_json(row["body"])
+        roles = {role: column for role, column in definition.fields.items() if column in definition.keys}
+        if len(roles) == len(definition.keys) and set(roles.values()) == set(definition.keys):
+            keys.append({"entity": definition.entity, "roles": roles, "term": row["term"],
+                         "revision": row["revision"], "unit": definition.unit, "time_basis": definition.time_basis,
+                         "grain": definition.grain, "applies_when": definition.applies_when,
+                         "analysis": definition.analysis})
+    return keys
+
 
 def inspected_knowledge(store, handle, revision, tables):
     """Recheck the registered shape against live inspection, never against a name alone."""
@@ -530,12 +573,7 @@ def inspected_knowledge(store, handle, revision, tables):
             scope = _Scope(database_id=handle.id, resource_version=handle.scope_version,
                            catalog_revision=revision, table_id=row["id"])
             _scope(db, scope, handle.project_id)
-            entries = db.execute(f"""
-                SELECT c.* FROM catalog_claims_v1 c WHERE {_MATCH}
-                AND EXISTS(SELECT 1 FROM catalog_terms_v1 a WHERE a.table_id=c.table_id
-                    AND a.seq=c.seq AND a.expires>?)
-                ORDER BY c.seq DESC LIMIT 5
-            """, (handle.id, handle.scope_version, revision, row["id"], _today())).fetchall()
+            entries = active_reviews(db, handle.id, handle.scope_version, revision, row["id"])
             if not entries:
                 continue
             columns = db.execute("""SELECT column_name,data_type,is_nullable,is_primary_key

@@ -105,7 +105,7 @@ def api_local_model_status(request: Request) -> LocalModelStatus:
         model=profile.model_name if profile else None,
         models_dir=str(profile.models_dir) if profile else None,
         model_size_bytes=profile.model_size_bytes if profile else None,
-        context_length=profile.context_length if profile else None,
+        context_length=(model.loaded_context or profile.context_length) if profile else None,
         error_code=error,
         error_message=fixed_error_detail(error)["message"] if error else None,
     )
@@ -124,7 +124,7 @@ def api_local_model_test(request: Request) -> LocalModelTestResponse:
         client, _ = get_llm_http_clients(endpoint=endpoint, timeout=120)
         response = client.post(endpoint.api_base.rstrip("/") + "/responses", json={
             "model": profile.model_name, "input": "只用中文回复：本地模型已就绪",
-            "max_output_tokens": 64, "store": False, "think": False,
+            "store": False,
         })
         response.raise_for_status()
         if not any(part.get("text") for item in response.json()["output"] for part in item.get("content", [])):

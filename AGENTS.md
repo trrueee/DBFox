@@ -7,6 +7,12 @@ React 工作区通过带短期令牌的 HTTP/SSE 访问 Sidecar。修改前先�
 [`CONTRIBUTING.md`](CONTRIBUTING.md)；功能→代码→测试索引见
 [`docs/architecture/implementation-map.md`](docs/architecture/implementation-map.md)。
 
+## 桌面 Pi 接入
+
+生产入口见 [Pi Harness](docs/quality/pi-harness.md)。保护上游 Pi 的原生机制，主动简化 DBFox 的接入层。模型注册与能力、推理、上下文和压缩、会话树、工具调度、执行循环及自然结束交给 Pi。专业数据能力优先使用 Pi Tools、Extensions、Skills、Codemode。保留数据授权、凭据隔离、安全执行、证据、产品交互和持久化职责。
+
+新增控制前核对锁定 SDK、推理服务实际能力和用户显式配置。没有明确安全或产品合同依据时，不设置窗口、输出、推理强度、轮次、工具次数或收尾限制。历史 Python 循环和实验参数仅用于验证。升级 Pi 时复验原生默认值、模型能力传递、权限拒绝、取消、恢复及证据归属。
+
 ## 规划任务
 
 按[产品目标](docs/roadmap/goals.md)、[实施路线](docs/roadmap/roadmap.md)和

@@ -6,11 +6,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 from .contracts import FileDatasetSource
+from .tool_contracts import KeyProfile
 
 SQL_ARTIFACT_TYPE = "dbfox.data.sql"
 SAFETY_ARTIFACT_TYPE = "dbfox.data.safety"
 RESULT_VIEW_ARTIFACT_TYPE = "dbfox.data.result_view"
 SNAPSHOT_ARTIFACT_TYPE = "dbfox.data.snapshot"
+
+
+class CatalogProfile(KeyProfile):
+    """Catalog binding of a generated aggregate, never an execution input."""
+
+    catalog_revision: int = Field(alias="catalogRevision", ge=1, strict=True)
 
 
 class SqlArtifactPayload(BaseModel):
@@ -22,6 +29,9 @@ class SqlArtifactPayload(BaseModel):
     query_fingerprint: str = Field(alias="queryFingerprint")
     parameters: dict[str, JsonValue] = Field(default_factory=dict)
     source: FileDatasetSource | None = None
+    key_profile: CatalogProfile | None = Field(
+        alias="keyProfile", default=None, exclude_if=lambda value: value is None,
+    )
 
 
 class SafetyArtifactPayload(BaseModel):

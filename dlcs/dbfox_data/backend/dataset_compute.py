@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from sys import getsizeof
 from typing import Literal
 
 import duckdb
@@ -12,6 +11,8 @@ from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import build_scope, Scope
 
 from dbfox_dlc_api import (
+    BaseTool, ExtensionToolRunContext, ToolExecutionSpec, ToolInputModel, ToolObservationProjection,
+    ToolOutputModel, ToolPolicy, ToolPresentation, ToolResourceRequirement, ToolSemanticSpec,
     BaseModel, ConfigDict, DlcOperationError, DlcOperationSpec, Field,
     RequestedResourceRef, ResourceScopeRef, ToolInputError,
 )
@@ -22,12 +23,15 @@ from .contracts import (
     ManagedDatasetSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
 )
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
-from .dataset_materialization import _capture, publish_capture
+from .dataset_materialization import capture_schema, publish_dataset, snapshot_writer
+from .database_selection import select_database
+from .key_profile import dataset_profile_sql
+from .tool_contracts import Identifier, KeyProfile, ProfileKey
 from .resource_kind import DATABASE_RESOURCE_KIND as DATABASE
 from .sql.guardrail import guardrail_check
 from .sql.readonly_query import parse_single_readonly_query
 from .sql.result_limits import MAX_ROWS
-from .workbook_query import open_workbook_query, validate_workbook_query
+from .workbook_query import validate_workbook_query
 
 
 class _Request(BaseModel):
@@ -231,37 +235,48 @@ def _compile(program, aliases, handles):
     return compiled, sha256(guard["safeSql"].encode()).hexdigest()
 
 
-def _pack(handles, checkpoint):
-    """Sparse typed union of full frozen input windows; never a join or schema guess."""
+def _stage_bundle(path, handles, checkpoint):
+    """Copy immutable typed windows in DuckDB. No model SQL or Python row conversion."""
     columns = [WorkbookColumn(name="input_index", type="INTEGER", source_column=None)]
-    rows = []
-    total = 0
     width = 1 + sum(len(parent.columns) for parent in handles)
     count = sum(parent.row_count for parent in handles)
     if width > MAX_DATASET_COLUMNS or count > MAX_DATASET_ROWS or count * width > MAX_DATASET_CELLS:
         _deny("COMPUTE_INPUT_LIMIT")
-    for i, parent in enumerate(handles):
-        checkpoint()
-        # Only a server-constant projection over a hash-checked, read-only file.
-        with open_workbook_query(parent) as db:
-            fields, records = _capture(db.execute("SELECT * FROM main.data"), "duckdb", checkpoint)
-        extra = 0 if isinstance(parent.source, ManagedDatasetSource) else 1
-        if (len(records) != parent.row_count or len(fields) != len(parent.columns) + extra
-                or [(c.name, c.type) for c in fields[:len(parent.columns)]]
-                != [(c.name, c.type) for c in parent.columns]
-                or (extra and fields[-1].name != "__source_row")):
-            _deny("COMPUTE_INPUT_CHANGED")
-        start = len(columns)
-        columns.extend(WorkbookColumn(name=f"v{i}_{j}", type=col.type, source_column=None)
-                       for j, col in enumerate(parent.columns))
-        for record in records:
+    # Reserve a 16-byte slot plus validity per cell, including padded nulls.
+    # Also charge the uncompressed variable payload before writing anything.
+    total = count * width * 17
+    selections = []
+    with snapshot_writer(path, checkpoint, inputs=handles) as db:
+        for i, parent in enumerate(handles):
             checkpoint()
-            row = ((i,) + (None,) * (start - 1) + record[:len(parent.columns)] + (None,) * (width - len(columns)))
-            total += getsizeof(row) + sum(getsizeof(v) for v in record)
+            table = f"src{i}.main.data"
+            description = db.execute(f"SELECT * FROM {table} LIMIT 0").description
+            names, types = capture_schema(description, "duckdb")
+            extra = [] if isinstance(parent.source, ManagedDatasetSource) else ["__source_row"]
+            if (names != [c.name for c in parent.columns] + extra
+                    or types[:len(parent.columns)] != [c.type for c in parent.columns]):
+                _deny("COMPUTE_INPUT_CHANGED")
+            fields = [f"{i} AS input_index"]
+            sizes = ["COUNT(*)"]
+            for j, col in enumerate(parent.columns):
+                quoted = '"' + col.name.replace('"', '""') + '"'
+                name = f"v{i}_{j}"
+                fields.append(f"{quoted} AS {name}")
+                columns.append(WorkbookColumn(name=name, type=col.type, source_column=None))
+                if col.type == "VARCHAR":
+                    sizes.append(f"SUM(strlen({quoted}))")
+                elif col.type == "BLOB":
+                    sizes.append(f"SUM(octet_length({quoted}))")
+            actual, *payloads = db.execute(f"SELECT {', '.join(sizes)} FROM {table}").fetchone()
+            if actual != parent.row_count:
+                _deny("COMPUTE_INPUT_CHANGED")
+            total += sum(size or 0 for size in payloads)
             if total > MAX_DATASET_BYTES:
                 _deny("COMPUTE_INPUT_LIMIT")
-            rows.append(row)
-    return tuple(columns), rows
+            selections.append(f"SELECT {', '.join(fields)} FROM {table}")
+        checkpoint()
+        db.execute("CREATE TABLE main.data AS " + " UNION ALL BY NAME ".join(selections))
+    return tuple(columns), count
 
 
 def prepare_compute_bundle(store, data, handles, *, cancelled):
@@ -280,7 +295,7 @@ def prepare_compute_bundle(store, data, handles, *, cancelled):
         _deny("COMPUTE_INPUT_UNAVAILABLE")
     sql, fingerprint = _compile(data.program, aliases, handles)
     source = ComputeBundleSource(
-        language="sql", policy="bounded-duckdb.v1",
+        language="sql", policy="bounded-duckdb.v2",
         program_sha256=sha256(data.program.encode()).hexdigest(), executed_sha256=fingerprint,
         duckdb_version=duckdb.__version__, sqlglot_version=sqlglot.__version__,
         inputs=tuple(ComputeInputBinding(
@@ -288,13 +303,97 @@ def prepare_compute_bundle(store, data, handles, *, cancelled):
             input_rows=h.row_count, input_sha256=h.file_sha256,
         ) for alias, h in zip(aliases, handles, strict=True)),
     )
-    bundle = publish_capture(
+    bundle = publish_dataset(
         store, source, identity=source.output_version(*owner),
         project_id=owner[0], session_id=owner[1], label="多源输入",
-        capture=lambda checkpoint: _pack(handles, checkpoint), cancelled=cancelled,
+        stage=lambda path, checkpoint: _stage_bundle(path, handles, checkpoint), cancelled=cancelled,
         compute_program=data.program,
     )
     return bundle, sql
+
+
+def bound_program(store, ref):
+    try:
+        bundle = store.resolve(ref)
+        if (not isinstance(bundle, FileDatasetHandle) or not isinstance(bundle.source, ComputeBundleSource)
+                or not bundle.compute_program):
+            raise ValueError
+        inputs = bundle.source.inputs
+        sql, fingerprint = _compile(bundle.compute_program, [item.alias for item in inputs],
+                                    [store.resolve(item.resource) for item in inputs])
+        if fingerprint != bundle.source.executed_sha256:
+            raise ValueError
+        return sql, fingerprint
+    except (DlcOperationError, KeyError, ValueError, OSError, RecursionError, SqlglotError) as exc:
+        raise ToolInputError("Use a current dataset_compose output ID with its original inputs.") from exc
+
+
+class ComposeInput(ToolInputModel):
+    database_ids: list[Identifier] = Field(min_length=2, max_length=4)
+    sql: str | None = Field(default=None, min_length=1, max_length=8192)
+    left_columns: list[Identifier] | None = Field(default=None, min_length=1, max_length=8)
+    right_columns: list[Identifier] | None = Field(default=None, min_length=1, max_length=8)
+
+
+class ComposeOutput(ToolOutputModel):
+    database_id: str
+    resource_version: str
+    inputs: tuple[NamedInput, ...]
+    input_rows: list[int]
+
+
+class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
+    name = "dataset_compose"
+    group = "query"
+    description = (
+        "Bind 2-4 distinct prepared file or dataset_materialize IDs from this session, in order as s1,s2,... "
+        "Supply left_columns and right_columns for two-input key overlap and fanout, OR one DuckDB SELECT "
+        "using every alias. Only captured rows are compared. No query runs here. Pass the returned database_id "
+        "to sql_validate with prepared=true, then sql_execute_readonly."
+    )
+    input_model = ComposeInput
+    output_model = ComposeOutput
+    policy = ToolPolicy(risk_level="safe")
+    execution = ToolExecutionSpec(
+        backend="isolated_process", timeout_seconds=45, recovery="retry_safe",
+        capabilities=("filesystem_read", "filesystem_write"),
+        required_resources=(ToolResourceRequirement(kind=DATABASE, selector_field="database_ids"),),
+    )
+    semantics = ToolSemanticSpec(produces=("dbfox.data.dataset",))
+    presentation = ToolPresentation(title="绑定跨来源查询输入", category="query")
+
+    def __init__(self, store):
+        self._store = store
+
+    def run(self, tool_input: ComposeInput, context: ExtensionToolRunContext) -> ComposeOutput:
+        parents = []
+        for uid in tool_input.database_ids:
+            ref, handle = select_database(context, uid)
+            if not isinstance(handle, FileDatasetHandle) or handle.id != ref.id or handle.scope_version != ref.version:
+                raise ToolInputError("Use authorized prepared files or materialized snapshots.")
+            parents.append(handle)
+        program = tool_input.sql
+        left, right = tool_input.left_columns, tool_input.right_columns
+        try:
+            if program is None and left and right:
+                program = dataset_profile_sql(parents, KeyProfile(
+                    left=ProfileKey(table="s1", columns=left), right=ProfileKey(table="s2", columns=right)))
+            elif not program or left or right:
+                raise ToolInputError("Supply SQL alone or both ordered key lists.")
+            request = ComputeRequest(inputs=tuple(
+                NamedInput(alias=f"s{i}", database_id=h.id, resource_version=h.scope_version)
+                for i, h in enumerate(parents, 1)
+            ), program=program, language="sql")
+            bundle, _ = prepare_compute_bundle(self._store, request, parents, cancelled=context.is_cancelled)
+        except (DlcOperationError, ValueError, KeyError, OSError, RecursionError, SqlglotError, duckdb.Error) as exc:
+            raise ToolInputError("Check input scope, dataset limits, keys and SELECT references to s1,s2,...") from exc
+        return ComposeOutput(database_id=bundle.id, resource_version=bundle.scope_version,
+                             inputs=request.inputs, input_rows=[h.row_count for h in parents])
+
+    def project_observation(self, *, status, output, artifacts):
+        if status != "success":
+            return ToolObservationProjection(summary="多源输入绑定失败。")
+        return ToolObservationProjection(summary="已绑定输入窗口，待 sql_validate(prepared=true) 校验。", facts=output)
 
 
 def compute_operations(store):

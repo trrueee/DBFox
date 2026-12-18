@@ -190,3 +190,47 @@ def test_provider_backoff_honors_retry_after(monkeypatch: pytest.MonkeyPatch) ->
     control.wait_for_provider_retry(3)
 
     assert sum(sleeps) == pytest.approx(3)
+
+
+def test_no_total_deadline_keeps_cancellation_lease_and_explicit_usage_budget():
+    run = _run(started_at=datetime(2000, 1, 1, tzinfo=UTC))
+    cancelled = lost = False
+    control = RunControl(run=run, limits=RunLimits(token_budget=20),
+                         cancellation_probe=lambda: cancelled, lease_lost_probe=lambda: lost)
+    control.checkpoint()
+    with pytest.raises(RunControlError) as raised:
+        control.charge_usage({"total_tokens": 21}, pricing=None)
+    assert raised.value.code == "AGENT_TOKEN_BUDGET"
+    cancelled = True
+    with pytest.raises(RunCancellationRequested):
+        control.checkpoint()
+    lost = True
+    with pytest.raises(RunLeaseLost):
+        control.checkpoint()
+    with pytest.raises(RunControlError) as timed_out:
+        RunControl(run=run, limits=RunLimits(timeout_seconds=900), cancellation_probe=lambda: False).checkpoint()
+    assert timed_out.value.code == "AGENT_DEADLINE_EXCEEDED"
+
+def test_session_without_deadline_still_passes_a_finite_timeout_to_each_tool():
+    from time import monotonic
+    from types import SimpleNamespace
+    from engine.tools.runtime.base import ToolExecutionSpec
+    from engine.tools.runtime.executor import ToolExecutor
+    from engine.tools.runtime.result import ToolResult
+
+    control = RunControl(run=_run(), limits=RunLimits(timeout_seconds=None), cancellation_probe=lambda: False)
+    tool = SimpleNamespace(name="probe", execution=ToolExecutionSpec(timeout_seconds=10))
+    executor = ToolExecutor()
+    deadlines = []
+
+    def probe(attempt):
+        deadlines.append(attempt.deadline)
+        return ToolResult(name=tool.name, status="success", output={}, latency_ms=0)
+
+    try:
+        start = monotonic()
+        result = executor.execute(tool=tool, scope_key="session", operation=probe, deadline=control.deadline)
+        assert result.status == "success"
+        assert start + 10 <= deadlines[0] <= monotonic() + 10
+    finally:
+        executor.close()

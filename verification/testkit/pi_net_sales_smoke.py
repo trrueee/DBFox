@@ -87,7 +87,8 @@ def verify(root: Path, server: ThreadingHTTPServer) -> None:
 
     profile = SimpleNamespace(model_name="fixture:local", model_digest="a" * 64,
                               context_length=32768, output_token_limit=4096)
-    local = SimpleNamespace(configured=True, require_profile=lambda: profile, close=lambda: None,
+    local = SimpleNamespace(configured=True, loaded_context=None, capabilities=None,
+                            require_profile=lambda: profile, close=lambda: None,
                             endpoint=lambda: SimpleNamespace(api_base=f"http://127.0.0.1:{server.server_port}/v1"))
     server.job_id = job.job_id
     server.unrelated = receipt["tables"]["mart_day"]["artifact_ids"][2]

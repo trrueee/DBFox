@@ -694,3 +694,19 @@ def test_text_without_phase_and_without_normal_finish_does_not_complete():
 
     assert decision.kind is CompletionKind.CONTINUE
     assert decision.missing == ["completed_answer"]
+
+
+def test_final_delivery_accepts_explained_failures_but_preserves_evidence_contracts():
+    from engine.agent.answer_requirements import AnswerRequirements
+
+    policy = _policy()
+    failed = ContextObservation(id="failed", tool_name="capability", status="rejected",
+                                summary="Access denied.", sequence=1)
+    context = _context(observations=[failed])
+    answer = _final("Access was denied. I could not read the source.")
+    assert policy.evaluate_delivery(context=context, model_result=answer).kind is CompletionKind.SYNTHESIZE
+    required = context.model_copy(update={"answer_requirements": AnswerRequirements(evidence="required")})
+    refusal = policy.evaluate_delivery(context=required, model_result=answer)
+    assert refusal.kind is CompletionKind.FAIL and refusal.missing == ["structured_evidence"]
+    forged = policy.evaluate_delivery(context=context, model_result=_final("Result {{cite:artifact_missing}}"))
+    assert forged.kind is CompletionKind.FAIL and forged.missing == ["valid_inline_evidence"]

@@ -11,14 +11,14 @@ from engine.llm.endpoint_policy import ResolvedLlmEndpoint
 from engine.llm.local_model import LocalModelProfile, ManagedLocalModel
 
 
-@pytest.mark.parametrize(("context", "output"), [(8192, 2048), (16384, 4096), (32768, 8192)])
-def test_local_output_reserve_supports_file_generation_and_smaller_existing_profiles(tmp_path, context, output):
+@pytest.mark.parametrize("context", [None, 4096, 16384, 32768, 1048576])
+def test_local_context_is_optional_and_does_not_set_an_output_budget(tmp_path, context):
     profile = LocalModelProfile(
         model_name="verification:local", model_digest="a" * 64, model_size_bytes=1,
         executable=tmp_path / "ollama.exe", models_dir=tmp_path, state_dir=tmp_path,
         scratch_dir=tmp_path, context_length=context,
     )
-    assert profile.output_token_limit == output
+    assert profile.context_length == context and profile.output_token_limit is None
 
 
 def test_pi_uses_installed_local_profile_and_rejects_changed_weights(tmp_path, monkeypatch):
@@ -36,7 +36,7 @@ def test_pi_uses_installed_local_profile_and_rejects_changed_weights(tmp_path, m
     monkeypatch.setattr(model, "endpoint", lambda: SimpleNamespace(api_base="http://127.0.0.1:10001/v1"))
     run = SimpleNamespace(request_json=json.dumps({"model_digest": profile.model_digest}), model_name=profile.model_name)
     target = provider(run, model)
-    assert target["context"] == 32768 and target["tokens"] == 8192
+    assert target["context"] == 32768 and target["tokens"] is None
     assert target["api"] == "openai-responses" and target["model"] == profile.model_name
     run.request_json = json.dumps({"model_digest": "b" * 64})
     with pytest.raises(LlmConfigurationError) as error:

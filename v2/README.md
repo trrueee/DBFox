@@ -1,6 +1,6 @@
 # DBFox V2 研发交接
 
-> 2026-12-16 起仅推进既有桌面产品的 [Pi Harness 替换](../docs/quality/pi-harness.md)。本目录保留先前探索，其他研发暂停。正式执行入口为 `engine/main.py`。
+> 2026-12-17 起基于既有桌面产品的 [Pi Harness](../docs/quality/pi-harness.md) 推进[专业数据交互](../docs/architecture/data-sql-results.md)。本目录保留先前探索，其他研发暂停。正式执行入口为 `engine/main.py`。
 
 > 文档类型：产品决策与研发交接
 >

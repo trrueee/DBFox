@@ -290,12 +290,15 @@ class DataCatalogReflector:
         foreign_keys: Iterable[ReflectedForeignKeyConstraint],
     ) -> list[ForeignKeyInventory]:
         result: list[ForeignKeyInventory] = []
-        for foreign_key in foreign_keys:
+        for index, foreign_key in enumerate(foreign_keys):
             constrained = foreign_key.get("constrained_columns") or []
             referred = foreign_key.get("referred_columns") or []
-            for local_column, remote_column in zip(constrained, referred, strict=False):
+            if len(constrained) != len(referred):
+                continue
+            for local_column, remote_column in zip(constrained, referred, strict=True):
                 result.append(
                     ForeignKeyInventory(
+                        constraint_index=index,
                         column_name=str(local_column),
                         referenced_schema=(
                             str(foreign_key["referred_schema"])
@@ -315,6 +318,7 @@ class DataCatalogReflector:
     ) -> list[OutgoingForeignKey]:
         return [
             OutgoingForeignKey(
+                constraint_index=item.constraint_index,
                 column=item.column_name,
                 references=ForeignKeyReference(
                     schema_name=item.referenced_schema,
@@ -338,7 +342,7 @@ class DataCatalogReflector:
         )
         incoming: list[IncomingForeignKey] = []
         for (source_schema, source_table), foreign_keys in all_foreign_keys.items():
-            for foreign_key in foreign_keys:
+            for index, foreign_key in enumerate(foreign_keys):
                 referred_schema = foreign_key.get("referred_schema") or source_schema
                 if (
                     str(foreign_key.get("referred_table") or "") != table_name
@@ -347,9 +351,12 @@ class DataCatalogReflector:
                     continue
                 constrained = foreign_key.get("constrained_columns") or []
                 referred = foreign_key.get("referred_columns") or []
-                for local_column, remote_column in zip(constrained, referred, strict=False):
+                if len(constrained) != len(referred):
+                    continue
+                for local_column, remote_column in zip(constrained, referred, strict=True):
                     incoming.append(
                         IncomingForeignKey(
+                            constraint_index=index,
                             schema_name=source_schema,
                             table=source_table,
                             column=str(local_column),

@@ -36,6 +36,8 @@ TERMINAL_RUN_STATUSES = frozenset(
 class RunLimits(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    # Turn, tool, repair and prompt limits belong to the historical Python loop.
+    # Pi owns those policies and never consumes these fields.
     max_turns: int = Field(default=24, ge=1, le=100)
     max_tool_invocations: int = Field(default=48, ge=1, le=200)
     max_repair_attempts: int = Field(default=4, ge=0, le=20)
@@ -44,7 +46,7 @@ class RunLimits(BaseModel):
     max_stalled_turns: int = Field(default=2, ge=1, le=10)
     finalization_turn_reserve: int = Field(default=3, ge=0, le=20)
     finalization_tool_reserve: int = Field(default=6, ge=0, le=40)
-    timeout_seconds: int = Field(default=900, ge=10, le=7200)
+    timeout_seconds: int | None = Field(default=None, gt=0)
     model_turn_timeout_seconds: int = Field(default=180, ge=10, le=900)
     model_request_timeout_seconds: int = Field(default=60, ge=1, le=300)
     model_first_event_timeout_seconds: int = Field(default=30, ge=1, le=300)

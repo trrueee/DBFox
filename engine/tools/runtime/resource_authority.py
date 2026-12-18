@@ -38,11 +38,20 @@ def bind_tool_invocation_resources(
     for requirement in tool.execution.required_resources:
         candidates = discovered_by_kind.get(requirement.kind, [])
         explicit = explicit_by_kind.get(requirement.kind, [])
-        selected_id = (
-            str(authorized_input.get(requirement.selector_field) or "").strip()
-            if requirement.selector_field is not None
-            else ""
-        )
+        selector = authorized_input.get(requirement.selector_field) if requirement.selector_field else None
+        # The tool's validated input may select several identities of the same kind.
+        # Never expand an empty/partial selection or fall back to ambient authority.
+        if isinstance(selector, list):
+            if (not selector or len(selector) > 8
+                    or any(not isinstance(item, str) or not item.strip() for item in selector)
+                    or len(set(selector)) != len(selector)):
+                raise ToolInputError("Select one to eight distinct resource IDs.")
+            current_refs = {item.id: item.to_scope_ref() for item in candidates}
+            if any(item not in current_refs for item in selector):
+                raise ToolInputError("A selected project resource is unavailable.")
+            bound.extend(current_refs[item] for item in selector)
+            continue
+        selected_id = str(selector or "").strip()
         if requirement.artifact_selector_field is not None:
             artifact_refs = tuple(
                 ref

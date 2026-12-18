@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from itertools import zip_longest
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -30,12 +31,12 @@ from .contracts import (
     ReconciledDatasetSource,
     ResultDatasetSource,
 )
-from . import catalog_knowledge
+from . import catalog_graph, catalog_index, catalog_knowledge
 from .inventory import SchemaInventory, SyncResult
 from .resource_kind import DATABASE_RESOURCE_KIND
 
 
-MAX_CATALOG_TOKENS = 32
+MAX_CATALOG_TOKENS = catalog_index.MAX_CATALOG_TOKENS
 _NETWORK_PROVIDERS = frozenset({"mysql", "postgresql"})
 _FILE_DATASET_ID = re.compile(r"(?:wb|tab|dataset)_[a-f0-9]{32}")
 _SNAPSHOT_FILE = re.compile(r"dataset_[a-f0-9]{32}(?:\.duckdb|\.[a-f0-9]{32}\.(?:tmp(?:\.wal)?|parquet))")
@@ -150,6 +151,22 @@ class StoredResultPage:
 class StoredBackup:
     record: BackupRecord
     file_name: str
+
+
+def current_catalog_revision(connection: sqlite3.Connection, database_id: str, expected_resource_version: str) -> int:
+    row = connection.execute(
+        """
+        SELECT d.catalog_revision, d.catalog_source_version
+          FROM database_resources d
+          JOIN connection_profiles p ON p.id = d.connection_profile_id
+         WHERE d.id = ? AND d.status = 'active' AND p.status = 'active'
+           AND (p.connection_generation || ':' || d.resource_generation) = ?
+        """,
+        (database_id, expected_resource_version),
+    ).fetchone()
+    if row is None:
+        raise ValueError("Database resource version is unavailable")
+    return int(row["catalog_revision"]) if row["catalog_source_version"] == expected_resource_version else 0
 
 
 class DataStateStore:
@@ -372,7 +389,7 @@ class DataStateStore:
                     connection.execute("UPDATE database_resources SET catalog_revision = 0, catalog_refreshed_at = NULL, catalog_source_version = NULL")
                     connection.execute("DELETE FROM catalog_tables")
                     connection.execute("PRAGMA user_version = 5")
-            if version > 6:
+            if version > 7:
                 raise RuntimeError("Data state schema is newer than this DBFox build")
             if version < 6:
                 if not connection.in_transaction:
@@ -388,8 +405,28 @@ class DataStateStore:
                         connection.execute("INSERT INTO file_datasets SELECT id, session_id, project_id, handle_json FROM workbook_datasets")
                         connection.execute("DROP TABLE workbook_datasets")
                     connection.execute("PRAGMA user_version = 6")
+            if version < 7:
+                if not connection.in_transaction:
+                    connection.execute("BEGIN IMMEDIATE")
+                if int(connection.execute("PRAGMA user_version").fetchone()[0]) < 7:
+                    # Two role-specific composite keys can share the same tenant column pair.
+                    # Prior inventories lack grouping. Keep their rows for existing knowledge fingerprints.
+                    connection.execute("""CREATE TABLE grouped_foreign_keys (
+                        table_id TEXT NOT NULL REFERENCES catalog_tables(id) ON DELETE CASCADE,
+                        column_name TEXT NOT NULL, referenced_schema TEXT NOT NULL DEFAULT '',
+                        referenced_table TEXT NOT NULL, referenced_column TEXT NOT NULL,
+                        constraint_index INTEGER,
+                        UNIQUE(table_id, constraint_index, column_name)
+                    )""")
+                    connection.execute("""INSERT INTO grouped_foreign_keys
+                        SELECT table_id, column_name, referenced_schema, referenced_table,
+                               referenced_column, NULL FROM catalog_foreign_keys""")
+                    connection.execute("DROP TABLE catalog_foreign_keys")
+                    connection.execute("ALTER TABLE grouped_foreign_keys RENAME TO catalog_foreign_keys")
+                    connection.execute("PRAGMA user_version = 7")
             from .analysis_plans import initialize as initialize_plans
 
+            catalog_index.initialize(connection)
             catalog_knowledge.initialize(connection)
             initialize_plans(connection)
             connection.execute("""CREATE TABLE IF NOT EXISTS python_exchanges (
@@ -519,6 +556,8 @@ class DataStateStore:
             (table.table_schema, table.table_name)
             for table in inventory.tables
         }
+        if len(new_tables) != len(inventory.tables):
+            raise ValueError("Duplicate catalog table")
         new_columns = {
             (table.table_schema, table.table_name, column.column_name)
             for table in inventory.tables
@@ -536,26 +575,23 @@ class DataStateStore:
             ).fetchone()
             if current is None:
                 raise ValueError("Database resource version changed during catalog refresh")
-            old_tables = {
-                (str(row["schema_name"]), str(row["table_name"]))
+            previous = {
+                (row["schema_name"], row["table_name"]): (row["id"], row["comment"])
                 for row in connection.execute(
                     """
-                    SELECT schema_name, table_name
+                    SELECT id, schema_name, table_name, comment
                       FROM catalog_tables
                      WHERE database_resource_id = ?
                     """,
                     (database_id,),
                 ).fetchall()
             }
-            old_columns = {
-                (
-                    str(row["schema_name"]),
-                    str(row["table_name"]),
-                    str(row["column_name"]),
-                )
+            old_tables = previous.keys()
+            comments = {
+                (row["schema_name"], row["table_name"], row["column_name"]): row["comment"]
                 for row in connection.execute(
                     """
-                    SELECT t.schema_name, t.table_name, c.column_name
+                    SELECT t.schema_name, t.table_name, c.column_name, c.comment
                       FROM catalog_columns c
                       JOIN catalog_tables t ON t.id = c.table_id
                      WHERE t.database_resource_id = ?
@@ -563,22 +599,38 @@ class DataStateStore:
                     (database_id,),
                 ).fetchall()
             }
-            connection.execute(
-                "DELETE FROM catalog_tables WHERE database_resource_id = ?",
-                (database_id,),
-            )
+            old_columns = comments.keys()
+            connection.executemany("DELETE FROM catalog_tables WHERE id=?",
+                                   ((previous[key][0],) for key in old_tables - new_tables))
+            # Retain only lexical postings. Reviewed terms belong to a specific
+            # revision even when every physical name and comment is unchanged.
+            for child in ("catalog_terms_v1", "catalog_foreign_keys", "catalog_columns"):
+                connection.execute(f"DELETE FROM {child} WHERE table_id IN "
+                                   "(SELECT id FROM catalog_tables WHERE database_resource_id=?)",
+                                   (database_id,))
+            connection.executemany("DELETE FROM catalog_docs_v1 WHERE table_id=? AND column_name=?",
+                                   ((previous[(s, t)][0], c) for s, t, c in old_columns - new_columns))
             for table in inventory.tables:
-                table_id = self._catalog_table_id(
-                    database_id,
-                    table.table_schema,
-                    table.table_name,
-                )
+                key = table.table_schema, table.table_name
+                if key in previous:
+                    table_id, old_comment = previous[key]
+                    if old_comment != table.comment:
+                        connection.execute("DELETE FROM catalog_docs_v1 WHERE table_id=? AND column_name IS NULL",
+                                           (table_id,))
+                    connection.executemany("DELETE FROM catalog_docs_v1 WHERE table_id=? AND column_name=?",
+                                           ((table_id, c.column_name) for c in table.columns
+                                            if comments.get((*key, c.column_name)) != c.column_comment))
+                else:
+                    table_id = self._catalog_table_id(database_id, *key)
                 connection.execute(
                     """
                     INSERT INTO catalog_tables (
                         id, database_resource_id, schema_name, table_name,
                         object_type, comment, row_count_estimate
                     ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(database_resource_id, schema_name, table_name) DO UPDATE SET
+                        object_type=excluded.object_type, comment=excluded.comment,
+                        row_count_estimate=excluded.row_count_estimate
                     """,
                     (
                         table_id,
@@ -617,8 +669,8 @@ class DataStateStore:
                         """
                         INSERT INTO catalog_foreign_keys (
                             table_id, column_name, referenced_schema,
-                            referenced_table, referenced_column
-                        ) VALUES (?, ?, ?, ?, ?)
+                            referenced_table, referenced_column, constraint_index
+                        ) VALUES (?, ?, ?, ?, ?, ?)
                         """,
                         (
                             table_id,
@@ -626,8 +678,10 @@ class DataStateStore:
                             foreign_key.referenced_schema or "",
                             foreign_key.referenced_table,
                             foreign_key.referenced_column,
+                            foreign_key.constraint_index,
                         ),
                     )
+            catalog_index.index_database(connection, inventory.database_resource_id)
             cursor = connection.execute(
                 """
                 UPDATE database_resources
@@ -895,137 +949,52 @@ class DataStateStore:
         limit: int,
         *,
         expected_resource_version: str,
-    ) -> tuple[int, list[list[dict[str, Any]]]]:
+        include_neighborhood: bool = True,
+        distinct_tables: bool = False,
+    ) -> tuple[int, list[list[dict[str, Any]]], dict[str, Any]]:
         """Search the whole batch against one authorized revision, not one per term."""
         workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             if workbook.scope_version != expected_resource_version:
                 raise ValueError("Dataset resource version changed")
-            return 1, [
-                [{"type": "column", "schema_name": "main", "table_name": "data",
-                  "column_name": c.name, "name": "data." + c.name, "score": 1.0,
-                  "reasons": ["catalog_name_match"], "matched_fields": ["column_name"]}
-                 for c in workbook.columns if any(t in c.name.casefold() for t in tokens)][:limit]
-                for _, tokens in queries
+            rows: list[tuple[str, str, str | None, str, str | None]] = [
+                ("main", "data", None, workbook.display_name, None)
             ]
-
-        def revision(connection: sqlite3.Connection) -> int:
-            row = connection.execute(
-                """
-                SELECT d.catalog_revision, d.catalog_source_version
-                  FROM database_resources d
-                  JOIN connection_profiles p ON p.id = d.connection_profile_id
-                 WHERE d.id = ? AND d.status = 'active' AND p.status = 'active'
-                   AND (p.connection_generation || ':' || d.resource_generation) = ?
-                """,
-                (database_id, expected_resource_version),
-            ).fetchone()
-            if row is None:
-                raise ValueError("Database resource version is unavailable")
-            return int(row["catalog_revision"]) if row["catalog_source_version"] == expected_resource_version else 0
+            rows.extend(("main", "data", str(c["column_name"]), str(c["comment"]), workbook.display_name)
+                        for c in workbook.catalog_columns())
+            batches = [catalog_index.rank_objects(rows, q, words, limit, distinct_tables=distinct_tables)
+                       for q, words in queries]
+            return 1, batches, {}
 
         with self._connect() as connection:
             connection.execute("BEGIN")
-            current = revision(connection)
+            current = current_catalog_revision(connection, database_id, expected_resource_version)
             if not current:
-                return 0, [[] for _ in queries]
+                return 0, [[] for _ in queries], {}
             epoch = catalog_knowledge.clock(connection, database_id)
             batches = []
             for query, tokens in queries:
-                results = self._rank_catalog(connection, database_id, query, tokens, limit)
+                results = self._rank_catalog(connection, database_id, query, tokens, limit,
+                                             distinct_tables=distinct_tables)
                 if epoch is not None:
                     # Confirmed aliases outrank normalized names, not exact physical names.
                     results = catalog_knowledge.rank_with_aliases(
-                        connection, database_id, query, results, limit, 3 * (1 + 7 * MAX_CATALOG_TOKENS),
+                        connection, database_id, query, results, limit, 3 * catalog_index.STRIDE,
+                        distinct_tables=distinct_tables,
                     )
                 batches.append(results)
+            # Give each query an anchor before expanding a popular term.
+            anchors = [item for group in zip_longest(*batches)
+                       for item in group if item is not None]
+            graph = catalog_graph.neighborhood(connection, database_id, anchors) if anchors and include_neighborhood else {}
             connection.commit()
             # A refresh or rebind may have committed while we read a WAL snapshot.
-            if (revision(connection) != current
+            if (current_catalog_revision(connection, database_id, expected_resource_version) != current
                     or epoch != catalog_knowledge.clock(connection, database_id)):
                 raise ValueError("Catalog changed during search")
-            return current, batches
+            return current, batches, graph
 
-    @staticmethod
-    def _rank_catalog(
-        connection: sqlite3.Connection,
-        database_id: str,
-        query: str,
-        tokens: tuple[str, ...],
-        limit: int,
-    ) -> list[dict[str, Any]]:
-        if not tokens:
-            return []
-        # The only generated SQL fragments are internal parameter names. INSTR
-        # treats underscores literally. Never alphabetically truncate before scoring.
-        params = {f"word{i}": token for i, token in enumerate(tokens)}
-        where = " OR ".join(f"instr(leaf, :{p}) OR instr(note, :{p})" for p in params)
-        # Only complete normalized identifiers bridge snake/kebab/camel case.
-        normalized = ":compact <> '' AND replace(replace(leaf, '_', ''), '-', '') = :compact"
-        # No token scores above 7. Keep exact tiers comparable across a batch.
-        weights = " + ".join(
-            f"""(CASE WHEN leaf = :{p} THEN 6 WHEN instr(leaf, :{p}) THEN 4
-                      WHEN instr(note, :{p}) THEN 1 ELSE 0 END
-                 + (column_name IS NOT NULL AND lower(table_name) = :{p}))"""
-            for p in params
-        )
-        rows = connection.execute(
-            f"""
-            WITH objects AS (
-                SELECT 'table' AS type, t.schema_name, t.table_name,
-                       NULL AS column_name, t.table_name AS name,
-                       lower(t.table_name) AS leaf, lower(coalesce(t.comment, '')) AS note
-                  FROM catalog_tables t
-                 WHERE t.database_resource_id = :database
-                UNION ALL
-                SELECT 'column', t.schema_name, t.table_name, c.column_name,
-                       t.table_name || '.' || c.column_name,
-                       lower(c.column_name), lower(coalesce(c.comment, ''))
-                  FROM catalog_tables t JOIN catalog_columns c ON c.table_id = t.id
-                 WHERE t.database_resource_id = :database
-            ),
-            matches AS (
-                SELECT *, CASE
-                    WHEN lower(schema_name || '.' || name) = :query THEN 5
-                    WHEN lower(name) = :query OR leaf = :query THEN 4
-                    WHEN note = :query THEN 3
-                    WHEN {normalized} THEN 2
-                    ELSE 0 END AS tier
-                  FROM objects
-            )
-            SELECT type, schema_name, table_name, column_name, name, note, tier,
-                   tier * :stride + ({weights}) AS score
-              FROM matches
-             WHERE ({where}) OR ({normalized})
-             ORDER BY score DESC, schema_name, name, type, table_name, column_name
-             LIMIT :cap
-            """,
-            {**params, "query": query.casefold(), "compact": "".join(tokens).replace("_", ""),
-             "database": database_id, "cap": limit, "stride": 1 + 7 * MAX_CATALOG_TOKENS},
-        ).fetchall()
-        ranked = []
-        for row in rows:
-            item = dict(row)
-            note, tier = item.pop("note"), item.pop("tier")
-            leaf = (item["column_name"] or item["table_name"]).casefold()
-            fields = []
-            if tier == 5:
-                fields.append("schema_name")
-            column = item["type"] == "column"
-            if column and (item["table_name"].casefold() in tokens or tier == 5):
-                fields.append("table_name")
-            if tier in (2, 4, 5) or any(token in leaf for token in tokens):
-                fields.append("column_name" if column else "table_name")
-            if any(token in note for token in tokens):
-                fields.append("comment")
-            item["matched_fields"] = fields
-            item["reasons"] = [{
-                5: "qualified_name", 4: "exact_name", 3: "exact_comment",
-                2: "normalized_name", 0: "literal_match",
-            }[tier]]
-            item["score"] = float(item["score"])
-            ranked.append(item)
-        return ranked
+    _rank_catalog = staticmethod(catalog_index.rank)
 
     def save_query_result(
         self,

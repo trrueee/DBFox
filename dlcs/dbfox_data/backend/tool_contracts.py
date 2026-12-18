@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from dbfox_dlc_api import Field, ToolInputModel, ToolOutputModel
-from pydantic import JsonValue, model_validator
+from pydantic import JsonValue, WithJsonSchema, model_validator
 
 from .catalog_pack import Method
 from .contracts import DataSourceCapability
@@ -109,7 +109,13 @@ class CatalogTableDetail(ToolOutputModel):
     catalog_revision: int = Field(ge=0)
 
 
-class SchemaSearchInput(DatabaseTargetInput):
+class SearchTerms(ToolInputModel):
+    distinct_tables: bool = Field(
+        default=False,
+        description="Explore tables with English noun variants, snake_case components and one best hit per table per query. "
+                    "For mixed languages, include likely translated identifiers as separate queries. "
+                    "Leave off to locate multiple fields in one table.",
+    )
     queries: list[
         Annotated[str, Field(min_length=1, max_length=MAX_SEARCH_QUERY_CHARS)]
     ] = Field(
@@ -120,10 +126,9 @@ class SchemaSearchInput(DatabaseTargetInput):
             "likely schema terms in the same call instead of repeating searches."
         ),
     )
-    limit_per_query: int = Field(default=8, ge=1, le=20)
 
     @model_validator(mode="after")
-    def normalize_unique_queries(self) -> "SchemaSearchInput":
+    def normalize_unique_queries(self) -> "SearchTerms":
         normalized = [query.strip() for query in self.queries]
         if any(not query for query in normalized):
             raise ValueError("Search queries must not be blank")
@@ -131,6 +136,28 @@ class SchemaSearchInput(DatabaseTargetInput):
             raise ValueError("Search queries must be unique")
         object.__setattr__(self, "queries", normalized)
         return self
+
+
+class SchemaSearchInput(DatabaseTargetInput, SearchTerms):
+    limit_per_query: int = Field(default=8, ge=1, le=20)
+
+
+class SchemaDiscoverInput(SearchTerms):
+    database_ids: list[Identifier] = Field(min_length=2, max_length=8,
+        description="Distinct authorized database or prepared dataset IDs. Compare only selected sources.")
+
+    @model_validator(mode="after")
+    def distinct_sources(self) -> "SchemaDiscoverInput":
+        if len(self.database_ids) != len(set(self.database_ids)):
+            raise ValueError("Choose distinct sources")
+        return self
+
+
+class SchemaDiscoverOutput(ToolOutputModel):
+    queries: list[str]
+    sources: list[JsonObject]
+    cross_source_paths: list[JsonObject]
+    unmatched_queries: list[str]
 
 
 class SearchResultSet(ToolOutputModel):
@@ -142,13 +169,28 @@ class SearchResultSet(ToolOutputModel):
 
 
 class SchemaSearchOutput(ToolOutputModel):
+    database_id: str
+    resource_version: str
+    table_context: list[JsonObject] = Field(default_factory=list)
+    join_paths: list[JsonObject] = Field(default_factory=list)
+    hints: list[str] = Field(default_factory=list)
+    unmatched_queries: list[str] = Field(default_factory=list)
     searches: list[SearchResultSet]
     candidates: list[JsonObject]
     returned_count: int = Field(ge=0)
     catalog_revision: int = Field(ge=0)
 
 
+class InspectionCursor(ToolInputModel):
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    section: Literal["columns", "foreign_keys_out", "foreign_keys_in", "indexes", "primary_key"]
+    offset: int = Field(ge=0)
+
+
 class SchemaInspectInput(DatabaseTargetInput):
+    cursor: InspectionCursor | None = Field(
+        default=None, description="Continue one table using its exact next_cursor. Use only that table in targets."
+    )
     method: Method | None = Field(default=None, description=(
         "Optional method notes: commerce-analysis for metrics/funnels, commerce-modeling "
         "for grains, commerce-review for business review, commerce-diagnostics for operating changes, "
@@ -162,6 +204,8 @@ class SchemaInspectInput(DatabaseTargetInput):
 
     @model_validator(mode="after")
     def require_unique_targets(self) -> "SchemaInspectInput":
+        if self.cursor and len(self.targets) != 1:
+            raise ValueError("Continue one inspection target at a time")
         normalized = [target.strip() for target in self.targets]
         if len({target.casefold() for target in normalized}) != len(normalized):
             raise ValueError("Inspection targets must be unique")
@@ -170,6 +214,8 @@ class SchemaInspectInput(DatabaseTargetInput):
 
 
 class SchemaInspection(ToolOutputModel):
+    section_counts: dict[str, int] | None = Field(default=None, exclude_if=lambda value: value is None)
+    next_cursor: InspectionCursor | None = Field(default=None, exclude_if=lambda value: value is None)
     target: str
     details: Annotated[
         InspectedTable | InspectedColumnObject,
@@ -178,6 +224,9 @@ class SchemaInspection(ToolOutputModel):
 
 
 class SchemaInspectOutput(ToolOutputModel):
+    database_id: str
+    resource_version: str
+    omitted_context: list[str] = Field(default_factory=list)
     catalog_knowledge: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     method: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     inspections: list[SchemaInspection]
@@ -234,12 +283,55 @@ class DataPreviewOutput(ToolOutputModel):
     latency_ms: int = Field(ge=0)
 
 
+class ProfileKey(ToolInputModel):
+    table: Identifier = Field(description="Exact catalog table name, schema-qualified when ambiguous.")
+    columns: list[Identifier] = Field(min_length=1, max_length=8, description="Ordered catalog column names.")
+
+
+# Publish the actual object shape at the call site. Tool consumers that only
+# inspect the property's type otherwise serialize a nullable $ref as text.
+_Key = WithJsonSchema(ProfileKey.model_json_schema())
+
+
+class KeyProfile(ToolInputModel):
+    left: Annotated[ProfileKey, _Key]
+    right: Annotated[ProfileKey | None, _Key] = Field(default_factory=lambda: None,
+        description="Optional second key, paired by column position.")
+    top_k: int | None = Field(
+        default=None, ge=1, le=20,
+        description="For left only, return frequent value tuples (k0, k1, ...), freq, total_rows and total_groups including NULL groups. Exposes values.",
+    )
+
+    @model_validator(mode="after")
+    def check_keys(self) -> "KeyProfile":
+        if self.right and self.top_k is not None:
+            raise ValueError("Value distribution accepts one key only")
+        if self.right and len(self.left.columns) != len(self.right.columns):
+            raise ValueError("Profile keys must have the same number of columns")
+        for key in (self.left, self.right):
+            if key and len(set(key.columns)) != len(key.columns):
+                raise ValueError("A profile key cannot repeat a column")
+        return self
+
+
 class SqlValidateInput(DatabaseTargetInput):
-    sql: str = Field(
+    prepared: bool = Field(default=False, strict=True, description="Validate the program bound by dataset_compose.")
+    sql: str | None = Field(
+        default=None,
         min_length=1,
         max_length=50_000,
         description="One read-only SELECT statement that answers the active user request.",
     )
+    profile: Annotated[KeyProfile | None, WithJsonSchema(KeyProfile.model_json_schema())] = Field(
+        default_factory=lambda: None,
+        description="Instead of sql, measure key grain or join cardinality. Full aggregation may be expensive.",
+    )
+
+    @model_validator(mode="after")
+    def one_request(self) -> "SqlValidateInput":
+        if sum((self.sql is not None, self.profile is not None, self.prepared)) != 1:
+            raise ValueError("Provide exactly one of sql, profile or prepared=true")
+        return self
 
 
 class SqlValidateOutput(ToolOutputModel):

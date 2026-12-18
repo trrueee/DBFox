@@ -54,8 +54,8 @@ def execute_pi(loop, lease, run_id, local_model, sdk, work_dir):
         raise ValueError("Pi evaluation requires the managed loopback endpoint")
     state = loop._initialize_execution(lease=lease, run_id=run_id, lease_lost=None)
     prepared = loop._prepare_turn(lease, run_id)
-    config = dict(url=url, model=profile.model_name, context=profile.context_length,
-                  tokens=profile.output_token_limit, tools=prepared.provider_tools)
+    config = dict(url=url, model=profile.model_name, context=local_model.loaded_context or profile.context_length,
+                  tokens=profile.output_token_limit or 8192, tools=prepared.provider_tools)
     for role, key in (("system", "system"), ("user", "prompt")):
         config[key] = "\n\n".join(m["content"] for m in prepared.messages if m.get("role") == role)
     if not config["prompt"]:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from engine.llm.model_capabilities import ModelLimits, resolve_model_limits
+from verification.testkit.model_capabilities import ModelLimits, resolve_model_limits
 
 
 @pytest.mark.parametrize(

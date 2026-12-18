@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from concurrent.futures import CancelledError
+from contextlib import contextmanager
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import file_digest, sha256
@@ -76,9 +77,7 @@ def _merge_type(current: str | None, column_type: str) -> str:
     raise ToolInputError("The query returned mixed or overflowing types. Cast the column explicitly before materializing it.")
 
 
-def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple[tuple[WorkbookColumn, ...], list[tuple]]:
-    first_rows = cursor.fetchmany(1) if cursor.description is None else []
-    description = cursor.description or ()
+def capture_schema(description, dialect):
     names = [str(column[0]) for column in description]
     if (not 0 < len(names) <= MAX_DATASET_COLUMNS or len({name.casefold() for name in names}) != len(names)
             or any(not name or len(name) > 256 or "\x00" in name for name in names)):
@@ -87,6 +86,12 @@ def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple
     if any(value is not None and value not in _DUCKDB_TYPES and not _DECIMAL_TYPE.fullmatch(value)
            for value in native):
         raise ToolInputError("The query contains an unsupported DuckDB type. Cast it explicitly before materializing it.")
+    return names, native
+
+
+def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple[tuple[WorkbookColumn, ...], list[tuple]]:
+    first_rows = cursor.fetchmany(1) if cursor.description is None else []
+    names, native = capture_schema(cursor.description or (), dialect)
     inferred: list[str | None] = [None] * len(names)
     rows: list[tuple] = []
     bytes_used = 0
@@ -114,10 +119,25 @@ def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple
     return columns, rows
 
 
-def _write_snapshot(path: Path, columns: tuple[WorkbookColumn, ...], rows: list[tuple], checkpoint: Callable[[], None]) -> None:
-    with duckdb.connect(str(path), config={
-        **MANAGED_DUCKDB_CONFIG, "enable_external_access": False, "lock_configuration": True,
-    }) as database:
+@contextmanager
+def snapshot_writer(path: Path, checkpoint: Callable[[], None], *, inputs=()):
+    """Only owner-created files may be attached. Never run query text on this connection."""
+    paths = []
+    for handle in inputs:
+        checkpoint()
+        DataStateStore.check_file_dataset(handle)
+        parent = handle.path.resolve(strict=True)
+        # DuckDB probes the WAL even for a read-only attach. A live journal
+        # would make the file digest insufficient to identify the input.
+        wal = parent.with_suffix(parent.suffix + ".wal")
+        if wal.exists() or wal.is_symlink():
+            raise ToolInputError("A prepared dataset has an unexpected journal.")
+        paths.extend([parent.as_posix(), wal.as_posix()])
+    with duckdb.connect(str(path), config=MANAGED_DUCKDB_CONFIG) as database:
+        if paths:
+            database.execute("SET allowed_paths = ?", [paths])
+        database.execute("SET enable_external_access = false")
+        database.execute("SET lock_configuration = true")
         finished = Event()
 
         def interrupt_when_stopped() -> None:
@@ -131,14 +151,12 @@ def _write_snapshot(path: Path, columns: tuple[WorkbookColumn, ...], rows: list[
         watcher = Thread(target=interrupt_when_stopped, daemon=True)
         watcher.start()
         try:
-            names = ['"' + column.name.replace('"', '""') + '"' for column in columns]
-            fields = [f"{name} {column.type}" for name, column in zip(names, columns, strict=True)]
-            database.execute("BEGIN TRANSACTION")
-            database.execute(f"CREATE TABLE main.data ({', '.join(fields)})")
-            insert = f"INSERT INTO main.data VALUES ({', '.join('?' for _ in columns)})"
-            for index in range(0, len(rows), 256):
+            for i, filename in enumerate(paths[::2]):
                 checkpoint()
-                database.executemany(insert, rows[index:index + 256])
+                quoted = filename.replace("'", "''")
+                database.execute(f"ATTACH '{quoted}' AS src{i} (READ_ONLY, TYPE DUCKDB)")
+            database.execute("BEGIN TRANSACTION")
+            yield database
             checkpoint()
             database.execute("COMMIT")
             database.execute("CHECKPOINT")
@@ -148,6 +166,17 @@ def _write_snapshot(path: Path, columns: tuple[WorkbookColumn, ...], rows: list[
         finally:
             finished.set()
             watcher.join()
+
+
+def _write_snapshot(path: Path, columns: tuple[WorkbookColumn, ...], rows: list[tuple], checkpoint: Callable[[], None]) -> None:
+    with snapshot_writer(path, checkpoint) as database:
+        names = ['"' + column.name.replace('"', '""') + '"' for column in columns]
+        fields = [f"{name} {column.type}" for name, column in zip(names, columns, strict=True)]
+        database.execute(f"CREATE TABLE main.data ({', '.join(fields)})")
+        insert = f"INSERT INTO main.data VALUES ({', '.join('?' for _ in columns)})"
+        for index in range(0, len(rows), 256):
+            checkpoint()
+            database.executemany(insert, rows[index:index + 256])
 
 
 def materialize_result(
@@ -192,6 +221,20 @@ def publish_capture(
     label: str,
     compute_program: str | None = None,
 ) -> FileDatasetHandle:
+    def stage(path, checkpoint):
+        columns, rows = capture(checkpoint)
+        _write_snapshot(path, columns, rows, checkpoint)
+        return columns, len(rows)
+
+    return publish_dataset(store, source, identity=identity, project_id=project_id, session_id=session_id,
+                           stage=stage, cancelled=cancelled, label=label, compute_program=compute_program)
+
+
+def publish_dataset(
+    store: DataStateStore, source: ManagedDatasetSource, *, identity: str, project_id: str, session_id: str,
+    stage: Callable[[Path, Callable[[], None]], tuple[tuple[WorkbookColumn, ...], int]],
+    cancelled: Callable[[], bool], label: str, compute_program: str | None = None,
+) -> FileDatasetHandle:
     """Single private publication boundary for SQL captures and derived data objects."""
     dataset_id = "dataset_" + identity[:32]
     deadline = monotonic() + QUERY_TIMEOUT_MS / 1_000
@@ -217,9 +260,8 @@ def publish_capture(
     root.mkdir(parents=True, exist_ok=True)
     temporary = root / f"{dataset_id}.{uuid4().hex}.tmp"
     try:
-        columns, rows = capture(checkpoint)
+        columns, row_count = stage(temporary, checkpoint)
         observed_at = datetime.now(UTC).isoformat()
-        _write_snapshot(temporary, columns, rows, checkpoint)
         byte_count = temporary.stat().st_size
         if byte_count > MAX_DATASET_BYTES:
             raise ToolInputError("The resulting DuckDB file exceeds 64 MiB.")
@@ -234,7 +276,7 @@ def publish_capture(
             id=dataset_id, scope_version=identity, project_id=project_id, session_id=session_id,
             display_name=f"{label} {dataset_id[-8:]}", path=root / f"{dataset_id}.duckdb",
             file_sha256=digest, byte_count=byte_count, source=source, compute_program=compute_program,
-            columns=columns, row_count=len(rows), created_at=observed_at,
+            columns=columns, row_count=row_count, created_at=observed_at,
         ), temporary)
     finally:
         temporary.unlink(missing_ok=True)

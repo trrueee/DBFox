@@ -15,7 +15,6 @@ from engine.agent.repositories.artifact import ArtifactRepository
 from engine.agent.resource_refs import RunResourceDiscovery
 from engine.json_codec import load_array, load_object
 from engine.models import AgentObservationRecord, AgentToolInvocation
-from engine.resource import ResourceScopeRef
 
 SNAPSHOT_TYPE = "dbfox.data.snapshot"
 SURFACE_TYPE = "dbfox.visualization.generated_surface"
@@ -24,11 +23,11 @@ _EMBED = re.compile(r"\{\{artifact:artifact_[A-Za-z0-9_-]+\}\}")
 
 
 def scoped_products(
-    db: Session, run_id: str, scope: ResourceScopeRef, discover: RunResourceDiscovery,
+    db: Session, run_id: str, discover: RunResourceDiscovery,
 ) -> tuple[dict[str, Artifact], dict[str, Artifact], dict[str, Artifact]]:
     """Compute exact-scope products of this Run; never infer access from a model's ID."""
     observed, _ = ArtifactRepository(db, resource_discovery=discover).observed_public_sources(run_id)
-    products = [a for a in observed if a.run_id == run_id and a.resource_refs == (scope,)
+    products = [a for a in observed if a.run_id == run_id and len(a.resource_refs) == 1
                 and a.visibility == ArtifactVisibility.PRIMARY]
     results = {a.id: a for a in products if a.type == "dbfox.data.result_view"
                and a.payload.get("evidenceKind") == "query_result"}
@@ -38,11 +37,13 @@ def scoped_products(
         and a.payload.get("backend") == "duckdb_dataset" and a.payload.get("evidenceKind") == "query_snapshot"
         and not a.payload.get("truncated") and not a.payload.get("redacted")
         and isinstance(source := a.payload.get("sourceResultArtifactId"), str) and source in results
+        and results[source].resource_refs == a.resource_refs
         and any(r.relation == ArtifactRelationType.DERIVED_FROM and r.artifact_id == source for r in a.relations)
     }
     surfaces = {
         a.id: a for a in products
         if a.type == SURFACE_TYPE and isinstance(source := a.payload.get("source"), str) and source in snapshots
+        and snapshots[source].resource_refs == a.resource_refs
         and a.payload.get("version") == snapshots[source].version
         and any(r.relation == ArtifactRelationType.DERIVED_FROM and r.artifact_id == source for r in a.relations)
     }

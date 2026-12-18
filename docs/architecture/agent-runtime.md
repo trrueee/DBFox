@@ -13,7 +13,11 @@
 > RunItem、SSE、Snapshot 与前端状态的重构目标只在
 > [Canonical RunItem 架构](./agent-runtime-item-protocol.md) 定义，其他文档不得另建兼容协议或 Activity 映射。
 
-## 1. 架构决定
+## 桌面执行入口
+
+当前桌面由 [Pi AgentSession](../quality/pi-harness.md) 执行。[桌面 Pi 接入](pi-integration.md) 说明当前原生工具、项目权限、会话恢复和扩展边界。以下自有循环、上下文预算、模型配置及收尾逻辑仅描述旧实现。项目授权、事务、证据与产品投影继续由 DBFox 负责。
+
+## 1. 历史架构决定
 
 DBFox Agent 使用自有显式 ReAct Harness，不使用 LangGraph 的 Graph、Thread、State 或 Checkpoint。流程由普通领域对象、持久状态机、Repository 和事件协议表达，因此每个中断、工具结算、事务和产品事件都有明确所有者。
 

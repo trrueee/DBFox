@@ -26,16 +26,27 @@ class _Script:
         self.registry = registry
         self.outputs = {}
         self.calls = self._flow(attachment)
+        self.pending = None
 
     def stream(self, *, messages, tools, **_kwargs):
+        searches = {i["call_id"] for i in messages
+                    if i.get("type") == "function_call" and i["name"] == "tool_search"}
         for item in messages:
-            if item.get("type") == "function_call_output":
+            if item.get("type") == "function_call_output" and item["call_id"] not in searches:
                 self.outputs[item["call_id"]] = json.loads(item["output"])
-        call_id, tool, args = next(self.calls)
+        call_id, tool, args = self.pending or next(self.calls)
         wire = self.registry.provider_name_for_key(ToolKey(
             owner_id="dbfox.core" if tool == "submit_answer" else "dbfox.data", local_name=tool,
         ))
-        assert wire in {item["name"] for item in tools}
+        names = {item["name"] for item in tools}
+        if wire not in names and self.pending is None:
+            assert "tool_search" in names
+            self.pending = call_id, tool, args
+            yield from tool_call_events(call_id="find_" + call_id, tool_name="tool_search",
+                                        arguments={"query": tool, "limit": 1})
+            return
+        assert wire in names
+        self.pending = None
         yield from tool_call_events(call_id=call_id, tool_name=wire, arguments=args)
 
     def facts(self, step):

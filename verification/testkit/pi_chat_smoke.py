@@ -66,9 +66,7 @@ class Fixture(BaseHTTPRequestHandler):
         expected = {"sql_validate", "sql_execute_readonly", "submit_answer"}
         if env.catalog:
             expected.update({"schema_list", "schema_search", "schema_inspect"})
-        if getattr(env, "workspace", False):
-            expected.update({"result_inspect", "result_profile", "dataset_materialize", "generated_surface_create"})
-        assert expected <= names.keys() and {"read", "codemode"} <= names.keys(), names
+        assert expected <= names.keys() and {"read", "codemode", "tool_search"} <= names.keys(), names
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -78,10 +76,29 @@ class Fixture(BaseHTTPRequestHandler):
             return
         if env.case == "disconnect":
             return
-        responses = [json.loads(i["output"]) for i in body["input"] if i.get("type") == "function_call_output"]
+        searches = {i["call_id"] for i in body["input"] if i.get("type") == "function_call" and i["name"] == "tool_search"}
+        responses = [json.loads(i["output"]) for i in body["input"]
+                     if i.get("type") == "function_call_output" and i["call_id"] not in searches]
+        if getattr(env, "prior", 0) is None:
+            env.prior = len(responses)
         responses = responses[getattr(env, "prior", 0):]
         extra = ()
+        discover = []
         if env.case.startswith("genui_"):
+            discover = ["generated_surface_create"] if env.case == "genui_prior_snapshot" else [
+                "dataset_materialize", "result_inspect", "generated_surface_create"]
+        elif env.case == "workspace_research":
+            discover = ["result_inspect", "result_profile"]
+        missing = [key for key in discover if key not in names]
+        rejected = [r for r in responses if r.get("status") != "succeeded"]
+        if rejected:
+            env.rejections = rejected
+            name, args = None, {}
+        elif missing:
+            assert env.searches < len(discover)
+            env.searches += 1
+            name, args = "tool_search", {"query": missing[0], "limit": 1}
+        elif env.case.startswith("genui_"):
             name, args = genui_call(env, names, responses, body)
         elif env.case in {"workspace_research", "workspace_invalid_batch"}:
             (name, args), *extra = workspace_calls(env, names, responses, body)
@@ -106,7 +123,8 @@ class Fixture(BaseHTTPRequestHandler):
                 source = facts["artifact_id"]
                 env.result_id = source
             args = {"parts": [{"text": "总计 6000 分。", "citations": [source]}]}
-        for item in events(n, name, args, progress=not responses, extra=extra):
+        for item in events(n, name, args, progress=not responses and not missing, extra=extra,
+                           text="未取得可用证据。" if rejected else ""):
             self.wfile.write(("data: " + json.dumps(item) + "\n\n").encode())
             self.wfile.flush()
         self.wfile.write(b"data: [DONE]\n\n")
@@ -180,7 +198,8 @@ def genui_call(env, names, responses, body):
         history = [item for item in body["input"] if item.get("role") == "assistant"]
         context = json.dumps(history, ensure_ascii=False)
         assert env.snapshot_id not in context and env.surface_id not in context
-        assert "界面已生成" in context and "dbfox-ui-v2" not in context, context
+        # This session has no access to the original conversation.
+        assert "界面已生成" not in context and "dbfox-ui-v2" not in context, context
         env.prior_attempt_sent = True
         return names["generated_surface_create"], surface_spec(env.snapshot_id)
     if len(facts) == 0:
@@ -250,6 +269,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
 
     class Local:
         configured = True
+        loaded_context = capabilities = None
         profile = SimpleNamespace(model_name="fixture:local", model_digest="a"*64,
                                   context_length=32768, output_token_limit=4096)
 
@@ -292,11 +312,13 @@ def verify(root: Path, server: ThreadingHTTPServer):
         server.database_id = profile.databases[0].id
         _invoke(snapshot, "p1", "catalog.refresh", {"database_id": server.database_id})
         root_url = "/api/v1/conversations"
-        created = client.post(root_url, json={
-            "project_id": "p1", "resource_intents": [{"kind": "dbfox.data.database", "id": server.database_id}],
-        }).raise_for_status().json()
-        sid = created["session"]["id"]
-        url = root_url + "/" + sid
+        def conversation():
+            created = client.post(root_url, json={
+                "project_id": "p1", "resource_intents": [{"kind": "dbfox.data.database", "id": server.database_id}],
+            }).raise_for_status().json()
+            return created["session"]["id"]
+
+        sid = conversation()
         cases = ("success", "success", "disconnect", "cancel")
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
@@ -304,10 +326,16 @@ def verify(root: Path, server: ThreadingHTTPServer):
             cases = ("workspace_research", "workspace_invalid_batch")
         if getattr(server, "genui", False):
             cases = ("genui_both", "genui_prior_snapshot", "genui_forged_slot")
-        server.prior = 0
         for index, case in enumerate(cases):
+            # GeneratedSurfaceTool accepts authorized snapshots from earlier runs of the same session.
+            if case == "genui_prior_snapshot":
+                sid = conversation()
+            url = root_url + "/" + sid
             server.resume.clear()
             server.case = case
+            server.prior = None
+            server.searches = 0
+            server.rejections = []
             payload = {
                 "content": ("本账期净额有多少分？" if server.catalog else f"问题{index}：orders.total_cents 总计多少？"),
                 "idempotency_key": f"question_{index}",
@@ -318,6 +346,8 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 payload["content"] = "/skill:commerce-analysis " + payload["content"]
             if case.startswith("genui_"):
                 payload["content"] = "生成订单金额筛选、计数及明细界面，保存并在对话中展示。"
+            if case == "catalog_only":
+                payload["answer_requirements"]["evidence"] = "required"
             before = len(server.requests)
             with LIVE_STREAM_HUB.subscribe_session(sid) as live:
                 response = client.post(url + "/inputs", json=payload)
@@ -340,10 +370,15 @@ def verify(root: Path, server: ThreadingHTTPServer):
                     invocations = list(db.scalars(select(AgentToolInvocation).where(AgentToolInvocation.run_id == run_id)))
                     assert len(requests) == len(turns)
                     assert all("rows" not in turn.context_snapshot_json for turn in turns)
+                    business_turns = len(turns) - server.searches
+                    if case in {"genui_prior_snapshot", "workspace_invalid_batch", "catalog_wrong_db"}:
+                        assert run["status"] == "completed" and not evidence and server.rejections
+                        assert "未取得可用证据。" in json.dumps(run["result"], ensure_ascii=False)
+                        assert business_turns == 2
                     if case == "genui_both":
                         from engine.agent.repositories.artifact import ArtifactRepository
 
-                        assert run["status"] == "completed" and len(turns) == len(invocations) == 6, run
+                        assert run["status"] == "completed" and business_turns == len(invocations) == 6, run
                         assert len(evidence) == 2 and server.snapshot_id in {row.artifact_id for row in evidence}
                         products = {a.id: a for a in ArtifactRepository(db).list_for_run(run_id)}
                         layout = products[server.surface_id]
@@ -364,15 +399,18 @@ def verify(root: Path, server: ThreadingHTTPServer):
                         assert json.loads(source_evidence.locator_json)["value"]["citation_index"] == 2
                     elif case == "genui_prior_snapshot":
                         assert getattr(server, "prior_attempt_sent", False), "Expected provider to attempt prior snapshot"
-                        assert run["status"] == "failed" and len(turns) == 1 and not invocations and not evidence
+                        assert all(i.status in {"failed", "rejected"} for i in invocations)
                     elif case == "genui_forged_slot":
-                        assert run["status"] == "failed" and not evidence and len(turns) == len(invocations) == 5
+                        assert run["status"] == "failed" and not evidence and business_turns == len(invocations) == 5
+                        assert run["error"]["code"] == "AGENT_DELIVERY_INCOMPLETE"
                     elif case == "workspace_research":
-                        assert run["status"] == "completed" and len(turns) == 6 and len(invocations) == 10, run
+                        assert run["status"] == "completed" and business_turns == 6 and len(invocations) == 10, run
                         assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
                         assert all(i.status == "succeeded" for i in invocations)
                     elif case == "workspace_invalid_batch":
-                        assert run["status"] == "failed" and len(turns) == 1 and not invocations and not evidence
+                        assert [r["error_code"] for r in server.rejections] == ["TOOL_RESOURCE_UNAVAILABLE"]
+                        assert {(i.tool_name.split("__")[-1], i.status) for i in invocations} == {
+                            ("schema_list", "succeeded"), ("schema_search", "rejected")}
                     elif case == "discover":
                         first = json.dumps(requests[0], ensure_ascii=False)
                         assert table not in first and column not in first
@@ -400,19 +438,26 @@ def verify(root: Path, server: ThreadingHTTPServer):
                             first = json.dumps(requests[0]["input"], ensure_ascii=False)
                             assert "问题0" in first and "总计 6000 分" in first
                             assert "function_call_output" in first
-                        server.prior += 3
                     else:
-                        assert run["status"] == ("cancelled" if case == "cancel" else "failed")
+                        if case != "catalog_wrong_db":
+                            assert run["status"] == ("cancelled" if case == "cancel" else "failed")
                         assert not evidence
-                        if case in {"wrong_db", "disconnect", "cancel", "catalog_wrong_db"}:
+                        if case == "catalog_wrong_db":
+                            assert [r["error_code"] for r in server.rejections] == ["TOOL_RESOURCE_UNAVAILABLE"]
+                            assert len(invocations) == 1 and invocations[0].status == "rejected"
+                            records = [entry["message"] for t in turns for entry in json.loads(t.pi_entries_json or "[]")
+                                       if entry.get("message", {}).get("role") == "toolResult"]
+                            result, = [m for m in records if m["toolName"].endswith("__schema_list")]
+                            assert result["isError"] is True and "structuredContent" not in result
+                        if case in {"wrong_db", "disconnect", "cancel"}:
                             assert len(requests) == 1 and not invocations
                         if case == "write":
                             assert all(not i.tool_name.endswith("sql_execute_readonly") for i in invocations)
                 assert sha256(source.read_bytes()).digest() == digest
         if getattr(server, "genui", False):
-            print("PASS: saved and transient UI, authorized Snapshot readback, prior-Run and forged-slot rejection")
+            print("PASS: saved and transient UI, authorized Snapshot readback, foreign-session and forged-slot rejection")
         elif getattr(server, "workspace", False):
-            print("PASS: native Skill expansion, durable multi-call turns, independent result inspection and atomic batch admission")
+            print("PASS: native Skill expansion, durable multi-call turns, independent inspection and per-call admission")
         elif server.catalog:
             print("PASS: dynamic schema discovery, aggregate, refusal for metadata-only and foreign scope")
         else:

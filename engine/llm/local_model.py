@@ -20,9 +20,6 @@ from engine.local_execution.command import local_environment
 if TYPE_CHECKING:
     from engine.local_execution.windows import WindowsProcess
 
-# A single native file-write call must fit its code as well as the call envelope.
-# This ceiling is reserved from the same context budget in runtime_composition.
-LOCAL_MODEL_OUTPUT_TOKENS = 8_192
 _LOOPBACK = "127.0.0.1"
 
 
@@ -38,11 +35,8 @@ class LocalModelProfile(BaseModel):
     models_dir: Path
     state_dir: Path
     scratch_dir: Path
-    context_length: int = Field(ge=8_192, le=32_768)
-
-    @property
-    def output_token_limit(self) -> int:
-        return min(LOCAL_MODEL_OUTPUT_TOKENS, self.context_length // 4)
+    context_length: int | None = Field(default=None, gt=0)
+    output_token_limit: int | None = Field(default=None, gt=0)
 
 
 class ManagedLocalModel:
@@ -66,6 +60,8 @@ class ManagedLocalModel:
         except (OSError, ValueError):
             # An invalid configured profile must never switch the user to cloud.
             pass
+        self.loaded_context: int | None = None
+        self.capabilities: list[str] | None = None
         self._lock = Lock()
         self._closed = False
         self._process: WindowsProcess | None = None
@@ -136,7 +132,7 @@ class ManagedLocalModel:
             "OLLAMA_HOST": authority,
             "OLLAMA_MODELS": str(profile.models_dir),
             "OLLAMA_NO_CLOUD": "1",
-            "OLLAMA_CONTEXT_LENGTH": str(profile.context_length),
+            **({"OLLAMA_CONTEXT_LENGTH": str(profile.context_length)} if profile.context_length else {}),
             "OLLAMA_NUM_PARALLEL": "1",
             "OLLAMA_MAX_LOADED_MODELS": "1",
             "OLLAMA_KEEP_ALIVE": "5m",
@@ -174,9 +170,27 @@ class ManagedLocalModel:
                     raise LlmConfigurationError(
                         "Installed model digest differs from profile", code="LOCAL_MODEL_WEIGHTS_CHANGED",
                     )
+                self._load_capabilities(client, profile)
                 if process.root_exit_code() is None:
                     return ResolvedLlmEndpoint(f"{base}/v1", "http", _LOOPBACK, port, (_LOOPBACK,))
         raise OSError("Managed loopback server did not become ready")
+
+    def _load_capabilities(self, client: httpx.Client, profile: LocalModelProfile) -> None:
+        # Only on launch. The model's training window can exceed the window
+        # actually allocated by Ollama on this machine.
+        request = {"model": profile.model_name}
+        info = client.post("/api/show", json=request, timeout=10).raise_for_status().json()
+        client.post("/api/generate", json={**request, "stream": False}, timeout=300).raise_for_status()
+        running = client.get("/api/ps", timeout=10).raise_for_status().json()
+        for item in running.get("models", []):
+            if (item.get("name") == profile.model_name
+                    and str(item.get("digest")).removeprefix("sha256:") == profile.model_digest.removeprefix("sha256:")):
+                window = item.get("context_length")
+                if type(window) is int and window > 0:
+                    self.loaded_context = window
+                    self.capabilities = info.get("capabilities")
+                    return
+        raise ValueError("Could not verify the running Ollama model and context")
 
     def _drain(self, process: WindowsProcess) -> None:
         # Ollama's server output is independent of Agent results. Drain its
@@ -196,6 +210,7 @@ class ManagedLocalModel:
         process = self._process
         self._process = None
         self._endpoint = None
+        self.loaded_context = self.capabilities = None
         self._drain_stop.set()
         if self._drainer is not None:
             self._drainer.join()

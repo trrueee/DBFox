@@ -9,8 +9,8 @@ param(
     [ValidatePattern('^[a-z0-9][a-z0-9._-]*:[a-zA-Z0-9._-]+$')]
     [string]$Model = 'qwen3.5:4b-q4_K_M',
 
-    [ValidateRange(8192, 32768)]
-    [int]$ContextLength = 32768
+    [ValidateRange('Positive')]
+    [Nullable[int]]$ContextLength
 )
 
 $ErrorActionPreference = 'Stop'
@@ -80,7 +80,6 @@ $ollamaEnvironment = @{
     OLLAMA_HOST = $endpoint
     OLLAMA_MODELS = $models
     OLLAMA_NO_CLOUD = '1'
-    OLLAMA_CONTEXT_LENGTH = [string]$ContextLength
     OLLAMA_NUM_PARALLEL = '1'
     OLLAMA_MAX_LOADED_MODELS = '1'
     USERPROFILE = $state

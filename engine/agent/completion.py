@@ -194,18 +194,6 @@ class CompletionPolicy:
                 reason="The model requested tools that must be settled before completion.",
             )
 
-        result_artifact_ids = {
-            artifact_id
-            for support in self.supports
-            for artifact_id in support.evidence_artifact_ids(
-                context=context,
-                model_result=model_result,
-            )
-        }
-        citations = citation_references(model_result.answer_text)
-        cited_artifact_ids = {artifact_id for artifact_id, _, _ in citations}
-        embedded_artifact_ids = artifact_embed_ids(model_result.answer_text)
-
         turn_budget_reached = turn_count >= max_turns
 
         if _has_unrecovered_action(context.observations, self.recovers):
@@ -221,23 +209,42 @@ class CompletionPolicy:
                 missing=["tool_recovery"],
             )
 
+        return self.evaluate_delivery(
+            context=context, model_result=model_result, allow_retry=not turn_budget_reached,
+        )
+
+    def evaluate_delivery(
+        self,
+        *,
+        context: ContextSnapshot,
+        model_result: ModelTurnResult,
+        allow_retry: bool = False,
+    ) -> CompletionDecision:
+        """Validate a final answer independently of tool recovery and loop progress."""
+        if model_result.tool_calls:
+            return CompletionDecision(kind=CompletionKind.FAIL, reason="Pending tool calls cannot be delivered.")
+
+        result_artifact_ids = {
+            artifact_id
+            for support in self.supports
+            for artifact_id in support.evidence_artifact_ids(
+                context=context,
+                model_result=model_result,
+            )
+        }
+        citations = citation_references(model_result.answer_text)
+        cited_artifact_ids = {artifact_id for artifact_id, _, _ in citations}
+        embedded_artifact_ids = artifact_embed_ids(model_result.answer_text)
+
         if not model_result.display_text:
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
-                reason=(
-                    "The run reached its turn budget without an answer candidate."
-                    if turn_budget_reached
-                    else "The model has not produced an answer candidate."
-                ),
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
+                reason="The model has not produced an answer candidate.",
                 missing=["answer"],
             )
         if not model_result.has_completed_answer_candidate:
             return CompletionDecision(
-                kind=(
-                    CompletionKind.FAIL
-                    if turn_budget_reached
-                    else CompletionKind.CONTINUE
-                ),
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "The model text is not a completed answer for the active request."
                 ),
@@ -249,7 +256,7 @@ class CompletionPolicy:
             answer_without_citations = answer_without_citations[:start] + answer_without_citations[end:]
         if citations and not answer_without_citations.strip(" \t\r\n[]()_*`.,:;!?，。；：！？、"):
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.REPAIR,
+                kind=CompletionKind.REPAIR if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "Rewrite the complete answer with its supported findings and values. "
                     "Keep inline evidence citations next to those claims; citations alone "
@@ -260,7 +267,7 @@ class CompletionPolicy:
 
         if has_invalid_citation_syntax(model_result.answer_text):
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "The answer contains malformed or unresolved DBFox citation markup."
                 ),
@@ -273,7 +280,7 @@ class CompletionPolicy:
             or len(embedded_artifact_ids) > MAX_ARTIFACT_EMBEDS
         ):
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "The answer contains malformed, repeated, or excessive DBFox "
                     "Artifact embed markup. Rewrite the complete answer and preserve "
@@ -288,13 +295,13 @@ class CompletionPolicy:
         citable_artifact_ids = set(context.citable_artifact_ids)
         if cited_artifact_ids - citable_artifact_ids:
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason="The answer cites an unavailable source. Use only accessible public Artifacts from successful observations in this Run.",
                 missing=["valid_inline_evidence"],
             )
         if set(embedded_artifact_ids) - citable_artifact_ids:
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "The answer embeds an unavailable source. Use only accessible "
                     "public Artifacts from successful observations in this Run."
@@ -310,7 +317,7 @@ class CompletionPolicy:
             has_observed_public_artifacts=context.has_observed_public_artifacts,
         ):
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.REPAIR,
+                kind=CompletionKind.REPAIR if allow_retry else CompletionKind.FAIL,
                 reason=(
                     "The admitted answer requirements need structured evidence. Submit the complete "
                     "answer using submit_answer, putting exact observed public Artifact IDs in each "
@@ -326,7 +333,7 @@ class CompletionPolicy:
 
         if context.task_plan is not None and not context.task_plan.is_settled:
             return CompletionDecision(
-                kind=CompletionKind.FAIL if turn_budget_reached else CompletionKind.CONTINUE,
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=("The current Task Plan still has unfinished work. Complete or explicitly revise "
                         "its steps using actual results and required evidence before delivering a complete answer. "
                         "The end of a model response cannot skip the remaining work."),
@@ -341,8 +348,7 @@ class CompletionPolicy:
             ),
             context=context,
             model_result=model_result,
-            turn_count=turn_count,
-            max_turns=max_turns,
+            allow_retry=allow_retry,
         )
 
     def _apply_constraints(
@@ -351,13 +357,12 @@ class CompletionPolicy:
         *,
         context: ContextSnapshot,
         model_result: ModelTurnResult,
-        turn_count: int,
-        max_turns: int,
+        allow_retry: bool,
     ) -> CompletionDecision:
         """Compose immutable constraints after Core terminal eligibility.
 
-        Any VETO wins; MISSING requirements are unioned and force another turn
-        unless the budget is exhausted.
+        Vetoes take precedence over missing requirements. Only the legacy
+        loop can request another model turn.
         """
 
         veto: CompletionConstraintResult | None = None
@@ -378,22 +383,14 @@ class CompletionPolicy:
 
         if veto is not None:
             return CompletionDecision(
-                kind=(
-                    CompletionKind.FAIL
-                    if turn_count >= max_turns
-                    else CompletionKind.CONTINUE
-                ),
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=veto.reason,
                 missing=list(dict.fromkeys(veto.requirements)),
                 evidence_artifact_ids=[],
             )
         if missing:
             return CompletionDecision(
-                kind=(
-                    CompletionKind.FAIL
-                    if turn_count >= max_turns
-                    else CompletionKind.CONTINUE
-                ),
+                kind=CompletionKind.CONTINUE if allow_retry else CompletionKind.FAIL,
                 reason=" ".join(dict.fromkeys(reasons)),
                 missing=list(dict.fromkeys(missing)),
                 evidence_artifact_ids=[],

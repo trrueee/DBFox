@@ -44,6 +44,29 @@ from verification.tests.system.test_system_dlc_bootstrap import _workspace_bundl
 pytestmark = pytest.mark.skipif(not supported(), reason="Managed execution targets Windows 11 x64")
 
 
+class WorkspaceScript:
+    """Request the published workspace contracts when a scenario tests them directly."""
+
+    pending = None
+
+    def dispatch(self, call_id, wire, arguments, tools):
+        names = {t["name"] for t in tools}
+        if wire not in names and wire != "unavailable_function":
+            assert self.pending is None and "tool_search" in names
+            self.pending = call_id, wire, arguments
+            yield from tool_turn("load-" + call_id, "tool_search", {"query": wire.split("__")[-1], "limit": 1})
+            return
+        self.pending = None
+        yield from tool_turn(call_id, wire, arguments)
+
+    def stream(self, *, messages, tools, **kwargs):
+        if self.pending:
+            yield from self.dispatch(*self.pending, tools)
+            return
+        messages = [m for m in messages if not str(m.get("call_id")).startswith("load-")]
+        yield from self.advance(messages=messages, tools=tools, **kwargs)
+
+
 @pytest.fixture
 def workbench(tmp_path, monkeypatch):
     previous = active_runtime_snapshot()
@@ -469,8 +492,8 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
 
     steps = iter(plan())
 
-    class ModelBoundary:
-        def stream(self, *, messages, tools, **kwargs):
+    class ModelBoundary(WorkspaceScript):
+        def advance(self, *, messages, tools, **kwargs):
             for item in messages:
                 if item.get("type") == "function_call_output" and item["call_id"] not in outputs:
                     if item["call_id"] == "unknown-tool":
@@ -498,8 +521,7 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
                     name = local_name
                 else:
                     name = registry.provider_name_for_key(ToolKey(owner_id="dbfox.workspace", local_name=local_name))
-                    assert any(tool.get("name") == name for tool in tools)
-                yield from tool_turn(call_id, name, arguments)
+                yield from self.dispatch(call_id, name, arguments, tools)
 
     with sessions() as db:
         repo = SessionRepository(db)
@@ -564,6 +586,88 @@ def test_unfamiliar_project_failure_drives_repair_through_real_run_loop(workbenc
         loop.close()
 
 
+def test_pi_native_project_operations_and_approved_shell_resume(workbench):
+    from verification.testkit.pi_provider import pi_provider
+
+    sessions, snapshot, _, project, scope, _ = workbench
+    results = {}
+
+    def plan():
+        yield "list", "ls", {}
+        yield "outside", "read", {"path": "../outside.txt"}
+        assert "outside-secret" not in results["outside"]
+        yield "create", "write", {"path": "hello.txt", "content": "one\ntwo\n"}
+        yield "lines", "read", {"path": "hello.txt", "offset": 2, "limit": 1}
+        assert "two" in results["lines"] and "one" not in results["lines"]
+        yield "patch", "edit", {"path": "hello.txt", "edits": [
+            {"oldText": "one", "newText": "first"}, {"oldText": "two", "newText": "second"},
+        ]}
+        assert (project / "hello.txt").read_text() == "first\nsecond\n"
+        python = sys.executable.replace("'", "''")
+        yield "shell", "powershell", {
+            "command": f"""& '{python}' -c "from pathlib import Path; print(Path('hello.txt').read_text(),21*2)" """
+        }
+        assert "second" in results["shell"] and "42" in results["shell"]
+        yield "script", "codemode", {
+            "code": 'return await tools.powershell({command:"Add-Content -LiteralPath hello.txt -Value once; '
+                    'Write-Output (123*4)"})'
+        }
+        assert "interrupted" in results["script"] and "492" in results["script"]
+        yield "refuse", "powershell", {"command": "Set-Content -LiteralPath blocked.txt -Value denied"}
+        assert "succeeded" not in results["refuse"]
+
+    steps = iter(plan())
+    (project.parent / "outside.txt").write_text("outside-secret")
+
+    class Boundary:
+        def stream(self, *, messages, tools, **kwargs):
+            for item in messages:
+                if item.get("type") == "function_call_output":
+                    results.setdefault(item["call_id"], item["output"])
+            step = next(steps, None)
+            if step:
+                assert step[1] in {t["name"] for t in tools}, tools
+                yield from tool_turn(*step)
+            else:
+                yield from final_turn("Finished editing.")
+
+    with sessions.begin() as db:
+        repo = SessionRepository(db)
+        admission = repo.admit(
+            session_id=scope.session_id, resource_refs=(scope.workspace,), content="Edit and verify hello.txt.",
+            idempotency_key="native-project", llm_credential_id="verification-only", api_base=None,
+            model_name="verification-only", request_payload={},
+        )
+        lease = repo.claim(session_id=scope.session_id, owner="native", ttl_seconds=120)
+        repo.promote_next_input(lease=lease)
+    harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
+    try:
+        with pi_provider(Boundary()):
+            for expected in ("create", "patch", "shell", "script", "refuse", None):
+                harness.execute(lease=lease, run_id=admission.run_id)
+                with sessions.begin() as db:
+                    run = db.get(AgentRun, admission.run_id)
+                    if expected is None:
+                        assert run.status == "completed" and "refuse" in results, results
+                        break
+                    assert run.status == "waiting_approval", (run.result_json, results)
+                    pending = db.scalars(select(AgentApproval).filter_by(run_id=run.id, status="pending")).one()
+                    args = json.loads(pending.requested_action_json)["arguments"]
+                    if expected in ("shell", "script", "refuse"):
+                        assert args["argv"][:4] == ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command"]
+                    else:
+                        assert args["path"] == "hello.txt"
+                    ApprovalRepository(db).resolve(approval_id=pending.id, expected_version=0,
+                                                  approved=expected != "refuse", actor="user")
+                    repo = SessionRepository(db)
+                    lease = repo.claim(session_id=scope.session_id, owner="native", ttl_seconds=120)
+                    repo.bind_run(lease=lease, run_id=admission.run_id)
+        assert not (project / "blocked.txt").exists()
+        assert (project / "hello.txt").read_text().splitlines().count("once") == 1
+    finally:
+        harness.close()
+
+
 def test_authorized_workspace_tools_discover_edit_search_and_move_in_workers(workbench):
     sessions, snapshot, _, project, scope, _ = workbench
     source = project / "source.md"
@@ -593,8 +697,8 @@ def test_authorized_workspace_tools_discover_edit_search_and_move_in_workers(wor
 
     steps = iter(plan())
 
-    class ModelBoundary:
-        def stream(self, *, messages, tools, **_kwargs):
+    class ModelBoundary(WorkspaceScript):
+        def advance(self, *, messages, tools, **_kwargs):
             for item in messages:
                 if item.get("type") != "function_call_output" or item["call_id"] in outputs:
                     continue
@@ -611,8 +715,7 @@ def test_authorized_workspace_tools_discover_edit_search_and_move_in_workers(wor
                 return
             call_id, owner, local_name, arguments = step
             tool = registry.provider_name_for_key(ToolKey(owner_id=owner, local_name=local_name))
-            assert any(item.get("name") == tool for item in tools)
-            yield from tool_turn(call_id, tool, arguments)
+            yield from self.dispatch(call_id, tool, arguments, tools)
 
     with sessions.begin() as db:
         repository = SessionRepository(db)
@@ -726,8 +829,8 @@ print(json.dumps(report))
 
     steps = iter(plan())
 
-    class ModelBoundary:
-        def stream(self, *, messages, tools, **_kwargs):
+    class ModelBoundary(WorkspaceScript):
+        def advance(self, *, messages, tools, **_kwargs):
             for item in messages:
                 if item.get("type") == "function_call_output":
                     result = json.loads(item["output"])
@@ -739,8 +842,7 @@ print(json.dumps(report))
                 return
             call_id, name, arguments = step
             wire = registry.provider_name_for_key(ToolKey(owner_id="dbfox.workspace", local_name=name))
-            assert any(tool.get("name") == wire for tool in tools)
-            yield from tool_turn(call_id, wire, arguments)
+            yield from self.dispatch(call_id, wire, arguments, tools)
 
     with sessions.begin() as db:
         repository = SessionRepository(db)

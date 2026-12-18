@@ -66,7 +66,7 @@ class ToolPolicy(BaseModel):
 
 
 class ToolResourceRequirement(BaseModel):
-    """Declarative binding from one Tool input to one exact Project Resource."""
+    """Bind a validated selector to an exact Project Resource ID or a bounded list of IDs."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

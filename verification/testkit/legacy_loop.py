@@ -73,7 +73,7 @@ from engine.llm.config import (
     resolve_product_llm_config_from_credential,
 )
 from engine.llm.endpoint_policy import LlmEndpointPolicyError
-from engine.llm.model_capabilities import resolve_model_limits
+from verification.testkit.model_capabilities import resolve_model_limits
 from engine.json_codec import load_object
 from engine.models import AgentRun, AgentSessionInput, AgentTurn
 from engine.tools.materialization import ToolMaterialization, materialize_tools

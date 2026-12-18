@@ -10,7 +10,7 @@
 
 ## 决策
 
-将持久进程的所有权交给 Sidecar 的 Local Execution Broker。Workspace DLC 仍提供项目绑定、目录解析与文件工具。经系统包签名和摘要验证的 Workspace 通过已解析的资源提供目录，Sidecar 在产品组合阶段注入 Broker。Agent 使用现有 RunLoop、资源授权、Tool Invocation 和逐次审批。原有的隔离 Worker 继续处理已经声明给它的 Workspace 文件工具。
+将持久进程的所有权交给 Sidecar 的 Local Execution Broker。Workspace DLC 仍提供项目绑定、目录解析与文件工具。经系统包签名和摘要验证的 Workspace 通过已解析的资源提供目录，Sidecar 在产品组合阶段注入 Broker。桌面 [Pi AgentSession](pi-integration.md) 的 PowerShell 由 command_run 承接，沿用资源授权、Tool Invocation 和逐次审批。原有的隔离 Worker 继续处理已经声明给它的 Workspace 文件工具。
 
 把 Job 状态放进 Workspace Worker 会随 Worker 结束失去句柄。通过内部 RPC 向 Sidecar 转发需要为每次请求再建立权限绑定与故障语义。首发采用进程内的窄接口与既有 PolicyGate，DLC SDK 保持原合同。Tool Registry 只接受由 Host 显式登记、带准入与审批的进程监督 Tool。第三方包的 Compiler 和能力许可保持原有校验。
 

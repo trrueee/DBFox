@@ -4,13 +4,15 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-12-16
+> 最后核验：2026-12-18
 >
 > 适用范围：V2 研发入口与原有 M00–M02 验收记录
 
 ## 当前范围
 
-只推进原桌面产品 [Pi Harness 替换](../quality/pi-harness.md)。其他方向暂停，原有成果保留在各自目录。下文为原验收记录。
+2026-12-18 更新。[跨语言检索与增量刷新](../quality/catalog-hybrid.md)记录了向量对照、按表查找和刷新成本。数据工具已能量化[双向连接放大](../quality/key-coverage.md)，后续问题可找到[本会话检验过的键](../quality/query-context.md)。[自由 Python 对照](../quality/pi-python-pair.md)单独记录实验条件和局限。
+
+基于桌面产品的 [Pi Harness](../quality/pi-harness.md) 推进[专业数据交互](../architecture/data-sql-results.md)，复验见[数据发现与连接粒度实验](../quality/data-discovery.md)。保持 UI 和 Pi 上游稳定，清理桌面接入中覆盖 Pi 原生机制的配置。已复验模型注册、受管 Ollama、授权与交付，见[模型复测](../quality/pi-data-model.md)及[跨领域检索](../quality/catalog-exploration.md)。模型训练、办公协作、UI 改造继续暂停。下文为原验收记录。
 
 从[产品目标](goals.md)和[执行规则](roadmap.md)进入[需求追踪矩阵](requirements.yaml)。机器状态只在矩阵维护。从根目录执行 `python scripts/check_roadmap.py` 获取当前覆盖和验收数量。按[审计证据](evidence/m00.md)恢复源码基线、原文对应位置、测试范围和 CI 门禁。
 

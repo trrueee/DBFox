@@ -19,6 +19,7 @@ class ColumnInventory(BaseModel):
 
 
 class ForeignKeyInventory(BaseModel):
+    constraint_index: int | None = None
     column_name: str
     referenced_table: str
     referenced_column: str
@@ -52,11 +53,13 @@ class InspectedColumn(BaseModel):
 
 
 class OutgoingForeignKey(BaseModel):
+    constraint_index: int | None = None
     column: str
     references: ForeignKeyReference
 
 
 class IncomingForeignKey(BaseModel):
+    constraint_index: int | None = None
     schema_name: str | None = None
     table: str
     column: str
