@@ -154,7 +154,7 @@ App Shell 组织文件夹项目与对话、固定 Main Surface、Dock registry�
 - `ProjectCreateForm` 打开 native canonical folder，以文件夹名创建/复用项目。opaque idempotency key 防止重复项目；路径仍只归 Workspace binding。不同路径可有相同项目名，迁移仅放开 name 唯一约束。
 - `dlcs/dbfox.workspace/frontend/index.js` 通过原有 `binding.get/create`、`files.list/read` 操作提供文件树与只读内容；有界目录/文本与 containment 校验保持在 owner 后端。过大目录明确显示部分结果，嵌套 lazy ancestors 用 Host Tree 加载。
 - Workspace 文件成果通过 owner 的 `backend/representation.py` 校验冻结来源、绑定版本和 hash 后分页读取，复用 Host FileContent；`file_search` 空 query 浏览一层、非空 query 递归查找，与 grep 共用目录项总量预算。
-- Tool、文件 operation 和 Representation 共用 `file_read_output`，offset/limit 按 Unicode 字符计，返回 next_offset；`file_edit@3` 在统一 LF/CRLF 文档中按文档约定匹配并保留换行，混合/仅 CR 文件按字面处理；raw hash、唯一性及写前冲突校验不变。
+- Tool、文件 operation 和 Representation 共用 `file_read_output`，offset/limit 按 Unicode 字符计，返回 next_offset。Pi edit 负责文本编辑，工作区在写入前核对原始文件哈希和授权。
 - Workspace 的绑定目录是文件、搜索与命令共用的路径基准。目录参数留空或使用 `.` 指向项目根，返回的文件路径可直接用于后续操作。名称搜索的 `path_prefix` 选择目录，内容搜索也接受单个文件。路径拒绝由 owner 返回可修正的原因，Tool Observation 与文件操作 API 共用该反馈。目录解析复用 Python 的规范路径与包含关系校验，搜索作用域的设计参考 VS Code 的项目目录约束。[Python pathlib](https://docs.python.org/3.12/library/pathlib.html#pathlib.Path.resolve) · [VS Code RelativePattern](https://code.visualstudio.com/api/references/vscode-api#RelativePattern)
 - Workspace 写入前置条件统一在 `WorkspaceService`；无 hash 只能新建，覆盖在暂存完成后校验 hash，工具与 public operation 共用固定冲突，后者返回 409。Dock 直接使用规范 target，显式刷新目录与当前文件，并取消旧读取；分页冲突不拼接新版本。验证见 `test_workspace_mutation_safety.py`、`test_dbfox_workspace_dlc_package.py` 与 `dbfoxWorkspaceFixture.test.ts`。
 - `components/resources/ReferenceCard` / `ResourceIcon` 统一消息、输入框和结果引用；`FileContent` 复用 CodeMirror 官方 grammar 与已有 Markdown renderer，支持预览/源码/分栏。

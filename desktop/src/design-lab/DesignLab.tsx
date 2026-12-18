@@ -163,7 +163,7 @@ export function DesignLab() {
   const [prompt, setPrompt] = useState("分析近 30 天订单转化率，并找出异常渠道");
   const [idlePrompt, setIdlePrompt] = useState("");
   const [runningPrompt, setRunningPrompt] = useState("补充比较自然流量和付费流量");
-  const [deliveryMode, setDeliveryMode] = useState<"queue" | "steer" | "cancel_and_replace">("queue");
+  const [deliveryMode, setDeliveryMode] = useState<"queue" | "follow_up" | "steer" | "cancel_and_replace">("queue");
   const { theme, toggle } = useTheme();
 
   return (

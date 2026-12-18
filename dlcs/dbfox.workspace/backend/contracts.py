@@ -55,6 +55,11 @@ class FileLineRange(Contract):
         return self
 
 
+class FileCitationInput(Contract):
+    path: str = Field(min_length=1, max_length=1024, description=_FILE_PATH)
+    line_range: FileLineRange
+
+
 class FileReadInput(Contract):
     path: str = Field(min_length=1, max_length=1024, description=_FILE_PATH)
     offset: int = Field(default=0, ge=0, le=1_048_576, description="Zero-based Unicode character offset, not a line or byte offset. Reuse next_offset for subsequent pages.")
@@ -99,7 +104,9 @@ class FileReadOutput(Contract):
 class FileSearchInput(Contract):
     query: str = Field(default="", max_length=200, description="Literal case-insensitive name/path substring for recursive search; empty lists immediate children of path_prefix.")
     path_prefix: str = Field(default="", max_length=1024, description=_DIRECTORY_PATH)
-    limit: int = Field(default=20, ge=1, le=100)
+    recursive: bool = Field(default=False, description="Also descend into directories when query is empty.")
+    offset: int = Field(default=0, ge=0, description="Continue from the previous next_offset.")
+    limit: int = Field(default=20, ge=1, le=1000)
 
 
 class FileSearchOutput(Contract):
@@ -107,6 +114,8 @@ class FileSearchOutput(Contract):
     path_prefix: str
     matches: list[FileEntry]
     returned_count: int = Field(ge=0)
+    next_offset: int | None = None
+    revision: str
     truncated: bool
 
 
@@ -115,29 +124,12 @@ class FileWriteInput(Contract):
     content: str = Field(max_length=1_048_576)
     expected_sha256: str | None = Field(
         default=None, min_length=64, max_length=64,
-        description="Omit only to create a new file; replacing an existing file requires its current sha256 from file_read.",
+        description="Omit only to create a new file; replacing an existing file requires its current sha256 from files.read.",
     )
 
 
 class ProjectFileWriteInput(FileWriteInput):
     binding_generation: str | None = Field(default=None, min_length=1, max_length=64)
-
-
-class FileEditInput(Contract):
-    path: str = Field(min_length=1, max_length=1024, description=_FILE_PATH)
-    old_string: str = Field(
-        min_length=1, max_length=200_000,
-        description="Exact text to replace, unique unless replace_all is true. LF/CRLF are equivalent only in files with one consistent LF or CRLF convention; whitespace and literal escape sequences are never repaired.",
-    )
-    new_string: str = Field(
-        max_length=200_000,
-        description="Replacement text. Newlines follow a consistently LF/CRLF document; mixed or CR-only files use the text exactly as supplied. Untouched bytes are preserved.",
-    )
-    expected_sha256: str = Field(
-        min_length=64, max_length=64,
-        description="The current raw-byte sha256 returned by file_read; an external edit makes this operation fail without changes.",
-    )
-    replace_all: bool = False
 
 
 class FileMutationOutput(Contract):
@@ -190,33 +182,6 @@ class FileGrepOutput(Contract):
 
 
 CommandArgument = Annotated[str, Field(min_length=1, max_length=4096)]
-
-
-class CommandRunInput(Contract):
-    argv: tuple[CommandArgument, ...] = Field(min_length=1, max_length=128)
-    cwd: str = Field(default="", max_length=1024, description=_DIRECTORY_PATH)
-    timeout_seconds: int = Field(default=60, ge=1, le=300)
-
-    @model_validator(mode="after")
-    def reject_nul(self) -> "CommandRunInput":
-        if any("\0" in value for value in self.argv):
-            raise ValueError("command arguments cannot contain NUL")
-        return self
-
-
-class CommandRunOutput(Contract):
-    argv: tuple[str, ...]
-    cwd: str
-    exit_code: int | None
-    timed_out: bool
-    duration_ms: int = Field(ge=0)
-    output: str = Field(max_length=65_536)
-    truncated: bool
-    output_limit_exceeded: bool = False
-    execution_job_id: str | None = Field(
-        default=None, pattern=r"^job_[0-9a-f]{32}$",
-        description="Managed execution Job reference, when this platform supports Jobs. Use it to inspect and publish execution evidence.",
-    )
 
 
 class WorkspaceFileSnapshotPayload(BaseModel):

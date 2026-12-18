@@ -6,13 +6,11 @@ from collections.abc import Iterator
 import os
 from pathlib import Path
 import sys
-import time
 
 import pytest
 from pydantic import ValidationError
 
 from engine.agent.artifact import Artifact, artifact_payload_contracts
-from engine.agent.guidance import materialize_capability_guidance
 from engine.representation import ArtifactRepresentationContext, ArtifactRepresentationError, ArtifactRepresentationRequest
 from engine.agent.context_fragment import (
     ContextArtifactObservation,
@@ -20,15 +18,6 @@ from engine.agent.context_fragment import (
 )
 from engine.dlc import BuiltinContributionSet, ContributionCompiler, DlcPackageService
 from engine.dlc.api import DlcOperationContext, DlcOperationError, ResourceScopeRef
-from engine.runtime_composition import (
-    active_runtime_snapshot,
-    build_product_tool_registry,
-    initialize_runtime_snapshot,
-    set_active_runtime_snapshot,
-)
-from engine.tools.materialization import current_tool_contract_hash, materialize_tools
-from engine.tools.runtime.attempt import ToolAttemptRequest, ToolInvocationContext
-from engine.tools.runtime.attempt_runner import IsolatedProcessAttemptRunner
 from scripts.build_dbfox_workspace_dlc_fixture import (
     SOURCE_ROOT,
     build_dbfox_workspace_dlc_fixture,
@@ -84,16 +73,7 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
         built_ins=BuiltinContributionSet()
     )
     assert snapshot.activation_failures == ()
-    assert {item.tool.name for item in snapshot.tools} == {
-        "command_run",
-        "file_delete",
-        "file_edit",
-        "file_grep",
-        "file_move",
-        "file_read",
-        "file_search",
-        "file_write",
-    }
+    assert {item.tool.name for item in snapshot.tools} == {"file_cite"}
     assert [item.kind for item in snapshot.resource_resolvers] == ["dbfox.workspace.root"]
     assert {item.artifact_type for item in snapshot.artifact_contracts} == {
         "dbfox.workspace.file_snapshot",
@@ -106,7 +86,6 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
         "files.list",
         "files.read",
         "files.write",
-        "files.edit",
         "files.delete",
         "files.move",
         "files.grep",
@@ -247,38 +226,6 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
         "resource_refs": (scope.model_copy(update={"version": "rebound"}),),
     })) == ()
 
-    tools = {item.tool.name: item.tool for item in snapshot.tools}
-    for name in ("file_write", "file_edit", "file_delete", "file_move", "command_run"):
-        assert tools[name].execution.backend == "isolated_process"
-        assert tools[name].policy.requires_approval is True
-    read_projection = tools["file_read"].project_observation(
-        status="success",
-        output={
-            "path": "notes.txt",
-            "content": "hello workspace",
-            "content_truncated": False,
-            "size_bytes": 15,
-            "sha256": "a" * 64,
-            "next_offset": 15,
-        },
-        artifacts=[],
-    )
-    assert "content" not in read_projection.facts
-    assert read_projection.provider_payload["content"] == "hello workspace"
-    search_projection = tools["file_search"].project_observation(
-        status="success",
-        output={
-            "query": "notes",
-            "path_prefix": "",
-            "matches": [{"name": "notes.txt", "path": "notes.txt", "is_dir": False}],
-            "returned_count": 1,
-            "truncated": False,
-        },
-        artifacts=[],
-    )
-    assert "matches" not in search_projection.facts
-    assert search_projection.provider_payload["matches"][0]["name"] == "notes.txt"
-
     representation_context = ArtifactRepresentationContext(artifact_loader=lambda _id: None)
     preview_artifacts = []
     for artifact_type, payload in (
@@ -346,18 +293,16 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
 
     created = resolved.write_text_file("drafts/chapter.md", "第一段")
     assert created.content == "第一段"
-    edited = resolved.edit_text_file(
+    edited = resolved.write_text_file(
         "drafts/chapter.md",
-        old_string="第一段",
-        new_string="第一段修改",
+        "第一段修改",
         expected_sha256=created.sha256,
     )
     assert edited.content == "第一段修改"
     with pytest.raises(ValueError, match="文件已变更"):
-        resolved.edit_text_file(
+        resolved.write_text_file(
             "drafts/chapter.md",
-            old_string="第一段修改",
-            new_string="过期编辑",
+            "过期编辑",
             expected_sha256=created.sha256,
         )
     grep_result = resolved.grep_text_files("修改", path_prefix="drafts")
@@ -406,67 +351,6 @@ def test_workspace_dlc_owns_binding_resource_tools_and_file_operations(
     grep_limited = resolved.grep_text_files("not-present", path_prefix="bounded-dir")
     assert grep_limited.scanned_files == 2
     assert grep_limited.truncated is True
-
-    registry = build_product_tool_registry(snapshot)
-    guidance = materialize_capability_guidance(
-        snapshot.capability_guidance,
-        resource_kinds=frozenset({scope.kind}), artifact_types=frozenset(),
-        tools=materialize_tools(registry, execution_mode="analysis", available_resource_kinds={scope.kind}),
-        registry=registry,
-    )
-    assert [(item.owner_id, item.id, item.version) for item in guidance] == [("dbfox.workspace", "workspace_evidence", "3")]
-    assert "bound project folder is the root" in guidance[0].prompt_section()
-    assert {local for local, _wire in guidance[0].tool_names} == {
-        "file_search", "file_read", "file_write", "file_edit", "file_grep", "command_run",
-    }
-    assert all(registry.require(wire).name == local for local, wire in guidance[0].tool_names)
-
-    # Exercise the product cutover against a directory binding created by the old package.
-    previous = active_runtime_snapshot()
-    try:
-        builtin_snapshot = initialize_runtime_snapshot(service.storage_root, builtin_modules=True)
-    finally:
-        set_active_runtime_snapshot(previous)
-    monkeypatch.setenv("DBFOX_PRODUCT_RUNTIME", "1")
-    registry = build_product_tool_registry(builtin_snapshot)
-    write_name = next(
-        item.provider_name for item in builtin_snapshot.tools if item.tool.name == "file_write"
-    )
-    write_tool = registry.require(write_name)
-
-    class _Control:
-        deadline = time.monotonic() + 30
-
-        @staticmethod
-        def is_cancelled() -> bool:
-            return False
-
-    isolated_result = IsolatedProcessAttemptRunner().run(
-        request=ToolAttemptRequest(
-            mode="execute",
-            tool_name=write_name,
-            frozen_tool_declared_version=write_tool.version,
-            frozen_tool_contract_hash=current_tool_contract_hash(write_tool),
-            invocation=ToolInvocationContext(
-                session_id="session-isolated",
-                run_id="run-isolated",
-                turn_id="turn-isolated",
-                invocation_id="invocation-isolated",
-                idempotency_key="idempotency-isolated",
-                scope_refs=(scope,),
-            ),
-            authorized_input={
-                "path": "isolated.txt",
-                "content": "written through worker",
-                "expected_sha256": None,
-            },
-            attempt_timeout_ms=20_000,
-            implementation=registry.implementation_identity_of(write_name),
-        ),
-        control=_Control(),
-    )
-    assert isolated_result.status == "success", isolated_result.error
-    assert (workspace / "isolated.txt").read_text(encoding="utf-8") == "written through worker"
 
     service.set_desired_enabled("dbfox.workspace", False)
     absent = ContributionCompiler(service.storage_root).compile(

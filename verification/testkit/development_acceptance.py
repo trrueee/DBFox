@@ -99,7 +99,7 @@ def approved_fixture_action(approval: dict, project: Path) -> bool:
     action = approval["payload"]["requested_action"]
     arguments = action["arguments"]
     name = action["tool_name"].split("__")[-1]
-    if name in {"file_edit", "file_write"}:
+    if name == "file_write":
         return arguments.get("path") in {"shipping.py", "src/duration.ts"}
     if name not in {"command_start", "command_run"}:
         return False

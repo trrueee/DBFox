@@ -33,7 +33,7 @@ class _Page(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def computer(tmp_path: Path, monkeypatch) -> Iterator[tuple]:
-    from engine.local_execution.broker import supported
+    from engine.local_execution.history import supported
     if not supported() or edge_executable() is None:
         pytest.skip("Requires Windows 11 and explicitly installed Edge")
     metadata = create_migrated_metadata_engine(tmp_path / "computer.sqlite")

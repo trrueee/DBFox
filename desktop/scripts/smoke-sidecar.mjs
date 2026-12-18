@@ -36,8 +36,8 @@ if (sourceDatabase) {
   await copyFile(sourceDatabase, join(dataDir, "dbfox_local.db"));
 }
 const smokeSourcePath = join(runtimeDir, "smoke-source.sqlite");
-const workspacePath = join(runtimeDir, "project");
-await mkdir(workspacePath);
+// The workspace must not overlap the private profile or its credentials.
+const workspacePath = await mkdtemp(join(process.cwd(), ".dbfox-workspace-smoke-"));
 await writeFile(join(workspacePath, "notes.txt"), "Frozen workspace smoke", "utf8");
 createSmokeSourceDatabase(smokeSourcePath);
 verifyFrozenWorkerEntrypoint();
@@ -60,6 +60,10 @@ try {
 
   await apiJson("/api/v1/projects");
   await apiJson("/api/v1/conversations");
+  const catalog = await apiJson("/api/v1/pi/catalog");
+  if (!catalog.models?.length || !catalog.api_key?.length || !catalog.oauth?.length) {
+    throw new Error("The frozen Pi host did not discover models and login methods");
+  }
   await verifyBuiltinModulesActive();
   const frozenContract = await verifyFrozenDataContract(smokeSourcePath);
   await verifyTabularAttachment(frozenContract.sessionId);
@@ -93,6 +97,7 @@ try {
     port,
     health: "healthy",
     authenticated_api: "ok",
+    pi_catalog_models: catalog.models.length,
     stale_token_rejected: true,
     schema_sync: "ok",
     catalog_capabilities: "ok",
@@ -118,6 +123,7 @@ try {
   process.stdout.write(`${JSON.stringify(evidence)}\n`);
 } finally {
   await stopProcessTree(child);
+  await rm(workspacePath, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   if (process.env.DBFOX_SMOKE_KEEP_RUNTIME === "1") {
     process.stderr.write(`Frozen smoke runtime preserved at ${runtimeDir}\n`);
   } else {

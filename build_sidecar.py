@@ -411,6 +411,16 @@ def stage_pi_runtime(staged_engine: Path) -> Path:
         [npm, "ci", "--omit=dev", "--ignore-scripts", "--no-bin-links", "--engine-strict",
          "--no-audit", "--no-fund"], cwd=staged_engine / "pi_host", check=True,
     )
+    # Exercise the production dependency tree before freezing. The host itself
+    # waits for a private pipe, so check its syntax and load its modules separately.
+    host = staged_engine / "pi_host"
+    for entry in ("host.mjs", "auth.mjs"):
+        subprocess.run([node, "--check", entry], cwd=host, check=True)
+    subprocess.run(
+        [node, "--input-type=module", "--eval",
+         "import 'undici'; import './models.mjs'; import './resources.mjs'; import './workspace.mjs';"],
+        cwd=host, check=True,
+    )
     return Path(node).resolve()
 
 
@@ -435,7 +445,7 @@ def build_pyinstaller(python_exe: str) -> Path:
         "--onefile",
         # The desktop supervisor reads a machine protocol from stdout
         # (DBFOX_ENGINE_READY / DBFOX_ENGINE_STAGE).  Keep real stdio handles;
-        # the Rust parent suppresses the Windows console window when spawning.
+        # Electron suppresses the Windows console window when spawning.
         "--console",
         "--name", "dbfox-engine",
         "--distpath", str(dist_dir),

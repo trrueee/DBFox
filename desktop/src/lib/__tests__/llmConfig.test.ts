@@ -5,6 +5,7 @@ import {
   DEFAULT_API_CONFIG,
   buildConversationLlmPayload,
   buildLlmTestValues,
+  createLlmConfigDraft,
   discardLlmConfigDraft,
   getStoredApiConfig,
   saveStoredApiConfig,
@@ -30,6 +31,22 @@ describe("llmConfig credential boundary", () => {
       modelName: "qwen-plus",
       provider: "openai-responses",
     });
+  });
+
+  it("uses Pi by explicit selection without forwarding compatibility endpoint settings", () => {
+    saveStoredApiConfig({
+      ...DEFAULT_API_CONFIG,
+      credentialId: "legacy-reference",
+      pi: [
+        { provider: "openai", model: "other", credentialId: "inactive", active: false },
+        { provider: "anthropic", model: "model-id", credentialId: "pi-reference", active: true },
+      ],
+    });
+    const saved = getStoredApiConfig();
+    expect(buildConversationLlmPayload(saved)).toEqual({
+      pi_provider: "anthropic", model_name: "model-id", llm_credential_id: "pi-reference",
+    });
+    expect(createLlmConfigDraft(saved)).not.toHaveProperty("pi");
   });
 
   it("deletes a legacy localStorage value containing a plaintext API key", () => {

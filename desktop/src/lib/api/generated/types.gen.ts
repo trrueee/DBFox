@@ -35,6 +35,16 @@ export type ActiveDlcItem = {
 };
 
 /**
+ * Answer
+ */
+export type Answer = {
+    /**
+     * Answer
+     */
+    answer: string;
+};
+
+/**
  * AnswerRequirements
  */
 export type AnswerRequirements = {
@@ -730,6 +740,10 @@ export type ConversationInputRequest = {
      */
     api_base?: string | null;
     /**
+     * Branch From Run Id
+     */
+    branch_from_run_id?: string | null;
+    /**
      * Content
      */
     content: string;
@@ -747,6 +761,10 @@ export type ConversationInputRequest = {
      */
     model_name?: string | null;
     /**
+     * Pi Provider
+     */
+    pi_provider?: string | null;
+    /**
      * Provider
      */
     provider?: 'openai-responses' | 'openai-chat' | null;
@@ -762,6 +780,10 @@ export type ConversationInputRequest = {
      * Selected Artifact Ids
      */
     selected_artifact_ids?: Array<string>;
+    /**
+     * Thinking Level
+     */
+    thinking_level?: 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | null;
     /**
      * Workspace Context
      */
@@ -962,7 +984,7 @@ export type CredentialReference = {
 /**
  * DeliveryMode
  */
-export type DeliveryMode = 'queue' | 'steer' | 'cancel_and_replace' | 'respond';
+export type DeliveryMode = 'queue' | 'steer' | 'follow_up' | 'cancel_and_replace' | 'respond';
 
 /**
  * DiagnosticEnvironmentResponse
@@ -2040,6 +2062,46 @@ export type LogLine = {
 };
 
 /**
+ * LoginRequest
+ */
+export type LoginRequest = {
+    /**
+     * Api Key
+     */
+    api_key?: null;
+    /**
+     * Provider
+     */
+    provider: string;
+};
+
+/**
+ * LoginState
+ */
+export type LoginState = {
+    /**
+     * Credential Id
+     */
+    credential_id?: string | null;
+    /**
+     * Login Id
+     */
+    login_id: string;
+    /**
+     * Message
+     */
+    message?: string | null;
+    /**
+     * Status
+     */
+    status?: 'pending' | 'prompt' | 'done' | 'failed';
+    /**
+     * Url
+     */
+    url?: string | null;
+};
+
+/**
  * MessageItem
  */
 export type MessageItem = {
@@ -2137,6 +2199,70 @@ export type PaginationCursorResponse = {
  * Permission
  */
 export type Permission = 'observe' | 'control';
+
+/**
+ * PiCatalog
+ */
+export type PiCatalog = {
+    /**
+     * Api Key
+     */
+    api_key: Array<string>;
+    /**
+     * Models
+     */
+    models: Array<PiModel>;
+    /**
+     * Oauth
+     */
+    oauth: Array<string>;
+};
+
+/**
+ * PiConfirmation
+ */
+export type PiConfirmation = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Title
+     */
+    title: string;
+};
+
+/**
+ * PiDecision
+ */
+export type PiDecision = {
+    /**
+     * Accepted
+     */
+    accepted: boolean;
+};
+
+/**
+ * PiModel
+ */
+export type PiModel = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Provider
+     */
+    provider: string;
+};
 
 /**
  * PlanItem
@@ -3021,6 +3147,20 @@ export type CredentialEnrollmentRequestWritable = {
      * Secret
      */
     secret: string;
+};
+
+/**
+ * LoginRequest
+ */
+export type LoginRequestWritable = {
+    /**
+     * Api Key
+     */
+    api_key?: string | null;
+    /**
+     * Provider
+     */
+    provider: string;
 };
 
 export type ReadRootGetData = {
@@ -4749,66 +4889,6 @@ export type ReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGe
 };
 
 export type ReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGetResponse = ReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGetResponses[keyof ReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGetResponses];
-
-export type StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostData = {
-    body?: never;
-    path: {
-        /**
-         * Conversation Id
-         */
-        conversation_id: string;
-        /**
-         * Job Id
-         */
-        job_id: string;
-    };
-    query?: never;
-    url: '/api/v1/conversations/{conversation_id}/execution-jobs/{job_id}/stop';
-};
-
-export type StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostErrors = {
-    /**
-     * RFC 9457 error response (400)
-     */
-    400: ProblemDetails;
-    /**
-     * RFC 9457 error response (401)
-     */
-    401: ProblemDetails;
-    /**
-     * RFC 9457 error response (403)
-     */
-    403: ProblemDetails;
-    /**
-     * RFC 9457 error response (404)
-     */
-    404: ProblemDetails;
-    /**
-     * RFC 9457 error response (409)
-     */
-    409: ProblemDetails;
-    /**
-     * RFC 9457 error response (422)
-     */
-    422: ProblemDetails;
-    /**
-     * RFC 9457 error response (500)
-     */
-    500: ProblemDetails;
-    /**
-     * RFC 9457 error response (503)
-     */
-    503: ProblemDetails;
-};
-
-export type StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostError = StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostErrors[keyof StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostErrors];
-
-export type StopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostResponses = {
-    /**
-     * Successful Response
-     */
-    202: unknown;
-};
 
 export type GetConversationHistoryApiV1ConversationsConversationIdHistoryGetData = {
     body?: never;
@@ -6693,6 +6773,464 @@ export type ApiHealthApiV1HealthGetResponses = {
 };
 
 export type ApiHealthApiV1HealthGetResponse = ApiHealthApiV1HealthGetResponses[keyof ApiHealthApiV1HealthGetResponses];
+
+export type CatalogApiV1PiCatalogGetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pi/catalog';
+};
+
+export type CatalogApiV1PiCatalogGetErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type CatalogApiV1PiCatalogGetError = CatalogApiV1PiCatalogGetErrors[keyof CatalogApiV1PiCatalogGetErrors];
+
+export type CatalogApiV1PiCatalogGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: PiCatalog;
+};
+
+export type CatalogApiV1PiCatalogGetResponse = CatalogApiV1PiCatalogGetResponses[keyof CatalogApiV1PiCatalogGetResponses];
+
+export type PiConfirmationData = {
+    body?: never;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/confirm/{run_id}';
+};
+
+export type PiConfirmationErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type PiConfirmationError = PiConfirmationErrors[keyof PiConfirmationErrors];
+
+export type PiConfirmationResponses = {
+    /**
+     * Response Pi Confirmation
+     *
+     * Successful Response
+     */
+    200: PiConfirmation | null;
+};
+
+export type PiConfirmationResponse = PiConfirmationResponses[keyof PiConfirmationResponses];
+
+export type PiDecideData = {
+    body: PiDecision;
+    path: {
+        /**
+         * Run Id
+         */
+        run_id: string;
+        /**
+         * Prompt Id
+         */
+        prompt_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/confirm/{run_id}/{prompt_id}';
+};
+
+export type PiDecideErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type PiDecideError = PiDecideErrors[keyof PiDecideErrors];
+
+export type PiDecideResponses = {
+    /**
+     * Response Pi Decide
+     *
+     * Successful Response
+     */
+    200: boolean;
+};
+
+export type PiDecideResponse = PiDecideResponses[keyof PiDecideResponses];
+
+export type LogoutApiV1PiCredentialsCredentialIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Credential Id
+         */
+        credential_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/credentials/{credential_id}';
+};
+
+export type LogoutApiV1PiCredentialsCredentialIdDeleteErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type LogoutApiV1PiCredentialsCredentialIdDeleteError = LogoutApiV1PiCredentialsCredentialIdDeleteErrors[keyof LogoutApiV1PiCredentialsCredentialIdDeleteErrors];
+
+export type LogoutApiV1PiCredentialsCredentialIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type StartApiV1PiLoginPostData = {
+    body: LoginRequestWritable;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pi/login';
+};
+
+export type StartApiV1PiLoginPostErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type StartApiV1PiLoginPostError = StartApiV1PiLoginPostErrors[keyof StartApiV1PiLoginPostErrors];
+
+export type StartApiV1PiLoginPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LoginState;
+};
+
+export type StartApiV1PiLoginPostResponse = StartApiV1PiLoginPostResponses[keyof StartApiV1PiLoginPostResponses];
+
+export type CancelApiV1PiLoginLoginIdDeleteData = {
+    body?: never;
+    path: {
+        /**
+         * Login Id
+         */
+        login_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/login/{login_id}';
+};
+
+export type CancelApiV1PiLoginLoginIdDeleteErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type CancelApiV1PiLoginLoginIdDeleteError = CancelApiV1PiLoginLoginIdDeleteErrors[keyof CancelApiV1PiLoginLoginIdDeleteErrors];
+
+export type CancelApiV1PiLoginLoginIdDeleteResponses = {
+    /**
+     * Successful Response
+     */
+    200: unknown;
+};
+
+export type PollApiV1PiLoginLoginIdGetData = {
+    body?: never;
+    path: {
+        /**
+         * Login Id
+         */
+        login_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/login/{login_id}';
+};
+
+export type PollApiV1PiLoginLoginIdGetErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type PollApiV1PiLoginLoginIdGetError = PollApiV1PiLoginLoginIdGetErrors[keyof PollApiV1PiLoginLoginIdGetErrors];
+
+export type PollApiV1PiLoginLoginIdGetResponses = {
+    /**
+     * Successful Response
+     */
+    200: LoginState;
+};
+
+export type PollApiV1PiLoginLoginIdGetResponse = PollApiV1PiLoginLoginIdGetResponses[keyof PollApiV1PiLoginLoginIdGetResponses];
+
+export type RespondApiV1PiLoginLoginIdPostData = {
+    body: Answer;
+    path: {
+        /**
+         * Login Id
+         */
+        login_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/login/{login_id}';
+};
+
+export type RespondApiV1PiLoginLoginIdPostErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type RespondApiV1PiLoginLoginIdPostError = RespondApiV1PiLoginLoginIdPostErrors[keyof RespondApiV1PiLoginLoginIdPostErrors];
+
+export type RespondApiV1PiLoginLoginIdPostResponses = {
+    /**
+     * Successful Response
+     */
+    200: LoginState;
+};
+
+export type RespondApiV1PiLoginLoginIdPostResponse = RespondApiV1PiLoginLoginIdPostResponses[keyof RespondApiV1PiLoginLoginIdPostResponses];
 
 export type ApiListProjectsApiV1ProjectsGetData = {
     body?: never;

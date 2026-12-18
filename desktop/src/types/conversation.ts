@@ -1,4 +1,4 @@
-import type { DockStateProjection, RequestedResourceRef, RunProjection, ConversationInputReference, ConversationSummaryResponse, InputDeliveryReceipt } from "../lib/api/generated/types.gen";
+import type { ConversationInputRequest, DockStateProjection, RequestedResourceRef, RunProjection, ConversationInputReference, ConversationSummaryResponse, InputDeliveryReceipt } from "../lib/api/generated/types.gen";
 
 /**
  * Product projection types consumed by the timeline and artifact workspace.
@@ -19,7 +19,8 @@ export type CompletionLimitationCode =
   | "TOOL_REJECTED"
   | "PROVIDER_LIMIT"
   | "NO_PROGRESS";
-export type ConversationDeliveryMode = "queue" | "steer" | "cancel_and_replace";
+export type ConversationDeliveryMode = Exclude<NonNullable<ConversationInputRequest["delivery_mode"]>, "respond">;
+export type PiInputOptions = Pick<ConversationInputRequest, "branch_from_run_id" | "thinking_level">;
 
 export interface ConversationSummary extends Pick<ConversationSummaryResponse, "run_status" | "cursor"> {
   id: string;

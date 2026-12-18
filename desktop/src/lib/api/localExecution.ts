@@ -1,7 +1,6 @@
 import {
   listExecutionJobsApiV1ConversationsConversationIdExecutionJobsGet,
   readExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGet,
-  stopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPost,
 } from "./generated/sdk.gen";
 
 export const localExecutionApi = {
@@ -18,10 +17,5 @@ export const localExecutionApi = {
       signal, throwOnError: true,
     });
     return data;
-  },
-  async stop(conversationId: string, jobId: string) {
-    await stopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPost({
-      path: { conversation_id: conversationId, job_id: jobId }, throwOnError: true,
-    });
   },
 };

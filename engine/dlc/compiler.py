@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from engine.runtime_paths import private_runtime_root
 from engine.agent.artifact import (
     _KNOWN_ARTIFACT_TYPES,
     artifact_payload_contracts,
@@ -343,6 +344,7 @@ class ContributionCompiler:
                     package_version=manifest.version,
                     package_digest=selected_digest,
                     data_path=data_path,
+                    protected_roots=(private_runtime_root().resolve(),),
                 )
 
                 # Staging execution

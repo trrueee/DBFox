@@ -6,7 +6,7 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, Field
 
 from engine.agent.artifact import Artifact
-from engine.local_execution.broker import LocalExecutionBroker
+from engine.local_execution.history import ExecutionHistory
 from engine.local_execution.command import LogCursorError
 from engine.local_execution.contracts import ExecutionScope, JobInput, WORKSPACE_KIND
 from engine.representation import (
@@ -30,8 +30,8 @@ class LogReadInput(BaseModel):
 
 
 class ExecutionLogRepresentation:
-    def __init__(self, broker: LocalExecutionBroker) -> None:
-        self.broker = broker
+    def __init__(self, history: ExecutionHistory) -> None:
+        self.history = history
 
     def describe(self, artifact: Artifact) -> ArtifactRepresentationDescriptor:
         return ArtifactRepresentationDescriptor(
@@ -55,7 +55,7 @@ class ExecutionLogRepresentation:
             raise ArtifactRepresentationError("FORBIDDEN", "此成果缺少项目执行来源。", status_code=403)
         try:
             limit = min(2, read.limit) if request.operation == "read" else read.limit
-            page = self.broker.page(
+            page = self.history.page(
                 ExecutionScope(artifact.session_id, scope), payload.job_id, read.after, limit, tail=read.tail,
             )
         except LogCursorError as exc:

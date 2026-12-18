@@ -24,6 +24,7 @@ export interface NormalizedProductLlmConfig {
 type LlmStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export interface ConversationLlmPayload {
+  pi_provider?: string;
   llm_credential_id?: string;
   api_base?: string;
   model_name?: string;
@@ -45,7 +46,9 @@ function browserStorage(): LlmStorage | null {
 
 function normalizedStoredConfig(config: ApiConfig): ApiConfig {
   const apiBase = clean(config.apiBase) || DEFAULT_LLM_API_BASE;
+  const pi = config.pi;
   return {
+    ...(pi?.length && { pi: pi.map(({ provider, model, credentialId, active }) => ({ provider, model, credentialId, active })) }),
     credentialId: clean(config.credentialId),
     apiBase,
     modelName: clean(config.modelName),
@@ -82,7 +85,7 @@ export function saveStoredApiConfig(
 }
 
 export function createLlmConfigDraft(config: ApiConfig): LlmConfigDraft {
-  return { ...normalizedStoredConfig(config), apiKey: "" };
+  return { ...normalizedStoredConfig({ ...config, pi: undefined }), apiKey: "" };
 }
 
 export function discardLlmConfigDraft(_draft: LlmConfigDraft, saved: ApiConfig): LlmConfigDraft {
@@ -106,6 +109,12 @@ export function normalizeProductLlmConfig(
 export function buildConversationLlmPayload(
   config: Partial<ApiConfig> | null | undefined,
 ): ConversationLlmPayload {
+  const pi = config?.pi?.find(entry => entry.active);
+  if (pi) return {
+    pi_provider: pi.provider,
+    model_name: pi.model,
+    llm_credential_id: pi.credentialId,
+  };
   const llm = normalizeProductLlmConfig(config);
   if (!llm.hasCredential) return {};
   return {

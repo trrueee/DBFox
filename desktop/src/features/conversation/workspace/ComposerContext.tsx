@@ -27,6 +27,7 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
   const openProjectCreate = useWorkspaceStore(state => state.openProjectCreate);
   const { projects, activeProject } = useProjectState(projectId);
   const config = useSavedApiConfig();
+  const pi = config.pi?.find(account => account.active);
   const modelStatus = useQuery(localModelQuery);
   const [modelOpen, setModelOpen] = useState(false);
   const [openingComputer, setOpeningComputer] = useState(false);
@@ -74,7 +75,13 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
         <DropdownMenuItem onSelect={openProjectCreate}><PlusIcon size={16} aria-hidden="true" />打开文件夹</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
-    {modelStatus.data?.mode === "local" ? (
+    {pi ? (
+      <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context dbfox-composer__model"
+        disabled={busy} title={`${pi.provider} / ${pi.model}`}
+        onClick={event => { event.stopPropagation(); openSettings("model"); }}>
+        <span>{pi.provider} · {pi.model}</span>
+      </Button>
+    ) : modelStatus.data?.mode === "local" ? (
       <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context dbfox-composer__model"
         aria-label={`本地模型：${modelStatus.data.model ?? "不可用"}`}
         title={modelStatus.data.error_message || modelStatus.data.model || "本地模型设置"}

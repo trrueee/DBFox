@@ -17,7 +17,7 @@ pytestmark = pytest.mark.platform_contract
 
 
 def test_native_window_input_and_stop_against_actual_controls(tmp_path: Path) -> None:
-    from engine.local_execution.broker import supported
+    from engine.local_execution.history import supported
     if not supported():
         pytest.skip("Requires a normal Windows 11 desktop")
     from engine.local_execution.windows import WindowsProcess

@@ -212,7 +212,7 @@ requirements:
       - id: INT-001-A1
         result: blocked
         criterion: "空外部扩展目录的干净安装可用，源码和 Frozen 的注册、解析、Dock 与历史成果一致。"
-        evidence_refs: ["docs/roadmap/evidence/int-01.md"]
+        evidence_refs: ["docs/roadmap/evidence/int-01.md","docs/quality/pi-harness.md","docs/architecture/pi-runtime.md"]
       - id: INT-001-A2
         result: passed
         criterion: "源码与 Windows Frozen 在无外部扩展包时激活三内置模块，项目文件、只读 SQL、成果读取和重启可用，桌面三类视图通过本地注册测试。"
@@ -664,7 +664,7 @@ requirements:
     baseline: partial
     observation: "生产 RunLoop 已验证独立锁定 Pandas 环境、逐次审批、复算报告、命令证据及进程日志预算。"
     source: [{section: "20", start: 380, end: 380}, {section: "20", start: 386, end: 386}, {section: "21", start: 392, end: 396}, {section: "35", start: 619, end: 619}, {section: "37", start: 655, end: 655}]
-    implementation_refs: ["engine/local_execution/tools.py","engine/local_execution/windows.py","verification/requirements-analysis.lock"]
+    implementation_refs: ["engine/pi_host/workspace.mjs","engine/local_execution/windows.py","verification/requirements-analysis.lock"]
     acceptance:
       - id: TOOL-004-A1
         result: passed
@@ -1133,9 +1133,9 @@ requirements:
     priority: required
     disposition: active
     baseline: existing
-    observation: "基线有明确源码或验证入口，尚待同一提交的整体验收。"
+    observation: "正式 Pi 会话已覆盖分支恢复、Steer 与 Follow-up 的顺序、取消与断线。INT-01 原任务状态保留。已接入 Pi 本机工具和 Extension UI 单次确认。移除旧 Broker 与通用工作区工具，保留历史日志和 file_cite，未构建或验收。"
     source: [{section: "02", start: 32, end: 40}, {section: "30", start: 519, end: 534}, {section: "37", start: 654, end: 655}]
-    implementation_refs: ["engine/pi_host/host.mjs","engine/pi_host/bridge.py","engine/agent/terminalizer.py"]
+    implementation_refs: ["engine/pi_host/host.mjs","engine/pi_host/bridge.py","engine/pi_host/workspace.mjs","engine/agent/terminalizer.py"]
     acceptance:
       - id: ARC-004-A1
         criterion: "同会话 FIFO/lease 串行、跨会话并行、工具结算和终态原子提交，断线与重启通过持久 cursor/snapshot，取消或未知副作用无法重放。"
@@ -1389,7 +1389,7 @@ tasks:
     title: "验收受控本地 Python 数据分析"
     depends_on: ["INT-03"]
     local_gates: {INT-03: [QA-004-A2]}
-    read: ["engine/local_execution/tools.py","docs/architecture/local-development-execution.md","engine/tools/builtin/registry.py"]
+    read: ["engine/pi_host/workspace.mjs","docs/architecture/local-development-execution.md","engine/tools/builtin/registry.py"]
     scope: "监督已有命令工具和可复现 Python 分析环境"
     non_goals: "不做通用托管 IDE 或新执行器"
     constraints: "明确进程权限、外部依赖、禁止副作用自动重放"
@@ -1645,7 +1645,7 @@ tasks:
     milestone: M05
     title: "完成飞书官方 CLI、Extension 与 SDK 原型"
     depends_on: ["GOV-03"]
-    read: ["engine/local_execution/broker.py","engine/security/credential_vault.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
+    read: ["engine/local_execution/history.py","engine/security/credential_vault.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
     scope: "隔离企业测试空间的原型和 ADR"
     non_goals: "不暴露真实凭据、不封装数百 API"
     constraints: "确定官方版本/权限/分发、输出合同和许可证"
@@ -1691,7 +1691,7 @@ tasks:
     milestone: M05
     title: "按需验证事件和调度扩展"
     depends_on: ["FS-03"]
-    read: ["engine/local_execution/broker.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
+    read: ["engine/local_execution/history.py","docs/roadmap/data-workspace-technical-roadmap-v2.md"]
     scope: "独立监督与有界事件去重、恢复设计"
     non_goals: "不绑定某次 Run，不自研调度平台"
     constraints: "有业务触发才分开 P1/P2 任务，权限沿用 P0"

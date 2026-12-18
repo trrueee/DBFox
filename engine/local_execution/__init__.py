@@ -1,1 +1,1 @@
-"""Sidecar-owned supervision for explicitly authorized local programs."""
+"""Historical job logs and shared host process utilities."""

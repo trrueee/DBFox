@@ -48,8 +48,6 @@ from engine.dlc.snapshot import (
     ResourceResolverContribution,
     SessionResourceContribution,
     RuntimeContributionSnapshot,
-    ToolContribution,
-    compute_snapshot_id,
 )
 from engine.dlc.trust import DlcTrustStore
 from engine.product_modules import PRODUCT_MODULE_DIRS, PRODUCT_MODULE_ROOT
@@ -64,7 +62,7 @@ from engine.tools.runtime.attempt import CompositeResourceResolver, ScopedResour
 if TYPE_CHECKING:
     from engine.pi_host.bridge import PiHarness
     from engine.llm.local_model import ManagedLocalModel
-    from engine.local_execution.broker import LocalExecutionBroker
+    from engine.local_execution.history import ExecutionHistory
     from engine.computer.runtime import ComputerRuntime
     from engine.workbench_presentations import WorkbenchPresentationBroker
 
@@ -228,14 +226,13 @@ def build_product_tool_registry(
 def compose_local_execution(
     snapshot: RuntimeContributionSnapshot,
     session_factory: Callable[[], Session],
-) -> tuple[RuntimeContributionSnapshot, LocalExecutionBroker | None]:
-    """Attach the Windows process owner to the product, outside package activation."""
-    from engine.local_execution.broker import LocalExecutionBroker, supported
+) -> tuple[RuntimeContributionSnapshot, ExecutionHistory | None]:
+    """Keep previously published execution artifacts readable."""
+    from engine.local_execution.history import ExecutionHistory, supported
     from engine.local_execution.contracts import WORKSPACE_KIND
     from engine.local_execution.representation import (
         LOG_REPRESENTATION, RESULT_ARTIFACT, ExecutionLogRepresentation, ExecutionResultPayload,
     )
-    from engine.tools.builtin.registry import local_execution_contributions
 
     owner = "dbfox.workspace"
     workspace = next(
@@ -244,33 +241,27 @@ def compose_local_execution(
     )
     if not supported() or workspace is None:
         return snapshot, None
-    legacy = next(item for item in snapshot.tools if item.owner_id == owner and item.tool.name == "command_run")
     resolver = next(item.resolver for item in snapshot.resource_resolvers if (
         item.owner_id == owner and item.kind == WORKSPACE_KIND and item.binding == "scope_only"
     ))
-    broker = LocalExecutionBroker(session_factory, resolver)
-    new_tools: tuple[ToolContribution, ...] = local_execution_contributions(broker, legacy)
+    history = ExecutionHistory(session_factory, resolver)
     return replace(
         snapshot,
-        snapshot_id=compute_snapshot_id(snapshot.active_dlcs, (
-            "dbfox.core", "dbfox.conversation", "dbfox.local_execution.v1",
-        )),
-        tools=tuple(item for item in snapshot.tools if item is not legacy) + new_tools,
         artifact_contracts=(*snapshot.artifact_contracts, ArtifactContractContribution(
             RESULT_ARTIFACT, 1, ExecutionResultPayload, owner,
         )),
         artifact_representations=(*snapshot.artifact_representations, ArtifactRepresentationContribution(
-            RESULT_ARTIFACT, LOG_REPRESENTATION, ExecutionLogRepresentation(broker), owner,
+            RESULT_ARTIFACT, LOG_REPRESENTATION, ExecutionLogRepresentation(history), owner,
             session_scoped=True,
         )),
-    ), broker
+    ), history
 
 
 def compose_computer(
     snapshot: RuntimeContributionSnapshot, session_factory: Callable[[], Session],
 ) -> tuple[RuntimeContributionSnapshot, ComputerRuntime | None]:
     """Attach the Windows computer owner without changing Kernel or DLC activation."""
-    from engine.local_execution.broker import supported
+    from engine.local_execution.history import supported
     if not supported():
         return snapshot, None
     from engine.agent.guidance import CapabilityGuidanceSpec
@@ -564,13 +555,7 @@ def build_default_completion_policy(
 ) -> CompletionPolicy:
     """Compose completion semantics from the immutable Runtime snapshot."""
     snap = snapshot or get_active_runtime_snapshot()
-    from engine.tools.runtime.registry import provider_tool_name
-
-    # The supervised command_run starts the same job as command_start and
-    # additionally waits for its result. Only a later success in scope counts.
     return CompletionPolicy(
-        recovers=((provider_tool_name("dbfox.workspace", "command_run"),
-                   provider_tool_name("dbfox.workspace", "command_start")),),
         constraints=tuple(item.constraint for item in snap.completion_constraints),
         supports=tuple(item.support for item in snap.completion_supports),
     )

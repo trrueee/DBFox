@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { WorkbenchReference } from "../../../types/workspace";
-import type { ConversationDeliveryMode } from "../../../types/conversation";
+import { PiOptions } from "./PiOptions";
+import type { ConversationDeliveryMode, ConversationRun, PiInputOptions } from "../../../types/conversation";
 import { UnifiedComposer } from "../../../components/agent/UnifiedComposer";
 import { useAttachmentInput } from "../useAttachmentInput";
 import { openWorkbenchReference } from "../../resources/openWorkbenchReference";
@@ -21,6 +22,7 @@ export function Composer({
   onClearReferences,
   conversationId,
   context,
+  runs,
 }: {
   disabled?: string | null;
   running: boolean;
@@ -32,6 +34,7 @@ export function Composer({
     text: string,
     mode: ConversationDeliveryMode,
     references: readonly WorkbenchReference[],
+    options: PiInputOptions,
   ) => Promise<void>;
   onCancel: () => Promise<void>;
   references?: readonly WorkbenchReference[];
@@ -39,6 +42,7 @@ export function Composer({
   onClearReferences?: (submittedReferences: readonly WorkbenchReference[]) => void;
   conversationId?: string;
   context?: ReactNode;
+  runs?: ConversationRun[];
 }) {
   const workbenchKey = useWorkspaceStore(state => getActiveWorkbenchKey(state, conversationId));
   const value = useWorkspaceStore(state => state.workbenchByConversation[workbenchKey]?.draftInput ?? "");
@@ -49,7 +53,9 @@ export function Composer({
     if (!conversationId) throw new Error("当前会话不可用。");
     return conversationId;
   }, references ?? []);
+  const [options, setOptions] = useState<PiInputOptions>({});
   const [deliveryMode, setDeliveryMode] = useState<ConversationDeliveryMode>("queue");
+  const newRequest = !running || deliveryMode === "queue" || deliveryMode === "cancel_and_replace";
   const submit = async () => {
     const text = value.trim();
     if (!text || disabled || submitting || attachment.busy) return;
@@ -58,7 +64,9 @@ export function Composer({
         text,
         running ? deliveryMode : "queue",
         references ?? [],
+        newRequest ? options : {},
       );
+      if (newRequest) setOptions({});
       // Admission can finish after navigation or after the user starts a new
       // draft. Only settle the submitted draft in its original Workbench.
       const workspace = useWorkspaceStore.getState();
@@ -77,7 +85,8 @@ export function Composer({
           value={value}
           cancelError={cancelError}
           onChange={setValue}
-          context={context}
+          context={<>{context}{newRequest && runs && <PiOptions runs={runs} value={options}
+            onChange={setOptions} disabled={Boolean(disabled || submitting || attachment.busy)} />}</>}
           onSubmit={submit}
           placeholder=""
           ariaLabel="继续提问"

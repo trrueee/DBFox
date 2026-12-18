@@ -18,6 +18,8 @@ import type { WorkbenchReference } from "../../types/workspace";
 import { useAttachmentInput } from "../conversation/useAttachmentInput";
 import { openWorkbenchReference } from "../resources/openWorkbenchReference";
 import { captureWorkbenchInput } from "../resources/workbenchInput";
+import type { PiInputOptions } from "../../types/conversation";
+import { PiOptions } from "../conversation/workspace/PiOptions";
 import { ComposerContext } from "../conversation/workspace/ComposerContext";
 import { openComputerDock } from "../computer/openComputerDock";
 
@@ -31,6 +33,7 @@ interface ConversationCenterProps {
 }
 
 interface PendingSubmission {
+  options: PiInputOptions;
   scopeId: string;
   conversationId: string;
   content: string;
@@ -63,6 +66,7 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
   const draftCreations = useRef(new Map<string, Promise<string>>());
   const [submitFailure, setSubmitFailure] = useState<{ projectId: string; scopeId: string; error: unknown } | null>(null);
   const submitError = submitFailure?.projectId === activeProjectId && submitFailure.scopeId === activeScope ? submitFailure.error : null;
+  const [options, setOptions] = useState<PiInputOptions>({});
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const displayAsk = pendingAsk ?? askInputValue;
   const ensureDraftConversation = useCallback(async (title = "附件分析") => {
@@ -95,7 +99,10 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
     setSubmitting(true);
     setSubmitFailure(null);
     try {
-      let submission = pendingSubmission?.scopeId === capturedScope && pendingSubmission.content === text ? pendingSubmission : null;
+      let submission = pendingSubmission?.scopeId === capturedScope
+        && pendingSubmission.content === text
+        && pendingSubmission.options.thinking_level === options.thinking_level
+        ? pendingSubmission : null;
       if (!submission) {
         const draftId = selectActiveWorkbench(useWorkspaceStore.getState()).draftConversationId;
         const capturedReferences = captureWorkbenchInput(references, draftId ?? null);
@@ -106,6 +113,7 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
           content: text,
           idempotencyKey: globalThis.crypto.randomUUID(),
           references: capturedReferences,
+          options,
         };
         setPendingSubmission(submission);
       }
@@ -117,6 +125,7 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
           "queue",
           submission.idempotencyKey,
           submission.references,
+          submission.options,
         );
       if (useWorkspaceStore.getState().activeProjectId !== activeProjectId
         || selectActiveWorkbenchScopeId(useWorkspaceStore.getState()) !== capturedScope) return;
@@ -126,6 +135,7 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
       clearPendingAsk();
       clearWorkbenchReferences();
       setAskInputValue("");
+      setOptions({});
       setPendingSubmission(null);
     } catch (error) {
       if (useWorkspaceStore.getState().activeProjectId === activeProjectId
@@ -137,6 +147,7 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
     displayAsk,
     openConversationCenter,
     pendingSubmission,
+    options,
     ensureDraftConversation,
     promoteDraftWorkbenchToConversation,
     references,
@@ -198,11 +209,11 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
         }}
         onSubmitAsk={() => void handleSubmitAsk()}
         projectId={activeProjectId}
-        context={<ComposerContext key={activeProjectId} busy={submitting || attachment.busy} onOpenComputer={async () => {
+        context={<><ComposerContext key={activeProjectId} busy={submitting || attachment.busy} onOpenComputer={async () => {
           const capturedScope = useWorkspaceStore.getState().ensureActiveWorkbenchScope();
           const conversationId = await ensureDraftConversation("电脑任务");
           if (selectActiveWorkbenchScopeId(useWorkspaceStore.getState()) === capturedScope) openComputerDock(conversationId);
-        }} />}
+        }} /><PiOptions value={options} onChange={setOptions} disabled={submitting || attachment.busy} /></>}
         references={references}
         onAddAttachment={() => { setPendingSubmission(null); void attachment.add(); }}
         onOpenReference={async (ref) => {

@@ -9,7 +9,6 @@ from engine.tools.runtime import ToolRegistry
 
 if TYPE_CHECKING:
     from engine.dlc.snapshot import ToolContribution
-    from engine.local_execution.broker import LocalExecutionBroker
     from engine.computer.runtime import ComputerRuntime
     from engine.workbench_presentations import WorkbenchPresentationBroker
 
@@ -76,28 +75,6 @@ def register_workbench_open(registry: ToolRegistry, broker: WorkbenchPresentatio
         registry.register(open_tool, owner="dbfox.workbench", provider_name=open_tool.name)
     for dock_tool in (DockPresentTool(), DockFocusTool(), DockCloseTool()):
         registry.register(dock_tool, owner=CORE_OWNER, provider_name=dock_tool.name)
-
-
-def local_execution_contributions(
-    broker: LocalExecutionBroker, legacy: ToolContribution,
-) -> tuple[ToolContribution, ...]:
-    from engine.dlc.snapshot import ToolContribution
-    from engine.local_execution.tools import (
-        CommandEnvironment, CommandInspect, CommandResult, CommandStart, CommandStdin, CommandStop, bind_command_run,
-    )
-    return (
-        ToolContribution(
-            bind_command_run(broker, legacy.tool), legacy.owner_id, legacy.package_digest, legacy.provider_name,
-            host_supervised_process=True,
-        ),
-        *(ToolContribution(
-            tool, legacy.owner_id, legacy.package_digest,
-            host_supervised_process="subprocess" in tool.execution.capabilities,
-        ) for tool in (
-            CommandEnvironment(broker), CommandStart(broker), CommandInspect(broker),
-            CommandStdin(broker), CommandStop(broker), CommandResult(broker),
-        )),
-    )
 
 
 def computer_contributions(runtime: ComputerRuntime) -> tuple[ToolContribution, ...]:

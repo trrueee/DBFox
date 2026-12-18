@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from engine.api.pi import router as pi_router
 from engine.api.projects import router as projects_router
 from engine.api.agent import router as agent_router
 from engine.api.conversations import router as conversations_router
@@ -13,6 +14,7 @@ from engine.api.computer import router as computer_router
 
 router = APIRouter(prefix="/api/v1")
 
+router.include_router(pi_router)
 router.include_router(projects_router)
 router.include_router(agent_router)
 router.include_router(conversations_router)

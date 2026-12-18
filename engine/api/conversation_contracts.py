@@ -55,6 +55,9 @@ class ConversationInputRequest(BaseModel):
     api_base: str | None = Field(default=None, max_length=2048)
     model_name: str | None = Field(default=None, max_length=256)
     provider: Literal["openai-responses", "openai-chat"] | None = None
+    pi_provider: str | None = Field(default=None, min_length=1, max_length=256)
+    branch_from_run_id: str | None = Field(default=None, min_length=1, max_length=256)
+    thinking_level: Literal["off", "minimal", "low", "medium", "high", "xhigh", "max"] | None = None
     answer_requirements: AnswerRequirements | None = None
 
 

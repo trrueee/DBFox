@@ -1,14 +1,14 @@
-"""Conversation-scoped reads and direct user stop for the Host Dock."""
+"""Conversation-scoped historical reads for the Host Dock."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.orm import Session
 
 from engine.agent.resource_refs import RequestedResourceRef
 from engine.attachments import AttachmentError, require_session
 from engine.db import get_db
-from engine.local_execution.broker import LocalExecutionBroker
+from engine.local_execution.history import ExecutionHistory
 from engine.local_execution.command import LogCursorError
 from engine.local_execution.contracts import ExecutionScope, JobPage, JobView, WORKSPACE_KIND
 from engine.runtime_composition import authorize_conversation_resources
@@ -23,9 +23,9 @@ def _not_found() -> HTTPException:
     })
 
 
-def _context(conversation_id: str, request: Request, db: Session) -> tuple[LocalExecutionBroker, ExecutionScope]:
-    broker = getattr(request.app.state, "local_execution", None)
-    if broker is None:
+def _context(conversation_id: str, request: Request, db: Session) -> tuple[ExecutionHistory, ExecutionScope]:
+    history = getattr(request.app.state, "local_execution", None)
+    if history is None:
         raise HTTPException(status_code=409, detail={
             "code": "LOCAL_EXECUTION_UNAVAILABLE", "message": "当前客户端没有启用本机执行环境。",
         })
@@ -36,16 +36,16 @@ def _context(conversation_id: str, request: Request, db: Session) -> tuple[Local
         ])
     except (AttachmentError, ValueError, KeyError):
         raise _not_found() from None
-    return broker, ExecutionScope(conversation_id, ref)
+    return history, ExecutionScope(conversation_id, ref)
 
 
 @router.get("")
 def list_execution_jobs(
     conversation_id: str, request: Request, db: Session = Depends(get_db),
 ) -> list[JobView]:
-    broker, scope = _context(conversation_id, request, db)
+    history, scope = _context(conversation_id, request, db)
     try:
-        return broker.list_jobs(scope)
+        return history.list_jobs(scope)
     except (ValueError, KeyError, OSError):
         raise _not_found() from None
 
@@ -58,22 +58,10 @@ def read_execution_job(
     tail: bool = False,
     db: Session = Depends(get_db),
 ) -> JobPage:
-    broker, scope = _context(conversation_id, request, db)
+    history, scope = _context(conversation_id, request, db)
     try:
-        return broker.page(scope, job_id, after, limit, tail=tail)
+        return history.page(scope, job_id, after, limit, tail=tail)
     except LogCursorError as exc:
         raise HTTPException(status_code=409, detail={"code": "EXECUTION_LOG_CURSOR_INVALID", "message": str(exc)}) from None
     except (ValueError, KeyError, OSError):
         raise _not_found() from None
-
-
-@router.post("/{job_id}/stop", status_code=202)
-def stop_execution_job(
-    conversation_id: str, job_id: JobId, request: Request, db: Session = Depends(get_db),
-) -> Response:
-    broker, scope = _context(conversation_id, request, db)
-    try:
-        broker.stop(scope, job_id)
-    except (ValueError, KeyError, OSError):
-        raise _not_found() from None
-    return Response(status_code=202)

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class DeliveryMode(StrEnum):
     QUEUE = "queue"
     STEER = "steer"
+    FOLLOW_UP = "follow_up"
     CANCEL_AND_REPLACE = "cancel_and_replace"
     RESPOND = "respond"
 

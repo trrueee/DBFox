@@ -255,9 +255,9 @@ describe("conversationStore admission projection", () => {
     );
     expect(mocks.admit.mock.calls[0]?.[1]).toEqual(expect.objectContaining({
       workspace_context: expect.not.objectContaining({ datasource_id: expect.anything() }),
-      answer_requirements: { evidence: "when_observed" },
     }));
 
+    expect(mocks.admit.mock.calls[0]?.[1]).not.toHaveProperty("answer_requirements");
     expect(mocks.follow).toHaveBeenCalledWith(
       initialDetail.id,
       "run-1",
@@ -276,7 +276,7 @@ describe("conversationStore admission projection", () => {
     expect(mocks.admit.mock.calls[0]?.[1]).not.toHaveProperty("answer_requirements");
   });
 
-  it("declares delivery requirements when replacing an active Run", async () => {
+  it("sends explicit Pi options without forcing structured answers", async () => {
     mocks.admit.mockResolvedValue({
       run_id: "run-2",
       event_cursor: 12,
@@ -287,8 +287,11 @@ describe("conversationStore admission projection", () => {
       "Start the replacement task",
       "cancel_and_replace",
       "intent-replace",
+      [],
+      { thinking_level: "high", branch_from_run_id: "run-1" },
     );
-    expect(mocks.admit.mock.calls[0]?.[1]).toHaveProperty("answer_requirements", { evidence: "when_observed" });
+    expect(mocks.admit.mock.calls[0]?.[1]).not.toHaveProperty("answer_requirements");
+    expect(mocks.admit.mock.calls[0]?.[1]).toMatchObject({ thinking_level: "high", branch_from_run_id: "run-1" });
   });
 
   it("submits a Workbench reference without duplicating its authority", async () => {

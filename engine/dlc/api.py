@@ -250,6 +250,7 @@ class DlcRuntimeInfo:
     package_version: str
     package_digest: str
     data_path: Path
+    protected_roots: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)

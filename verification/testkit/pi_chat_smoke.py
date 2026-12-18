@@ -70,6 +70,13 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
+        if env.case == "live_input":
+            env.entered.set()
+            assert env.resume.wait(30)
+            for item in events(n, None, {}, False, text=f"natural-{n}"):
+                self.wfile.write(("data: " + json.dumps(item) + "\n\n").encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            return
         if env.case == "cancel":
             env.entered.set()
             env.resume.wait(10)
@@ -319,7 +326,8 @@ def verify(root: Path, server: ThreadingHTTPServer):
             return created["session"]["id"]
 
         sid = conversation()
-        cases = ("success", "success", "disconnect", "cancel")
+        cases = ("success", "success", "success", "live_input", "disconnect", "cancel")
+        first_run = None
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
         if getattr(server, "workspace", False):
@@ -332,6 +340,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 sid = conversation()
             url = root_url + "/" + sid
             server.resume.clear()
+            server.entered.clear()
             server.case = case
             server.prior = None
             server.searches = 0
@@ -348,12 +357,25 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 payload["content"] = "生成订单金额筛选、计数及明细界面，保存并在对话中展示。"
             if case == "catalog_only":
                 payload["answer_requirements"]["evidence"] = "required"
+            if case == "success" and index == 2:
+                payload.update(branch_from_run_id=first_run, thinking_level="off")
+            if case == "live_input":
+                payload.pop("answer_requirements")
             before = len(server.requests)
             with LIVE_STREAM_HUB.subscribe_session(sid) as live:
                 response = client.post(url + "/inputs", json=payload)
                 assert response.status_code == 202, response.text
                 run_id = response.json()["run_id"]
+                if index == 0:
+                    first_run = run_id
                 assert client.post(url + "/inputs", json=payload).json()["run_id"] == run_id
+                if case == "live_input":
+                    assert server.entered.wait(30)
+                    for mode in ("steer", "follow_up"):
+                        update = dict(payload, delivery_mode=mode, content="additional-" + mode,
+                                      idempotency_key="message_" + mode)
+                        assert client.post(url + "/inputs", json=update).raise_for_status().json()["run_id"] == run_id
+                    server.resume.set()
                 if case == "cancel":
                     assert server.entered.wait(10)
                     cancelled_at = monotonic()
@@ -371,6 +393,14 @@ def verify(root: Path, server: ThreadingHTTPServer):
                     assert len(requests) == len(turns)
                     assert all("rows" not in turn.context_snapshot_json for turn in turns)
                     business_turns = len(turns) - server.searches
+                    if case == "live_input":
+                        assert run["status"] == "completed" and len(requests) == 3, run
+                        second = json.dumps(requests[1]["input"], ensure_ascii=False)
+                        third = json.dumps(requests[2]["input"], ensure_ascii=False)
+                        assert "问题1" not in second and "问题2" in second
+                        assert "additional-steer" in second and "additional-follow_up" not in second
+                        assert "additional-follow_up" in third and "natural-" in json.dumps(run["result"])
+                        continue
                     if case in {"genui_prior_snapshot", "workspace_invalid_batch", "catalog_wrong_db"}:
                         assert run["status"] == "completed" and not evidence and server.rejections
                         assert "未取得可用证据。" in json.dumps(run["result"], ensure_ascii=False)
@@ -434,6 +464,9 @@ def verify(root: Path, server: ThreadingHTTPServer):
                             assert {"write", "edit", "bash", "powershell"}.isdisjoint(
                                 tool["name"] for tool in requests[0]["tools"]
                             )
+                        if index == 2:
+                            branch = json.dumps(requests[0]["input"], ensure_ascii=False)
+                            assert "问题0" in branch and "问题1" not in branch and "问题2" in branch
                         if index == 1:
                             first = json.dumps(requests[0]["input"], ensure_ascii=False)
                             assert "问题0" in first and "总计 6000 分" in first

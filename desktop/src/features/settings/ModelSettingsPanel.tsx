@@ -6,6 +6,7 @@ import { useApiConfig } from "../../hooks/useApiConfig";
 import { testDraftLlmConnection } from "../appShell/llmDraftConnection";
 import { ApiError, getUserErrorMessage } from "../../lib/api/client";
 import { localModelQuery, testLocalModel } from "../../lib/api/localModel";
+import { PiModelSettings } from "./PiModelSettings";
 
 import "./ModelSettingsPanel.css";
 
@@ -18,22 +19,23 @@ export function ModelSettingsPanel({ showToast }: ModelSettingsPanelProps) {
   const test = useMutation({ mutationFn: testLocalModel });
 
   if (model.isPending) return <div className="settings-page__loading">正在读取模型设置…</div>;
+  const pi = <PiModelSettings showToast={showToast} />;
   if (model.isError) {
-    return <div className="settings-page__loading" role="alert">
+    return <>{pi}<div className="settings-page__loading" role="alert">
       模型设置暂不可用 <Button size="sm" variant="ghost" onClick={() => void model.refetch()}>重试</Button>
-    </div>;
+    </div></>;
   }
-  if (model.data.mode === "remote") return <RemoteModelSettings showToast={showToast} />;
+  if (model.data.mode === "remote") return <>{pi}<RemoteModelSettings showToast={showToast} /></>;
 
   const status = model.data;
   const error = status.error_message || (test.isError
     ? getUserErrorMessage(test.error, "本地推理测试未通过。")
     : test.data?.error_message);
   return (
-    <SettingsContent>
+    <>{pi}<SettingsContent>
       <SettingsSection
         title="本地模型"
-        description="对话和工具调用由这台电脑上的模型处理。"
+        description="启用 Pi 提供方后，新对话请求将使用所选的 Pi 模型。"
         trailing={<Button size="sm" variant="secondary" disabled={test.isPending || Boolean(status.error_code)}
           onClick={() => test.mutate()}>
           {test.isPending ? "正在推理…" : "测试推理"}
@@ -50,7 +52,7 @@ export function ModelSettingsPanel({ showToast }: ModelSettingsPanelProps) {
           推理通过 · {(test.data.latency_ms / 1000).toFixed(1)} 秒
         </p> : null}
       </SettingsSection>
-    </SettingsContent>
+    </SettingsContent></>
   );
 }
 

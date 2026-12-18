@@ -32,6 +32,7 @@ import type {
   ApprovalItem,
   ConversationArtifact,
   ConversationDeliveryMode,
+  PiInputOptions,
   ConversationDetail,
   ConversationRun,
   ConversationRunItem,
@@ -88,6 +89,7 @@ export interface ConversationActions {
     mode: ConversationDeliveryMode,
     idempotencyKey: string,
     references?: readonly WorkbenchReference[],
+    options?: PiInputOptions,
   ) => Promise<void>;
   cancelRun: (runId: string) => Promise<void>;
   resolveApproval: (runId: string, approvalId: string, approved: boolean) => Promise<void>;
@@ -290,6 +292,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
     mode,
     idempotencyKey,
     references = [],
+    options,
   ) => {
     const llmPayload = buildConversationLlmPayload(getStoredApiConfig());
     const detail = get().detailById[conversationId]
@@ -298,9 +301,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       content,
       idempotency_key: idempotencyKey,
       delivery_mode: mode,
-      ...(mode === "queue" || mode === "cancel_and_replace" ? {
-        answer_requirements: { evidence: "when_observed" as const },
-      } : {}),
+      ...(mode === "queue" || mode === "cancel_and_replace" ? options : {}),
       ...(references.length > 0 ? {
         references: references.map((reference) => ({
           label: reference.label,

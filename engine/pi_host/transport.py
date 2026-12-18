@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -17,6 +17,7 @@ from typing import Any
 
 from engine.agent.control import LeaseAwareRunControl
 from engine.json_codec import dumps, load_object
+from engine.runtime_paths import private_runtime_dir
 
 _MAX_FRAME = 16 * 1024 * 1024
 
@@ -25,6 +26,7 @@ class Host:
     """Check cancellation even during silent or backpressured provider calls."""
 
     def __init__(self, process: subprocess.Popen[bytes], control: LeaseAwareRunControl) -> None:
+        self.on_credential: Callable[[dict[str, Any]], None] | None = None
         self.process = process
         self.control = control
         self.events: Queue[bytes] = Queue(maxsize=16)
@@ -87,20 +89,41 @@ class Host:
             self.control.checkpoint()
             try:
                 data = self.events.get(timeout=0.1)
-                return load_object(data.decode("utf-8"))
+                event = load_object(data.decode("utf-8"))
+                if event.get("type") == "credential":
+                    if not self.on_credential:
+                        raise ValueError("Unexpected Pi login")
+                    self.on_credential(event)
+                    continue
+                return event
             except Empty:
                 if self.closed.is_set():
                     raise RuntimeError("Pi disconnected") from None
         raise TimeoutError("Pi request timed out")
 
 
+def private_env(node: str, path: str) -> dict[str, str]:
+    env = {name: os.environ[name] for name in ("SYSTEMROOT", "WINDIR") if name in os.environ}
+    env.update(HOME=path, USERPROFILE=path, APPDATA=path, LOCALAPPDATA=path,
+               TEMP=path, TMP=path, TMPDIR=path, PI_CODING_AGENT_DIR=path,
+               PATH=str(Path(node).parent), NO_COLOR="1")
+    return env
+
+
 @contextmanager
 def open_host(node: str, control: LeaseAwareRunControl) -> Iterator[Host]:
     with tempfile.TemporaryDirectory(prefix="dbfox-pi-") as path:
-        env = {name: os.environ[name] for name in ("SYSTEMROOT", "WINDIR") if name in os.environ}
-        env.update(HOME=path, USERPROFILE=path, APPDATA=path, LOCALAPPDATA=path,
-                   TEMP=path, TMP=path, TMPDIR=path, PI_CODING_AGENT_DIR=path,
-                   PATH=str(Path(node).parent), NO_COLOR="1")
+        env = private_env(node, path)
+        # Pi searches its private bin first. Never put the project on the host PATH.
+        profile_bin = private_runtime_dir("pi") / "bin"
+        for name in ("rg", "fd"):
+            binary = name + (".exe" if os.name == "nt" else "")
+            for source in (Path(node).parent / binary, profile_bin / binary):
+                if source.is_file() and not source.is_symlink():
+                    destination = Path(path) / "bin" / binary
+                    destination.parent.mkdir(exist_ok=True)
+                    shutil.copy(source, destination)
+                    break
         with subprocess.Popen(
             [node, str(Path(__file__).with_name("host.mjs"))], cwd=path, env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

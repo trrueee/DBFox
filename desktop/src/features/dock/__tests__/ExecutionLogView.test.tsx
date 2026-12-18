@@ -17,25 +17,13 @@ const running: JobPage = {
 };
 
 describe("Execution log Dock projection", () => {
-  it("reads after the received cursor and only reports stop after the server reports a terminal state", async () => {
-    const ended: JobPage = {
-      ...running,
-      job: { ...running.job, state: "cancelled", root_exit_code: 1, active_processes: 0, output_finalized: true, last_cursor: 2 },
-      chunks: [{ cursor: 2, stream: "stderr", text: "process ended\n" }],
-      next_cursor: 2,
-    };
-    let requested = false;
-    const read = vi.fn(async () => requested ? ended : running);
-    const stop = vi.fn(async () => { requested = true; });
-    render(<ExecutionLogView read={read} stop={stop} />);
-
+  it("shows retained output without offering a process action", async () => {
+    const read = vi.fn().mockResolvedValue({
+      ...running, job: { ...running.job, state: "interrupted", active_processes: null },
+    });
+    render(<ExecutionLogView read={read} />);
     expect(await screen.findByText("server ready")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: /^停止$/ }));
-    expect(stop).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "已请求停止" })).toBeDisabled();
-    expect(await screen.findByText("process ended")).toBeVisible();
-    expect(screen.getByText(/已停止 · 退出码 1/)).toBeVisible();
-    expect(read).toHaveBeenNthCalledWith(2, 1, false, expect.any(AbortSignal));
+    expect(screen.queryByRole("button", {name: "停止"})).toBeNull();
   });
 
   it("recovers a failed read and aborts requests when the Dock unmounts", async () => {

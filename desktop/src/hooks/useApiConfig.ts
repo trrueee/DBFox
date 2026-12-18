@@ -27,7 +27,9 @@ export function useApiConfig() {
       credentialId = reference.id;
     }
     const apiBase = draft.apiBase.trim();
+    const pi = getStoredApiConfig().pi;
     const next: ApiConfig = {
+      pi: pi?.map(account => ({ ...account, active: false })),
       credentialId,
       apiBase,
       modelName: draft.modelName.trim(),

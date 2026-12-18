@@ -15,6 +15,13 @@ export const zActiveDlcItem = z.object({
 });
 
 /**
+ * Answer
+ */
+export const zAnswer = z.object({
+    answer: z.string()
+});
+
+/**
  * AnswerRequirements
  */
 export const zAnswerRequirements = z.object({
@@ -333,6 +340,7 @@ export const zCredentialEnrollmentBatchResponse = z.object({
 export const zDeliveryMode = z.enum([
     'queue',
     'steer',
+    'follow_up',
     'cancel_and_replace',
     'respond'
 ]);
@@ -718,6 +726,30 @@ export const zJobPage = z.object({
 });
 
 /**
+ * LoginRequest
+ */
+export const zLoginRequest = z.object({
+    api_key: z.null().optional(),
+    provider: z.string()
+});
+
+/**
+ * LoginState
+ */
+export const zLoginState = z.object({
+    credential_id: z.string().nullish(),
+    login_id: z.string(),
+    message: z.string().nullish(),
+    status: z.enum([
+        'pending',
+        'prompt',
+        'done',
+        'failed'
+    ]).optional().default('pending'),
+    url: z.string().nullish()
+});
+
+/**
  * PaginationCursorResponse
  */
 export const zPaginationCursorResponse = z.object({
@@ -737,6 +769,40 @@ export const zConversationPaginationResponse = z.object({
  * Permission
  */
 export const zPermission = z.enum(['observe', 'control']);
+
+/**
+ * PiConfirmation
+ */
+export const zPiConfirmation = z.object({
+    id: z.string(),
+    message: z.string(),
+    title: z.string()
+});
+
+/**
+ * PiDecision
+ */
+export const zPiDecision = z.object({
+    accepted: z.boolean()
+});
+
+/**
+ * PiModel
+ */
+export const zPiModel = z.object({
+    id: z.string(),
+    name: z.string(),
+    provider: z.string()
+});
+
+/**
+ * PiCatalog
+ */
+export const zPiCatalog = z.object({
+    api_key: z.array(z.string()),
+    models: z.array(zPiModel),
+    oauth: z.array(z.string())
+});
 
 /**
  * PlanStepStatus
@@ -943,15 +1009,26 @@ export const zConversationInputReference = z.object({
 export const zConversationInputRequest = z.object({
     answer_requirements: zAnswerRequirements.nullish(),
     api_base: z.string().max(2048).nullish(),
+    branch_from_run_id: z.string().min(1).max(256).nullish(),
     content: z.string().min(1).max(20000),
     delivery_mode: zDeliveryMode.optional().default('queue'),
     idempotency_key: z.string().min(8).max(256),
     llm_credential_id: z.string().min(1).max(256).nullish(),
     model_name: z.string().max(256).nullish(),
+    pi_provider: z.string().min(1).max(256).nullish(),
     provider: z.enum(['openai-responses', 'openai-chat']).nullish(),
     references: z.array(zConversationInputReference).max(12).optional(),
     requested_resources: z.array(zRequestedResourceRef).max(16).nullish(),
     selected_artifact_ids: z.array(z.string()).max(20).optional(),
+    thinking_level: z.enum([
+        'off',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        'max'
+    ]).nullish(),
     workspace_context: z.record(z.string(), z.unknown()).optional()
 });
 
@@ -1590,6 +1667,14 @@ export const zCredentialEnrollmentBatchRequestWritable = z.object({
 });
 
 /**
+ * LoginRequest
+ */
+export const zLoginRequestWritable = z.object({
+    api_key: z.string().nullish(),
+    provider: z.string()
+});
+
+/**
  * Response Read Root  Get
  *
  * Successful Response
@@ -1864,11 +1949,6 @@ export const zReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobId
  * Successful Response
  */
 export const zReadExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdGetResponse = zJobPage;
-
-export const zStopExecutionJobApiV1ConversationsConversationIdExecutionJobsJobIdStopPostPath = z.object({
-    conversation_id: z.string(),
-    job_id: z.string().regex(/^job_[0-9a-f]{32}$/)
-});
 
 export const zGetConversationHistoryApiV1ConversationsConversationIdHistoryGetPath = z.object({
     conversation_id: z.string()
@@ -2162,6 +2242,71 @@ export const zSelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostRespo
  * Successful Response
  */
 export const zApiHealthApiV1HealthGetResponse = z.record(z.string(), z.string());
+
+/**
+ * Successful Response
+ */
+export const zCatalogApiV1PiCatalogGetResponse = zPiCatalog;
+
+export const zPiConfirmationPath = z.object({
+    run_id: z.string()
+});
+
+/**
+ * Response Pi Confirmation
+ *
+ * Successful Response
+ */
+export const zPiConfirmationResponse = zPiConfirmation.nullable();
+
+export const zPiDecideBody = zPiDecision;
+
+export const zPiDecidePath = z.object({
+    run_id: z.string(),
+    prompt_id: z.string()
+});
+
+/**
+ * Response Pi Decide
+ *
+ * Successful Response
+ */
+export const zPiDecideResponse = z.boolean();
+
+export const zLogoutApiV1PiCredentialsCredentialIdDeletePath = z.object({
+    credential_id: z.string()
+});
+
+export const zStartApiV1PiLoginPostBody = zLoginRequestWritable;
+
+/**
+ * Successful Response
+ */
+export const zStartApiV1PiLoginPostResponse = zLoginState;
+
+export const zCancelApiV1PiLoginLoginIdDeletePath = z.object({
+    login_id: z.string()
+});
+
+export const zPollApiV1PiLoginLoginIdGetPath = z.object({
+    login_id: z.string()
+});
+
+/**
+ * Successful Response
+ */
+export const zPollApiV1PiLoginLoginIdGetResponse = zLoginState;
+
+export const zRespondApiV1PiLoginLoginIdPostBody = zAnswer;
+
+export const zRespondApiV1PiLoginLoginIdPostPath = z.object({
+    login_id: z.string()
+});
+
+/**
+ * Successful Response
+ */
+export const zRespondApiV1PiLoginLoginIdPostResponse = zLoginState;
 
 /**
  * Response Api List Projects Api V1 Projects Get

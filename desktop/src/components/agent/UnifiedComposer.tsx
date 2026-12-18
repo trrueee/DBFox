@@ -35,6 +35,7 @@ import "./unified-composer.css";
 
 const DELIVERY_LABELS: Record<ConversationDeliveryMode, string> = {
   queue: "排队执行",
+  follow_up: "完成后追问",
   steer: "补充当前任务",
   cancel_and_replace: "停止并替换",
 };
@@ -241,6 +242,7 @@ function referenceKey(reference: WorkbenchReference): string {
 }
 
 function deliveryDescription(mode: ConversationDeliveryMode): string {
+  if (mode === "follow_up") return "当前任务收尾后在同一轮对话中继续追问";
   if (mode === "steer") return "把消息补充到正在进行的任务";
   if (mode === "cancel_and_replace") return "停止当前任务并改做这件事";
   return "当前任务完成后继续执行";

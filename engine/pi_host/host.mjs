@@ -1,10 +1,12 @@
 // Pi owns the conversation tree, provider, tool loop, compaction and steering.
 // The parent owns desktop permissions, the durable projection and the vault.
 import { createInterface } from "node:readline";
-import { resolve } from "node:path";
+import { Console } from "node:console";
 import { fileURLToPath } from "node:url";
 import { Agent, fetch } from "undici";
 
+// Extension diagnostics must not interleave with the parent's JSON frames.
+globalThis.console = new Console(process.stderr);
 const input = createInterface({input:process.stdin});
 const lines = input[Symbol.asyncIterator]();
 const fail = () => process.exit(2);
@@ -24,26 +26,30 @@ for (let i=0; i<cfg.frames; i++) entries.push(...await receive());
 
 // Preserve the endpoint policy's resolved IPs, TLS hostname and redirect policy.
 // The provider key is never a process argument, environment variable or session entry.
-const endpoint = new URL(cfg.url);
-const addresses = cfg.addresses.map(address=>({address,family:address.includes(":")?6:4}));
-const dispatcher = new Agent({connect:{lookup(host,options,cb) {
-  if (host !== endpoint.hostname || !addresses.length) return cb(new Error("Endpoint changed"));
-  return options.all ? cb(null,addresses) : cb(null,addresses[0].address,addresses[0].family);
-}}});
-globalThis.fetch = (resource, init) => {
-  const url = resource instanceof Request ? resource.url : String(resource);
-  if (url !== cfg.url + (cfg.api==="openai-responses"?"/responses":"/chat/completions")) {
-    throw new Error("Unapproved endpoint");
-  }
-  return fetch(resource,{...init,dispatcher,redirect:"error"});
-};
+function pinEndpoint() {
+  const endpoint = new URL(cfg.url);
+  const addresses = cfg.addresses.map(address=>({address,family:address.includes(":")?6:4}));
+  const dispatcher = new Agent({connect:{lookup(host,options,cb) {
+    if (host !== endpoint.hostname || !addresses.length) return cb(new Error("Endpoint changed"));
+    return options.all ? cb(null,addresses) : cb(null,addresses[0].address,addresses[0].family);
+  }}});
+  globalThis.fetch = (resource, init) => {
+    const url = resource instanceof Request ? resource.url : String(resource);
+    if (url !== cfg.url + (cfg.api==="openai-responses"?"/responses":"/chat/completions")) {
+      throw new Error("Unapproved endpoint");
+    }
+    return fetch(resource,{...init,dispatcher,redirect:"error"});
+  };
+  return dispatcher;
+}
+const dispatcher = cfg.native ? undefined : pinEndpoint();
 
-const {createAgentSession, SessionManager, DefaultResourceLoader,
-  SettingsManager, createCodemodeExtension, createToolSearchExtension} =
+const {createAgentSession, SessionManager, createCodemodeExtension, createToolSearchExtension} =
   await import("@earendil-works/pi-coding-agent");
 
 const cwd = process.cwd();
 const manager = SessionManager.inMemory(cwd,{id:cfg.session},entries);
+if (cfg.branchLeaf) manager.branch(cfg.branchLeaf);
 let offset = manager.getEntries().length;
 let fresh = !entries.length;
 const durable = new Map();
@@ -51,12 +57,19 @@ function checkpoint() {
   const all = manager.getEntries();
   const delta = all.slice(offset).map(entry=>{
     const msg = entry.message;
+    // A provider diagnostic can echo request data. Never persist raw errors.
+    if (msg?.role==="assistant" && msg.errorMessage)
+      return {...entry,message:{...msg,errorMessage:"Provider request failed"}};
     if (msg?.role !== "toolResult") return entry;
     // Project only the durable observation; transient rows and image bytes stay out of SQLite.
     const output = durable.get(msg.toolCallId);
     if (output !== undefined) {
       const {structuredContent,...record} = msg;
       return {...entry,message:{...record,content:[{type:"text",text:output}],details:{}}};
+    }
+    if (msg.toolName==="read" && msg.content.some(item=>item.type==="image")) {
+      const {structuredContent,...record}=msg;
+      return {...entry,message:{...record,content:[{type:"text",text:"Image read. Read again if needed."}],details:{}}};
     }
     if (msg.toolName==="codemode") {
       return {...entry,message:{...msg,content:[{type:"text",text:"Code execution finished. Refer to the project artifacts for results."}],details:{}}};
@@ -68,20 +81,17 @@ function checkpoint() {
   offset = all.length;
   return delta;
 }
-const {resolveModel} = await import("./models.mjs");
-const {modelRuntime,model} = await resolveModel(cwd,cfg);
+const {resolveModel,sessionSettings} = await import("./models.mjs");
+const {loadResources} = await import("./resources.mjs");
+const {modelRuntime,model} = await resolveModel(cwd,cfg,
+  (provider,credential)=>send({type:"credential",provider,credential}));
 const provider = model.provider;
-const settings = SettingsManager.inMemory({
-  defaultTools:["+codemode","+tool_search"],
-  // Only pinned SSE is authorized. Do not replay an interrupted desktop request.
-  enableAnalytics:false,cacheWarming:"off",transport:"sse",
-  retry:{enabled:false,provider:{maxRetries:0}},
-});
+const settings = await sessionSettings(cfg.profile,cfg.native);
 const cost = {input:0,output:0,cacheRead:0,cacheWrite:0};
 for (const {role,content} of cfg.legacy) {
   // One-time import of existing conversations before their first native entry.
   manager.appendMessage({role,content:[{type:"text",text:content}],timestamp:Date.now(),
-    ...(role==="assistant"?{api:cfg.api,provider,model:cfg.model,stopReason:"stop",
+    ...(role==="assistant"?{api:model.api,provider,model:cfg.model,stopReason:"stop",
       usage:{...cost,totalTokens:0,cost:{...cost,total:0}}}:{})});
 }
 if (cfg.resume) {
@@ -122,7 +132,10 @@ function rpc(event) {
   pending = response.then(()=>{},fail);
   return response;
 }
-const boundary = text=>({continue:true,entries:[{type:"custom_message",customType:"dbfox",content:text,display:false}]});
+async function queueInputs({steer=[],followUp=[]}) {
+  for (const text of steer) await session.steer(text);
+  for (const text of followUp) await session.followUp(text);
+}
 async function invoke(id,name,args) {
   const reply = await rpc(()=>({type:"invoke",id,name,args,entries:checkpoint()}));
   if (reply.id!==id) fail();
@@ -130,7 +143,15 @@ async function invoke(id,name,args) {
   return reply;
 }
 const {workspaceTools}=await import("./workspace.mjs");
-const native=workspaceTools({cwd,catalog:cfg.tools,active:cfg.active,skills,invoke});
+async function projectPath(tool,path) {
+  const reply=await rpc(()=>({type:"project_path",tool,path}));
+  if (!reply.path) throw Error("Choose an authorized project path.");
+  return reply.path;
+}
+const native=workspaceTools({
+  cwd,project:cfg.project,skills,projectPath,shellEnv:cfg.shellEnv,
+  confirm:(title,message)=>session.extensionRunner.getUIContext().confirm(title,message),
+});
 // Keep the ordinary discovery -> validation -> execution path immediately usable.
 // Pi owns search, activation, Codemode discovery and transcript restoration.
 const dataEntry = new Set(["schema_search","schema_list","schema_inspect","sql_validate","sql_execute_readonly"]);
@@ -149,14 +170,17 @@ function exposure({name,owner,local}, allowed) {
   // Inactive deferred tools are still callable from Codemode.
   if (!allowed.includes(name)) return "hidden";
   if (name==="submit_answer") return "model-only";
-  if (owner==="dbfox.workspace" && ["file_read","file_write","file_edit","command_run"].includes(local))
-    return "deferred";
   if (!dataSearch || !allowed.includes(dataSearch.name)) return "direct";
   if (owner==="dbfox.data") return dataEntry.has(local)?"direct":"deferred";
   if (owner==="dbfox.visualization" || name.startsWith("dock_") ||
       name.startsWith("workbench_") || name.startsWith("conversation_") ||
       name==="artifact_read" || name==="update_plan") return "deferred";
   return "direct";
+}
+let started=false;
+async function startTurn() {
+  started=true;
+  await rpc(()=>({type:"start",session:manager.getSessionId(),leaf:manager.getLeafId()}));
 }
 function product(pi) {
   pi.on("before_agent_start", event=>{
@@ -186,9 +210,7 @@ function product(pi) {
     });
   }
   for (const tool of cfg.tools) register(tool,exposure(tool,cfg.active));
-  pi.on("turn_start",async()=>{
-    await rpc(()=>({type:"start",session:manager.getSessionId(),leaf:manager.getLeafId()}));
-  });
+  pi.on("turn_start",startTurn);
   pi.on("message_update",({assistantMessageEvent:e})=>{
     if (["text_start","text_delta","text_end"].includes(e.type))
       send({type:e.type,index:e.contentIndex,delta:e.delta});
@@ -213,50 +235,79 @@ function product(pi) {
       cfg.active.splice(0,cfg.active.length,...reply.active);
       pi.setActiveTools([...active]);
     }
-    if (reply.steer.length) return boundary(reply.steer.join("\n"));
+    await queueInputs(reply);
   });
   pi.on("agent_before_settle",async event=>{
     if (event.outcome!=="completed") return;
     const reply=await rpc(()=>({type:"delivery",entries:checkpoint()}));
-    if (reply.feedback) return boundary(reply.feedback);
+    await queueInputs(reply);
   });
 }
-const loader = new DefaultResourceLoader({
-  cwd,agentDir:cwd,settingsManager:settings,
-  // Only product-provided paths and extension factories are authorized. Ignore
-  // ambient configuration in ancestors of the OS temporary directory.
-  noSkills:true,noExtensions:true,noContextFiles:true,noPromptTemplates:true,noThemes:true,
-  additionalSkillPaths:[skillRoot],
-  appendSystemPrompt:cfg.guidance,
+const loader = await loadResources({
+  cwd,profile:cfg.profile,settingsManager:settings,skillRoot,skills,guidance:cfg.guidance,
   extensionFactories:[product,createCodemodeExtension({models:false}),createToolSearchExtension()],
 });
-await loader.reload();
-for (const skill of loader.getSkills().skills) skills.add(resolve(skill.filePath));
 const {session}=await createAgentSession({
   cwd,agentDir:cwd,modelRuntime,model,
+  thinkingLevel:fresh ? cfg.thinkingLevel ?? undefined : undefined,
   sessionManager:manager,settingsManager:settings,resourceLoader:loader,
   customTools:native,
-  // Only use SDK definitions with scoped operations. The stock local backends
-  // would access the account hosting the model, including via Codemode.
+  // A missing project grant must not activate a second, unrestricted SDK tool.
   excludeTools:["read","bash","powershell","write","edit","grep","find","ls"]
     .filter(name=>!native.some(t=>t.name===name)),
 });
+// On existing branches use the SDK setter so a changed level is also persisted.
+if (!fresh && cfg.thinkingLevel) session.setThinkingLevel(cfg.thinkingLevel);
 // A closed parent pipe revokes this session even during a silent model call.
 input.off("close",fail);
-const abort = () => { void session.abort().finally(fail); };
+let closing;
+const shutdown = () => closing ??= session.extensionRunner.emit({type:"session_shutdown",reason:"quit"})
+  .finally(()=>modelRuntime.settleCredentialWrites());
+const abort = () => { void session.abort().finally(shutdown).finally(fail); };
 input.once("close",abort);
-await session.bindExtensions({onError:fail});
 try {
+  await session.bindExtensions({onError:fail,uiContext:{
+    ...session.extensionRunner.getUIContext(),
+    async confirm(title,message) {
+      const reply=await rpc(()=>({type:"confirm",title,message,entries:checkpoint()}));
+      return reply.accepted===true;
+    },
+  }});
+  await queueInputs(cfg);
   if (cfg.resume) {
     await session.sendCustomMessage({customType:"dbfox",content:cfg.prompt,display:false},{triggerTurn:true});
   } else {
-    await session.prompt(cfg.prompt);
+    let handled=false;
+    await session.prompt(cfg.prompt,{preflightResult:result=>{handled=result==="handled";}});
+    if (handled) {
+      await session.waitForIdle();
+      if (!started) {
+        // Commands may finish entirely in the extension. Project only messages
+        // marked for display, without inventing an assistant entry in Pi.
+        const entries=checkpoint();
+        const text=entries.filter(e=>e.type==="custom_message" && e.display)
+          .flatMap(e=>typeof e.content==="string" ? [e.content] :
+            e.content.filter(part=>part.type==="text").map(part=>part.text))
+          .join("\n") || "Pi 扩展已处理本次输入。";
+        await startTurn();
+        send({type:"text_start",index:0});
+        send({type:"text_delta",index:0,delta:text});
+        send({type:"text_end",index:0});
+        send({type:"turn",reason:"stop",calls:[],usage:{...cost,totalTokens:0}});
+        const reply=await rpc(()=>({type:"delivery",entries}));
+        await queueInputs(reply);
+        if (session.pendingMessageCount) {
+          await session.sendCustomMessage({customType:"dbfox",content:text,display:false},{triggerTurn:true});
+        }
+      }
+    }
   }
-  await new Promise(resolve=>process.stdout.write('{"type":"finished"}\n',resolve));
 } finally {
+  await shutdown();
   session.dispose();
   input.off("close",abort);
   input.close();
   process.stdin.destroy();
-  await dispatcher.destroy();
+  await dispatcher?.destroy();
 }
+await new Promise(resolve=>process.stdout.write('{"type":"finished"}\n',resolve));

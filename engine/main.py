@@ -203,8 +203,6 @@ async def lifespan(application: FastAPI) -> Any:
         _emit_startup_fatal(startup_stage, exc)
         if agent_coordinator is not None:
             agent_coordinator.stop()
-        if local_execution is not None:
-            local_execution.close()
         if computer is not None:
             computer.close()
         if local_model is not None:
@@ -223,9 +221,9 @@ async def lifespan(application: FastAPI) -> Any:
     try:
         yield
     finally:
+        from engine.api.pi import shutdown as shutdown_pi_logins
+        shutdown_pi_logins()
         agent_coordinator.stop()
-        if local_execution is not None:
-            local_execution.close()
         if computer is not None:
             computer.close()
         if local_model is not None:

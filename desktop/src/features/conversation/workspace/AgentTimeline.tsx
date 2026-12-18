@@ -328,7 +328,7 @@ function UserMessage({ item }: { item: UserMessageItem }) {
 
 function InputReceipt({ delivery }: { delivery: UserMessageItem["payload"]["delivery"] }) {
   if (!delivery) return null;
-  const label = delivery.mode === "steer"
+  const label = delivery.mode === "steer" || delivery.mode === "follow_up"
     ? delivery.status === "consumed" ? "已纳入后续处理" : delivery.status === "cancelled" ? "补充未被采用" : "补充已提交 · 等待采用"
     : delivery.mode === "respond" ? "答复已接收"
       : delivery.status === "admitted" ? "已接收 · 排队中" : null;

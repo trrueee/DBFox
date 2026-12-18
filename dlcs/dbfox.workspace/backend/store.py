@@ -16,7 +16,8 @@ WORKSPACE_RESOURCE_KIND = "dbfox.workspace.root"
 
 
 class WorkspaceBindingStore:
-    def __init__(self, data_path: Path) -> None:
+    def __init__(self, data_path: Path, protected_roots: tuple[Path, ...] = ()) -> None:
+        self.protected_roots = protected_roots
         data_path.mkdir(parents=True, exist_ok=True)
         self.database_path = data_path / "state.sqlite3"
         self._initialize()
@@ -71,8 +72,14 @@ class WorkspaceBindingStore:
             ).fetchone()
         return self._binding(row) if row is not None else None
 
+    def _check_root(self, root: Path) -> None:
+        for private in self.protected_roots:
+            if root.is_relative_to(private) or private.is_relative_to(root):
+                raise WorkspaceBindingChanged("The project overlaps private application data")
+
     def create_binding(self, project_id: str, root_path: str) -> WorkspaceBinding:
         service = WorkspaceService(root_path, mutation_database=self.database_path)
+        self._check_root(service.root)
         now = datetime.now(UTC).isoformat()
         binding = WorkspaceBinding(
             id=project_id,
@@ -137,6 +144,7 @@ class WorkspaceBindingStore:
         service = WorkspaceService(
             binding.root_path, mutation_database=self.database_path, check_binding=check_binding,
         )
+        self._check_root(service.root)
         if service.root_digest != binding.root_digest:
             raise WorkspaceBindingChanged("Workspace binding version no longer matches its canonical root")
         return service

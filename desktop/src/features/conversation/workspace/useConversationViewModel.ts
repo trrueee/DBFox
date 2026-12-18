@@ -7,6 +7,7 @@ import { isTerminalRun } from "../conversationState";
 import type {
   ConversationArtifact,
   ConversationDeliveryMode,
+  PiInputOptions,
   ConversationRun,
   ConversationRunItem,
 } from "../../../types/conversation";
@@ -18,6 +19,7 @@ export function useConversationViewModel(conversationId: string) {
     mode: ConversationDeliveryMode;
     idempotencyKey: string;
     references: readonly WorkbenchReference[];
+    options: PiInputOptions;
     capturedReferences: readonly WorkbenchReference[];
   } | null>(null);
   const detail = useConversationStore((state) => state.detailById[conversationId]);
@@ -46,18 +48,21 @@ export function useConversationViewModel(conversationId: string) {
       mode,
       idempotencyKey,
       references,
+      options,
     }: {
       targetConversationId: string;
       content: string;
       mode: ConversationDeliveryMode;
       idempotencyKey: string;
       references: readonly WorkbenchReference[];
+      options: PiInputOptions;
     }) => sendMessageAction(
       targetConversationId,
       content,
       mode,
       idempotencyKey,
       references,
+      options,
     ),
   });
   const cancelMutation = useMutation({
@@ -136,6 +141,7 @@ export function useConversationViewModel(conversationId: string) {
       content: string,
       mode: ConversationDeliveryMode,
       references: readonly WorkbenchReference[] = [],
+      options: PiInputOptions = {},
     ) => {
       let intent = pendingSendIntent.current;
       if (
@@ -143,6 +149,8 @@ export function useConversationViewModel(conversationId: string) {
         || intent.conversationId !== targetConversationId
         || intent.content !== content
         || intent.mode !== mode
+        || intent.options.thinking_level !== options.thinking_level
+        || intent.options.branch_from_run_id !== options.branch_from_run_id
         || JSON.stringify(intent.references) !== JSON.stringify(references)
       ) {
         intent = {
@@ -151,6 +159,7 @@ export function useConversationViewModel(conversationId: string) {
           mode,
           idempotencyKey: globalThis.crypto.randomUUID(),
           references: [...references],
+          options,
           capturedReferences: captureWorkbenchInput(references, targetConversationId),
         };
         pendingSendIntent.current = intent;
@@ -161,6 +170,7 @@ export function useConversationViewModel(conversationId: string) {
         mode,
         idempotencyKey: intent.idempotencyKey,
         references: intent.capturedReferences,
+        options,
       });
       if (pendingSendIntent.current === intent) pendingSendIntent.current = null;
     },

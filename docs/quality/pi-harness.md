@@ -15,10 +15,10 @@
 | 机制 | 实现与复核要点 |
 | --- | --- |
 | 模型注册 | [models.mjs](../../engine/pi_host/models.mjs) 先按 API、完整 ID 和端点匹配 Pi ModelRuntime 目录。同端点改用另一协议时保留一致的模型能力。代理仅继承同 API、同 ID 的一致能力，不复制路由或认证。未知部署交给 [Pi models.json](https://docs.pi.dev/latest/models) 补默认值。目录不会自动知道私有部署的真实规格。配置文件仅在单次私有目录内存在，密钥经 setRuntimeApiKey 注入。旧前缀表已移到 verification/testkit。 |
-| 本机推理 | 仅在启动受管服务时核对模型名称与摘要，读取 [Ollama 能力](https://docs.ollama.com/api/show)，预加载后读取[实际窗口](https://docs.ollama.com/api/ps)。旧配置中已保存的窗口继续传给服务。取消固定输出配额和 think 覆盖，不指定 thinkingLevel。 |
+| 本机推理 | 仅在启动受管服务时核对模型名称与摘要，读取 [Ollama 能力](https://docs.ollama.com/api/show)，预加载后读取[实际窗口](https://docs.ollama.com/api/ps)。旧配置中已保存的窗口继续传给服务。取消固定输出配额和 think 覆盖，默认由 Pi 决定 thinkingLevel，用户可在新请求中选择。 |
 | 历史与压缩 | SessionManager 维护分支和原生压缩。SQLite 保存原生条目，恢复受授权范围约束。context 事件只提供项目事实。无自编截断、摘要或压缩参数。锁定版本默认 reserveTokens 为 16384，窗口小于等于该值可能过早触发压缩，升级时复验。 |
 | 调度与终止 | Pi 决定工具调度、轮次和自然结束。单条业务管道顺序结算，不强制全局串行。无默认总时限，保留显式预算、工具超时、撤销、租约和进程故障恢复保护。收尾仅转交用户追加输入并核验证据、计划与快照。工具被拒后允许如实说明，不能把工具拒绝当作操作成功。伪造引用阻止交付。 |
-| 网络与执行 | 凭据只能送往核准地址，固定 SSE 与解析地址，禁用重定向、额外预热和中断后重放。仅加载可信扩展和技能。Codemode 可组合已授权工具，关闭会使用会话凭据调用其他模型的 models 接口。管道单帧与媒体大小保护进程内存，超出时报错，不静默裁剪会话。 |
+| 网络与执行 | 固定地址兼容模式使用 SSE，禁用重定向、额外预热和中断后重放。Pi 目录模式使用用户选定提供方的认证、传输和重试机制。仅加载可信扩展和技能。Codemode 可组合已授权工具，关闭会使用会话凭据调用其他模型的 models 接口。管道单帧与媒体大小保护进程内存，超出时报错，不静默裁剪会话。 |
 
 2026-12-18 已通过 Pi 目录与代理 1M 窗口、未知 ID、显式配置和本地能力验证。四组脚本流验证覆盖历史恢复、取消、拒绝、伪造引用和多工具结算。真实模型结果见[受管模型复测](pi-data-model.md)。未重建安装包。
 
@@ -26,7 +26,7 @@
 
 桌面通过注册表传递 ToolKey 的所有者、本地名称与原有函数合同，避免从线上函数名反推插件。资源类型决定可用范围。当前允许 schema_search 时，直接声明 schema_search、schema_list、schema_inspect、sql_validate 和 sql_execute_readonly。其余数据工具和可视化工具按所属插件归入 Pi 命名空间，随会话查询、工作台、结果读取及计划等工具按需加载。submit_answer 保持 model-only。没有数据库的场景保留原有直接声明。
 
-选择 Pi 1.10 的 defaultTools、扩展 exposure 和内置 tool_search，依据是锁定包中的 docs/extensions.md、docs/codemode.md 及 core/sdk.js 的恢复语义。显式 tools 名单会替代默认选择，阻止原生恢复。新会话由 Pi 计算初始声明，已有分支沿用其工具记录。当前产品加载器关闭环境扩展。授权工作区优先声明原生工具，file_read、file_write、file_edit 和 command_run 按需加载。Pi 对 deferred 工具允许 Codemode 直接发现并调用。缺少所需资源的工具必须隐藏或排除，仅从激活列表删除无法阻止调用。项目资源、Artifact、版本、审批仍由原有执行链逐次核验。
+选择 Pi 1.10 的 defaultTools、扩展 exposure 和内置 tool_search，依据是锁定包中的 docs/extensions.md、docs/codemode.md 及 core/sdk.js 的恢复语义。显式 tools 名单会替代默认选择，阻止原生恢复。新会话由 Pi 计算初始声明，已有分支沿用其工具记录。产品加载器仅在独立用户目录明确授权时启用代码扩展。授权工作区优先声明原生工具，工作区工具注册信息仅用于判定权限，模型和 Codemode 通过 Pi 工具访问。旧 file_edit 和 files.edit 已删除。Pi 对 deferred 工具允许 Codemode 直接发现并调用。缺少所需资源的工具必须隐藏或排除，仅从激活列表删除无法阻止调用。项目资源、Artifact、版本、审批仍由原有执行链逐次核验。
 
 ## 工作区复验
 
@@ -42,7 +42,7 @@
 
 ```powershell
 npm ci --prefix engine/pi_host --ignore-scripts
-node --test verification/tests/system/pi_models.test.mjs
+node --test verification/tests/system/pi_models.test.mjs verification/tests/system/pi_resources.test.mjs
 python -m pytest verification/tests/system/test_local_execution.py -k pi_native -q
 python -m verification.testkit.pi_chat_smoke
 python -m verification.testkit.pi_chat_smoke --catalog
@@ -69,3 +69,20 @@ python -m verification.testkit.pi_restart_gate --interrupt
 - 在 desktop 目录运行 npm run test:electron，16 个测试文件的 49 项主进程测试通过。npm run test:sidecar 在全新临时目录通过冻结 Worker 握手、身份验证、Catalog、只读查询、结果 Artifact、表格附件预览、工作区文件重载及重启恢复。机器报告保存在本地 reports/product-sidecar-smoke-x86_64-pc-windows-msvc.json。
 - 在当前命令环境，打包应用未产生 DBFOX_ELECTRON_HOST_READY，原版 Electron 运行 --version 也以 0x80000003 退出。尚未确认根因。安装后首启及渲染器验收待完成。从仓库根目录进入 .dbfox/accept 后运行 node ../../desktop/scripts/smoke-packaged-electron.mjs 可复验本次解包应用。
 - 本机独立 Edge 测试在 Playwright 连接临时浏览器时超时，未进入 Agent 执行阶段。浏览器实机流程仍待验证。
+
+## 原生会话与桌面复验（2026-12-18）
+
+范围和操作见[运行时实施设计](../architecture/pi-runtime.md)。对照锁定 SDK 和 [Pi SDK 文档](https://docs.pi.dev/latest/sdk)。测试均在 Windows 上进行。
+
+- `python -m verification.testkit.pi_chat_smoke` 使用脚本化 Responses 和正式产品 HTTP 入口。接续历史后从第一次完成的请求建立分支，下一次重开仍排除另一支。运行期间送入 steer 和 follow_up，同一请求的三次模型调用按顺序分别收到追加消息。自然回复、显式证据合同、取消、断线及幂等检查通过。
+- `python -m verification.testkit.pi_restart_gate --interrupt` 使用独立进程。强制中断后实际等待约 121 秒，未知结果的请求失败，新增模型请求和 SQL 执行均为零。重开原证据成功。
+- 会话仓库 14 项通过。工作区和进程组合回归最初发现扫描预算小于默认返回条数时拒绝查询。修正后工作区文件回归 29 项通过，4 项跳过。进程套件 20 项通过，1 项跳过。覆盖原生编辑、获批 PowerShell、命令恢复、拒绝、工作目录撤销及应用目录保护。
+- 模型与资源 Node 测试 8 项、桌面输入相关测试 58 项、构建脚本测试 40 项通过。桌面类型检查、变动文件 ESLint 与生产构建通过。未全量运行仓库测试。
+
+- 正式 HTTP 入口读取 Pi 内置目录，当前锁定版本返回 43 个提供方、1693 个模型，10 个提供方声明 OAuth。通过占位 Key 验证 Pi 原生登录、anthropic-messages 模型选择、跨提供方拒绝和注销。用合成凭据验证 Windows 系统凭据库大令牌拆分、轮换及撤销。没有外发占位 Key。
+- 本机受管 Qwen 在 32768 上下文预加载时 Ollama 返回 500，CUDA 无法分配 1 GiB KV 缓存。临时缩小窗口及量化缓存也未能成功加载。没有修改用户配置或产品默认值。
+
+### 仍待完成
+
+- Pi 原生登录及提供方协议已接入。未用真实第三方账号走完 OAuth 回调和刷新。用户扩展动态提供方尚未出现在桌面目录。扩展命令可处理文本，完整终端交互、包安装及更新 UI、会话全树导航仍缺。
+- 本机 Pi 直接执行 read、write、edit、ls、find、grep、Shell 和实时确认尚未复验。以前的 Broker 审批测试不能证明此路径可用。需确认 fd、rg 可用性及目录撤销行为。Windows Job 能管理进程寿命，不能隔离账号权限或网络。可信扩展与 MCP 无沙箱，不能当作无人值守安全边界。

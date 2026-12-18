@@ -251,12 +251,33 @@ def admit_conversation_input(
             detail={"code": "INVALID_RESOURCE_REQUEST", "message": str(exc)},
         ) from exc
 
+    if payload.branch_from_run_id or payload.thinking_level:
+        if payload.delivery_mode.value not in ("queue", "cancel_and_replace"):
+            raise HTTPException(400, detail={"code": "INVALID_INPUT", "message": "请在新请求中选择分支和思考强度。"})
+    if payload.branch_from_run_id:
+        source = db.get(AgentRun, payload.branch_from_run_id)
+        if not source or source.session_id != conversation_id or source.status != "completed":
+            raise HTTPException(400, detail={"code": "INVALID_INPUT", "message": "请选择当前会话中已完成的请求。"})
+
     local_model: ManagedLocalModel | None = getattr(request.app.state, "local_model", None)
     try:
         llm_payload: dict[str, object] = {"content": payload.content, "delivery_mode": payload.delivery_mode.value}
+        if payload.branch_from_run_id:
+            llm_payload["branch_from_run_id"] = payload.branch_from_run_id
+        if payload.thinking_level:
+            llm_payload["thinking_level"] = payload.thinking_level
         if payload.answer_requirements is not None:
             llm_payload["answer_requirements"] = payload.answer_requirements.model_dump(mode="json")
-        if local_model is not None and local_model.configured:
+        if payload.pi_provider:
+            from engine.pi_host.auth import native_model
+            if payload.api_base or payload.provider or not payload.model_name or not payload.llm_credential_id:
+                raise ValueError("Invalid Pi selection")
+            native_model(payload.pi_provider, payload.model_name, payload.llm_credential_id)
+            credential_id = payload.llm_credential_id
+            api_base = None
+            model_name = payload.model_name
+            llm_payload["pi_provider"] = payload.pi_provider
+        elif local_model is not None and local_model.configured:
             profile = local_model.require_profile()
             credential_id = None
             api_base = None

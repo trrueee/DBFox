@@ -154,9 +154,8 @@ class ReleaseReviewProvider:
                 "x": {"field": "status", "type": "nominal"}, "y": {"aggregate": "count", "type": "quantitative"},
             }}}],
         }
-        yield "find-notes", "dbfox.workspace", "file_search", {"query": "R17-notes"}
-        yield "notes", "dbfox.workspace", "file_read", {
-            "path": self._facts("find-notes")["matches"][0]["path"], "line_range": {"start": 2, "end": 2},
+        yield "notes", "dbfox.workspace", "file_cite", {
+            "path": "R17-notes.md", "line_range": {"start": 2, "end": 2},
         }
         yield "inspect-roster", "dbfox.data", "workbook_inspect", {"attachment_id": attachment}
         yield "prepare-roster", "dbfox.data", "workbook_prepare", {

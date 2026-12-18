@@ -10,7 +10,6 @@ import sys
 from types import ModuleType
 
 import pytest
-from dbfox_dlc_api import ToolInputError
 
 
 def _modules():
@@ -31,117 +30,6 @@ def workspace(tmp_path):
     store.create_binding("project", str(root))
     ref = store.list_resources("project")[0].to_scope_ref()
     return root, store, ref, service_module
-
-
-@pytest.mark.skipif(os.name != "nt", reason="Windows execution belongs to the Host Broker")
-def test_windows_workspace_service_cannot_launch_unmanaged_commands(workspace, monkeypatch):
-    _, store, ref, service_module = workspace
-
-    def unmanaged_launch(*args, **kwargs):
-        pytest.fail("Workspace launched a Windows process outside the Host Broker")
-
-    monkeypatch.setattr(service_module.subprocess, "Popen", unmanaged_launch)
-    with pytest.raises(service_module.WorkspaceError, match="Host Broker"):
-        store.resolve(ref).run_command((sys.executable, "-c", "print('unmanaged')"))
-
-
-@pytest.mark.parametrize("file_eol", ["\n", "\r\n"])
-@pytest.mark.parametrize("input_eol", ["\n", "\r\n"])
-def test_text_edits_preserve_the_document_eol_and_untouched_bytes(workspace, file_eol, input_eol):
-    root, store, ref, _ = workspace
-    original = ("# 保留😀\n\ndef value():\n    return 1\n\n# unchanged\n").replace("\n", file_eol).encode("utf-8")
-    path = root / "value.txt"
-    path.write_bytes(original)
-    resource = store.resolve(ref)
-    snapshot = resource.read_text_file("value.txt")
-    assert snapshot.content.encode("utf-8") == original
-    updated = resource.edit_text_file(
-        "value.txt",
-        old_string=("def value():\n    return 1").replace("\n", input_eol),
-        new_string=("def value():\n    return 2\n    # inserted").replace("\n", input_eol),
-        expected_sha256=snapshot.sha256,
-    )
-    assert updated.sha256 != snapshot.sha256
-    expected = original.replace(
-        ("def value():\n    return 1").replace("\n", file_eol).encode(),
-        ("def value():\n    return 2\n    # inserted").replace("\n", file_eol).encode(),
-    )
-    assert path.read_bytes() == expected
-    assert updated.content.encode("utf-8") == expected
-
-
-@pytest.mark.parametrize("old_string", ["section\n    value = 1", "section\\n    value = 1"])
-def test_text_edit_never_fixes_indentation_or_decodes_literal_escapes(workspace, old_string):
-    root, store, ref, module = workspace
-    original = b"section\r\n  value = 1\r\n"
-    path = root / "strict.txt"
-    path.write_bytes(original)
-    service = store.resolve(ref)
-    snapshot = service.read_text_file(path.name)
-    with pytest.raises(module.WorkspaceError, match="not found"):
-        service.edit_text_file(path.name, old_string=old_string, new_string="other", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == original
-
-
-def test_normalized_edit_still_requires_unique_anchor_and_current_hash(workspace):
-    root, store, ref, module = workspace
-    path = root / "duplicate.txt"
-    original = b"name\r\nvalue\r\nname\r\nvalue\r\n"
-    path.write_bytes(original)
-    service = store.resolve(ref)
-    snapshot = service.read_text_file(path.name)
-    with pytest.raises(module.WorkspaceError, match="unique anchor"):
-        service.edit_text_file(path.name, old_string="name\nvalue", new_string="new\nvalue", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == original
-    path.write_bytes(original + b"external edit\r\n")
-    with pytest.raises(module.WorkspaceConflict):
-        service.edit_text_file(path.name, old_string="name\nvalue", new_string="new\nvalue", expected_sha256=snapshot.sha256, replace_all=True)
-    assert path.read_bytes() == original + b"external edit\r\n"
-    fresh = service.read_text_file(path.name)
-    service.edit_text_file(path.name, old_string="name\nvalue", new_string="new\nvalue", expected_sha256=fresh.sha256, replace_all=True)
-    assert path.read_bytes() == original.replace(b"name", b"new") + b"external edit\r\n"
-
-
-def test_mixed_line_endings_require_exact_anchors_and_preserve_unedited_regions(workspace):
-    root, store, ref, module = workspace
-    path = root / "mixed.txt"
-    original = b"first\r\nsecond\nthird\r\n"
-    path.write_bytes(original)
-    service = store.resolve(ref)
-    snapshot = service.read_text_file(path.name)
-    with pytest.raises(module.WorkspaceError, match="not found"):
-        service.edit_text_file(path.name, old_string="first\nsecond", new_string="changed", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == original
-    service.edit_text_file(path.name, old_string="second\nthird", new_string="SECOND\nthird", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == b"first\r\nSECOND\nthird\r\n"
-
-
-def test_edit_eol_normalization_cannot_create_a_no_op(workspace):
-    root, store, ref, module = workspace
-    path = root / "same.txt"
-    original = b"a\r\nb\r\n"
-    path.write_bytes(original)
-    service = store.resolve(ref)
-    snapshot = service.read_text_file(path.name)
-    with pytest.raises(module.WorkspaceError, match="identical"):
-        service.edit_text_file(path.name, old_string="a\r\nb", new_string="a\nb", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == original
-
-
-@pytest.mark.parametrize(("content", "anchor"), [
-    ("ababa", "aba"),
-    ("段😀\r\n段😀\r\n段😀", "段😀\n段😀"),
-])
-def test_unique_edit_rejects_overlapping_anchor_positions(workspace, content, anchor):
-    root, store, ref, module = workspace
-    path = root / "overlap.txt"
-    original = content.encode("utf-8")
-    path.write_bytes(original)
-    service = store.resolve(ref)
-    snapshot = service.read_text_file(path.name)
-    with pytest.raises(module.WorkspaceError, match="unique anchor"):
-        service.edit_text_file(path.name, old_string=anchor, new_string="replacement", expected_sha256=snapshot.sha256)
-    assert path.read_bytes() == original
 
 
 def test_existing_workspace_binding_keeps_its_scope_until_revoked(tmp_path):
@@ -176,9 +64,6 @@ def test_existing_workspace_binding_keeps_its_scope_until_revoked(tmp_path):
     assert store.delete_binding("p")
     replacement = store.create_binding("p", str(root))
     assert replacement.root_digest == ref.version and replacement.binding_generation != ref.version
-    with pytest.raises(ValueError, match="revoked"):
-        with previous.execution_directory(""):
-            pytest.fail("A revoked Workspace reference acquired a launch lease")
     with pytest.raises(service_module.WorkspaceBindingChanged, match="revoked"):
         previous.write_text_file(path.name, "stale write", expected_sha256=original.sha256)
     assert path.read_bytes() == b"original"
@@ -264,7 +149,7 @@ def test_directory_scopes_share_root_and_path_errors(workspace):
     (root / "src" / "note.txt").write_text("needle", encoding="utf-8")
     service = store.resolve(ref)
 
-    assert service.command_directory("") == service.command_directory(".") == root.resolve()
+    assert service.resolve("") == service.resolve(".") == root.resolve()
     assert service.list_directory("") == service.list_directory(".")
     match, = service.search_files("note", path_prefix="./src").entries
     assert match.relative_path == "src/note.txt"
@@ -273,9 +158,6 @@ def test_directory_scopes_share_root_and_path_errors(workspace):
 
     with pytest.raises(service_module.WorkspaceError, match="existing directory") as error:
         service.search_files("note", path_prefix=match.relative_path)
-    with pytest.raises(ToolInputError) as command_error:
-        service.command_directory(match.relative_path)
-    assert str(command_error.value) == str(error.value)
 
 
 def test_search_and_grep_share_a_global_directory_entry_budget(workspace, monkeypatch):
@@ -484,3 +366,20 @@ def test_move_cannot_overwrite_destination_created_after_preflight(workspace, mo
         store.resolve(ref).move_path("source.md", "destination.md")
     assert source.read_text(encoding="utf-8") == "agent source"
     assert destination.read_text(encoding="utf-8") == "human destination"
+
+
+def test_private_runtime_cannot_become_a_writable_workspace(tmp_path):
+    store_module, service = _modules()
+    private = tmp_path / "runtime"
+    profile = private / "pi"
+    profile.mkdir(parents=True)
+    state = private / "state"
+    old = store_module.WorkspaceBindingStore(state)
+    old.create_binding("existing", str(profile))
+    ref = old.list_resources("existing")[0].to_scope_ref()
+    store = store_module.WorkspaceBindingStore(state, (private,))
+    with pytest.raises(service.WorkspaceBindingChanged):
+        store.resolve(ref)
+    for root in (tmp_path, private, profile):
+        with pytest.raises(service.WorkspaceBindingChanged):
+            store.create_binding("project", str(root))

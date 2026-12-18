@@ -5,6 +5,7 @@ import { Button, ErrorState, ShadcnSkeleton as Skeleton } from "../../../compone
 import { getUserErrorMessage } from "../../../lib/api/client";
 import { Composer } from "./Composer";
 import { ComposerContext } from "./ComposerContext";
+import { PiConfirmDialog } from "./PiConfirmDialog";
 import { ApprovalCard } from "./ApprovalCard";
 import { ConversationStreamNotice } from "./ConversationStreamNotice";
 import { MessageList } from "./MessageList";
@@ -147,6 +148,7 @@ export function ConversationWorkspace({
       aria-label="Conversation"
       data-content-scrolled={contentScrolled || undefined}
     >
+      {runningRun && !cancelling && runningRun.status !== "cancelling" && <PiConfirmDialog key={runningRun.id} runId={runningRun.id} />}
       <ConversationStreamNotice
         state={streamState}
         error={streamError}
@@ -190,6 +192,7 @@ export function ConversationWorkspace({
         key={conversationId}
         conversationId={conversationId}
         context={<ComposerContext busy={sending} onOpenComputer={() => openComputerDock(conversationId)} />}
+        runs={runs}
         running={Boolean(runningRun)}
         submitting={sending}
         cancelling={cancelling || runningRun?.status === "cancelling"}
@@ -203,12 +206,13 @@ export function ConversationWorkspace({
             clearWorkbenchReferences(conversationId);
           }
         }}
-        onSend={async (text, mode, references) => {
+        onSend={async (text, mode, references, options) => {
           await sendMessage(
             conversationId,
             text,
             mode,
             references,
+            options,
           );
         }}
         onCancel={() => runningRun ? cancelRun(runningRun.id) : Promise.resolve()}

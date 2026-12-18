@@ -134,7 +134,7 @@ class RunRepository:
             select(AgentSessionInput.id)
             .where(
                 AgentSessionInput.run_id == run_id,
-                AgentSessionInput.delivery_mode == DeliveryMode.STEER.value,
+                AgentSessionInput.delivery_mode.in_([DeliveryMode.STEER.value, DeliveryMode.FOLLOW_UP.value]),
                 AgentSessionInput.status == SessionInputStatus.ADMITTED.value,
             )
             .limit(1)

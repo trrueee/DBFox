@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { StopCircleIcon, TerminalWindowIcon } from "@/components/icons";
+import { TerminalWindowIcon } from "@/components/icons";
 import { Button, EmptyState, LoadingState } from "../../components/ui";
 import { getUserErrorMessage } from "../../lib/api/client";
 import type { JobPage, JobView } from "../../lib/api/generated/types.gen";
@@ -34,16 +34,13 @@ export function jobTitle(job: JobView) {
   return job.shell_script ?? (job.argv.join(" ") || programName(job.executable));
 }
 
-export function ExecutionLogView({ read, stop, onJobs }: {
+export function ExecutionLogView({ read, onJobs }: {
   read: ReadPage;
-  stop?: () => Promise<void>;
   onJobs?: () => void;
 }) {
   const [page, setPage] = useState<JobPage | null>(null);
   const [history, setHistory] = useState<number[]>([]);
   const [error, setError] = useState("");
-  const [stopError, setStopError] = useState("");
-  const [stopRequested, setStopRequested] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const viewport = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -109,20 +106,8 @@ export function ExecutionLogView({ read, stop, onJobs }: {
           {job.lifetime === "background" ? " · 后台" : ""}
         </div>
       </div>
-      {onJobs ? <Button type="button" size="sm" variant="ghost" onClick={onJobs}>全部任务</Button> : null}
-      {stop && live && historyCursor === undefined ? <Button type="button" size="sm" variant="ghost"
-        disabled={stopRequested || job.state === "stopping" || Boolean(error)}
-        onClick={() => {
-          setStopRequested(true);
-          setStopError("");
-          void stop().catch(reason => {
-            setStopRequested(false);
-            setStopError(getUserErrorMessage(reason, "无法请求停止。"));
-          });
-        }}>
-        <StopCircleIcon aria-hidden="true" />
-        {stopRequested ? "已请求停止" : "停止"}
-      </Button> : null}
+      {onJobs ? <Button type="button" size="sm" variant="ghost" onClick={onJobs}>历史记录</Button> : null}
+
     </header>
     <details className="min-w-0 text-xs text-[var(--agent-text-secondary)]">
       <summary className="cursor-pointer truncate">{jobTitle(job)}</summary>
@@ -136,7 +121,7 @@ export function ExecutionLogView({ read, stop, onJobs }: {
         </> : null}
       </dl>
     </details>
-    {error || stopError ? <p className="m-0 text-xs text-[var(--color-danger)]" role="alert">{error || stopError}</p> : null}
+    {error ? <p className="m-0 text-xs text-[var(--color-danger)]" role="alert">{error}</p> : null}
     {job.first_cursor > 1 || page.cursor_expired ? <p className="m-0 text-xs text-[var(--agent-text-muted)]">较早输出已超过保留范围。</p> : null}
     {!live && !job.output_finalized ? <p className="m-0 text-xs text-[var(--agent-text-muted)]">输出可能不完整。</p> : null}
     <pre ref={viewport} aria-label="命令日志" tabIndex={0}

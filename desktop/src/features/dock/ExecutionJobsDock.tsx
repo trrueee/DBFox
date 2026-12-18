@@ -8,15 +8,14 @@ import { openExecutionDock } from "../../stores/executionDock";
 import { ExecutionLogView, jobStatus, jobTitle } from "./ExecutionLogView";
 
 export function ExecutionJobsDock({ conversationId, jobId }: { conversationId: string; jobId?: string }) {
-  return jobId ? <LiveJob key={jobId} conversationId={conversationId} jobId={jobId} />
+  return jobId ? <RecordedJob key={jobId} conversationId={conversationId} jobId={jobId} />
     : <JobList conversationId={conversationId} />;
 }
 
-function LiveJob({ conversationId, jobId }: { conversationId: string; jobId: string }) {
+function RecordedJob({ conversationId, jobId }: { conversationId: string; jobId: string }) {
   const read = useCallback((after: number, tail: boolean, signal: AbortSignal) =>
     localExecutionApi.read(conversationId, jobId, after, tail, signal), [conversationId, jobId]);
   return <ExecutionLogView read={read}
-    stop={() => localExecutionApi.stop(conversationId, jobId)}
     onJobs={() => openExecutionDock(conversationId)} />;
 }
 
@@ -24,9 +23,6 @@ function JobList({ conversationId }: { conversationId: string }) {
   const jobs = useQuery({
     queryKey: ["execution-jobs", conversationId],
     queryFn: ({ signal }) => localExecutionApi.list(conversationId, signal),
-    // New Jobs may start after the last one finishes or while this list is empty.
-    // Keep the mounted projection current; TanStack pauses polling in the background.
-    refetchInterval: 1200,
     gcTime: 0,
     retry: false,
   });

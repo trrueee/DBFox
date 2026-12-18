@@ -572,7 +572,7 @@ class ContextAssembler:
             select(AgentSessionInput).where(
                 AgentSessionInput.run_id == run.id,
                 AgentSessionInput.status == "consumed",
-                AgentSessionInput.delivery_mode.in_(["steer", "respond"]),
+                AgentSessionInput.delivery_mode.in_(["steer", "follow_up", "respond"]),
                 AgentSessionInput.reply_to_request_id.is_(None),
             ).order_by(AgentSessionInput.sequence)
         ):
@@ -1078,7 +1078,7 @@ class ContextAssembler:
 
         supplemental_inputs = select(AgentSessionInput).where(
             AgentSessionInput.run_id == run.id,
-            AgentSessionInput.delivery_mode.in_(["steer", "respond"]),
+            AgentSessionInput.delivery_mode.in_(["steer", "follow_up", "respond"]),
             AgentSessionInput.status == "consumed",
             AgentSessionInput.reply_to_request_id.is_(None),
         )

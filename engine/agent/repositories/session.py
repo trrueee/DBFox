@@ -209,7 +209,7 @@ class SessionRepository:
         aggregate = self._session_for_update(session_id)
         if aggregate.deleted_at is not None:
             raise ValueError("Cannot admit input to a deleted Session")
-        if delivery_mode is DeliveryMode.STEER:
+        if delivery_mode in (DeliveryMode.STEER, DeliveryMode.FOLLOW_UP):
             active_run = self.session.execute(
                 select(AgentRun)
                 .where(
@@ -226,6 +226,7 @@ class SessionRepository:
                 ):
                     raise ValueError("Answer requirements are frozen for the active Run; start a new Run to change them")
                 return self._admit_steer(
+                    delivery_mode=delivery_mode,
                     aggregate=aggregate,
                     run=active_run,
                     content=content,
@@ -347,7 +348,9 @@ class SessionRepository:
             run_version=0,
         )
 
-    def consume_steering_inputs(self, *, lease: SessionLease, run_id: str) -> list[str]:
+    def consume_steering_inputs(
+        self, *, lease: SessionLease, run_id: str, mode: DeliveryMode = DeliveryMode.STEER,
+    ) -> list[str]:
         """Consume formal steer inputs at a Turn boundary under the Session lease."""
         aggregate = self._session_for_update(lease.session_id)
         self._require_lease(aggregate, lease)
@@ -359,7 +362,7 @@ class SessionRepository:
             select(AgentSessionInput)
             .where(
                 AgentSessionInput.run_id == run_id,
-                AgentSessionInput.delivery_mode == DeliveryMode.STEER.value,
+                AgentSessionInput.delivery_mode == mode.value,
                 AgentSessionInput.status == SessionInputStatus.ADMITTED.value,
             )
             .order_by(AgentSessionInput.sequence)
@@ -643,6 +646,7 @@ class SessionRepository:
     def _admit_steer(
         self,
         *,
+        delivery_mode: DeliveryMode,
         aggregate: AgentSession,
         run: AgentRun,
         content: str,
@@ -685,7 +689,7 @@ class SessionRepository:
             sequence=int(aggregate.input_sequence),
             idempotency_key=idempotency_key,
             content=content,
-            delivery_mode=DeliveryMode.STEER.value,
+            delivery_mode=delivery_mode.value,
             selected_artifact_ids_json=_json(selected_artifact_ids or []),
             workspace_context_json=_json(workspace_context or {}),
             resource_refs_json=inherited_refs_json,

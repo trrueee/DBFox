@@ -88,7 +88,7 @@ def test_product_loads_builtins_without_installed_packages(tmp_path: Path) -> No
         "dbfox.data", "dbfox.visualization", "dbfox.workspace",
     }
     assert not snapshot.activation_failures
-    assert {"sql_validate", "file_read", "visualization_create"} <= {item.tool.name for item in snapshot.tools}
+    assert {"sql_validate", "file_cite", "visualization_create"} <= {item.tool.name for item in snapshot.tools}
     assert all(item.owner_id != "dbfox.ecommerce" for item in snapshot.tools)
     assert not (storage / "registry.json").exists()
     assert not (storage / "packages").exists()
@@ -322,7 +322,7 @@ def test_release_builder_emits_exact_first_party_capability_package_pins(
     ]
     assert snapshot.activation_failures == ()
     assert "sql_validate" in {item.tool.name for item in snapshot.tools}
-    assert "file_read" in {item.tool.name for item in snapshot.tools}
+    assert "file_cite" in {item.tool.name for item in snapshot.tools}
     assert "visualization_create" in {item.tool.name for item in snapshot.tools}
 
 

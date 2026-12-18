@@ -21,17 +21,17 @@
 
 | 范围 | 原生机制与当前处理 | 判断 |
 | --- | --- | --- |
-| 目录和检索 | Pi 默认 read、bash、edit、write，另有 powershell、ls、find、grep。项目已启用 ls。递归搜索沿用 file_search、file_grep。 | `dist/core/tools/grep.js` 仍在本机启动 rg。find 支持自定义 glob，但项目搜索返回有界子串命中，不能冒充完整 glob。复杂搜索可用获批 Shell。将来有隔离项目文件系统时优先直接用原生搜索。 |
-| 文件 | read 支持 Skill 和授权项目 UTF-8 文件，按行查看。write 新建或凭已读版本覆盖。edit 原生多处替换，按读取时摘要提交。 | 承认项目文件服务的大小、格式、可见目录和分页约束。项目图片仍用产品媒体路径。重启后仅存于进程的已读版本需重读。旧文件工具保留给证据、显式版本、插件调用和旧会话，重复项按需发现。 |
-| Shell 和代码 | Windows 选 PowerShell，其他平台选择 Bash。命令经 command_run 执行，后台、交互式输入、检查、终止和日志沿用现有 Job。 | Pi 没有独立 CPython 内核。由 Shell 调用环境中的程序即可。临时进程不能保存 Python 内存状态，需要交互内核时优先连接已有 [Jupyter](https://docs.jupyter.org/en/latest/projects/kernels.html)。本轮只验证 Windows。 |
+| 目录和检索 | Pi ls、find 和 grep 直接使用授权路径。 | 运行前后核对项目绑定。fd 和 rg 由 Pi 查找。 |
+| 文件 | Pi read、write 和 edit 使用本地后端。 | 修改由 Pi confirm 获取单次决定。需要对特定行生成证据时使用 file_cite。 |
+| Shell 和代码 | Pi 按平台使用 PowerShell 或 Bash，用户在桌面确认具体命令。 | 当前系统用户权限，无系统沙箱。旧执行记录只读，新命令不创建旧 Job。 |
 | Codemode | `docs/codemode.md` 的 QuickJS 能组合工具、过滤和 store/load。持久分支上可复用小状态。 | 保留原生运行时。禁止其使用会话凭据另调其他模型，需独立授权。工具输出使用模型可见投影。不要在 store 中写密钥或行数据。 |
 | 发现与调度 | 原生 tool_search、namespace、direct、deferred、hidden 和 model-only。项目变更时重新核对可用项。 | 取消依赖全量工具首屏的假设。数据常用项仍由桌面选择。业务 IPC 结算串行，Pi 自行选择调用顺序和批次。 |
-| 会话、压缩、分支 | SessionManager 维护条目、压缩、模型消息和分支上下文。SQLite 保存投影。恢复只读授权相同的连续历史。 | 未在桌面暴露完整的分支导航、分支摘要、导入和导出。先复用原生树，再把用户可见分支绑定到对应项目权限。不能以旧文件或模型授权继续新分支。 |
+| 会话、压缩、分支 | Pi SessionManager 维护会话树与压缩，SQLite 保存原生条目。桌面从已加载的已完成请求选择分支。 | 同一授权范围内可恢复。暂缺完整树导航、分支摘要及导入导出。 |
 | 提示与上下文 | 通过 before_agent_start 更新原生 cwd 区段，context 注入项目事实。保留 Pi 自带提示、技能展开、压缩与增量更新。 | 临时宿主路径没有项目语义。当前项目事实仍按请求重建，后续按实际上下文占用判断哪些可改成按需检索。 |
-| 模型配置 | [ModelRuntime](../../engine/pi_host/models.mjs) 读取 Pi 目录、端点能力和显式配置。产品连接支持 Responses、Chat 兼容 API 和本地服务。 | 更多提供方、OAuth、模型切换、虚拟模型和订阅登录未全部开放。应先解决路由、费用与凭据归属。保留禁止隐式外发、非幂等重试和额外预热。 |
-| Skills、项目规则、模板 | [Skills](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md) 由 Pi 发现已安装清单并按需展开。可直接 read 项目内的 AGENTS.md、README 和说明文件。 | 暂未自动扫描用户主目录、父目录、项目 .pi、模板或 Skill 附属目录。读取项目的权限不等于信任其启动设置、安装包或脚本。优先为选定目录建立显式信任，再交给原生加载器。 |
-| Extensions、Packages、MCP | 产品以原生扩展注册工具、上下文和交互事件。[Pi MCP](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/mcp.md) 已支持 stdio 和 HTTP。 | 未自动载入宿主扩展、包和 MCP 配置。扩展可在 Node 宿主执行代码，stdio 可启动进程，HTTP 涉及凭据和外发。若接入，复用 Pi 的发现与协议，独立授权服务、目的地及可用资源。 |
-| 交互和结束 | Pi 提供流式消息、steering、follow-up、扩展 UI 和边界事件。桌面把追问、审批、排队、取消、引用与视图绑定到持久会话。 | 保留当前桌面交互。终端快捷键、主题、RPC UI 和斜杠命令尚未完全映射。前端普通排队仍发送 when_observed，产生可引用证据后要求结构化交付。应单独评估这条默认产品策略，服务端继续兑现已经接收的交付合同。 |
+| 模型配置 | 设置中可选择 Pi 目录模型，用原生 API Key 或 OAuth 登录，使用提供方自有协议。保留受管本地模型和固定端点兼容配置。 | 目录包含声明可交互登录的内置提供方。扩展动态注册的模型尚未合并到设置列表。 |
+| Skills、项目规则、模板 | Pi 自动发现独立用户目录中的技能、模板和上下文文件，支持安装的领域技能。 | 不自动信任项目 .pi、父目录和登录账户主目录。项目说明文件通过授权 read 读取。 |
+| Extensions、Packages、MCP | 用户在独立配置目录显式信任扩展或本地 stdio MCP，详见[运行时设计](pi-runtime.md)。 | 未提供第三方代码沙箱、远程 MCP 或桌面包管理器。 |
+| 交互和结束 | 桌面支持流式投影、Steer、Follow-up、分支、思考强度、审批与取消。普通输入允许自然回答。 | 显式交付合同和引用仍校验。终端快捷键、主题和完整扩展 UI 尚未映射。 |
 | 长期记忆 | 会话条目、压缩摘要、Codemode 小状态、项目文件、已确认业务事实有不同作用域。外部记忆扩展如 [Hindsight 示例](https://github.com/walodayeet/hindsight-pi) 可在事件中留存内容。 | 跨会话知识需要来源、用户更正、撤销、删除和项目隔离。避免自动把整段消息或工具结果复制到第三方。先用可审核文件和已有项目事实验证需求。 |
 
 ## 权限与执行隔离

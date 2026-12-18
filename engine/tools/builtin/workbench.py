@@ -226,7 +226,7 @@ class DockPresentOutput(ToolOutputModel):
 
 
 class OpenProjectFileInput(ToolInputModel):
-    path: str = Field(min_length=1, max_length=512, description="Canonical relative file path from the user's reference or Workspace file_search.")
+    path: str = Field(min_length=1, max_length=512, description="Canonical relative file path from the user's reference or Pi find.")
 
 
 class OpenProjectFileTool(BaseTool[OpenProjectFileInput, DockPresentOutput]):

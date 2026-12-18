@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import asdict
 from functools import partial
 import logging
+import os
 from threading import Event
 from typing import Any
 
@@ -30,7 +31,7 @@ from engine.agent.repositories.tool import ToolInvocationRepository
 from engine.agent.resource_refs import resource_refs_for_run
 from engine.agent.response import CompletionDisposition
 from engine.agent.run import RunPhase, SessionLeaseConflict
-from engine.agent.session import SessionLease
+from engine.agent.session import DeliveryMode, SessionLease
 from engine.agent.terminalizer import Terminalizer
 from engine.agent.tool_dispatcher import ToolDispatcher, ToolDispatchOutcome
 from engine.agent.turn import ModelToolCall, ModelTurnResult, TurnStreamItem, TurnStreamKind, TurnTermination
@@ -41,6 +42,10 @@ from engine.llm.config import LlmConfigurationError
 from engine.llm.endpoint_policy import LlmEndpointPolicyError
 from engine.llm.local_model import ManagedLocalModel
 from engine.models import AgentTurn
+from engine.runtime_paths import private_runtime_dir
+from engine.local_execution.command import local_environment
+from engine.pi_host.interaction import confirm
+from engine.pi_host.auth import account_session, rotation_handler
 from engine.pi_host.session import ENGINE_ID, checkpoint, digest, observations, product_context, provider, restore
 from engine.pi_host.surfaces import SURFACE_TYPE, answer_layouts, inspected_snapshot_ids, scoped_products
 from engine.pi_host.transport import Host, node_path, open_host
@@ -149,15 +154,17 @@ class PiHarness:
         with self.session_factory() as db:
             run = RunRepository(db).get(run_id)
             target = provider(run, self.local_model)
+            account = str(run.llm_credential_id)
             refs = resource_refs_for_run(db, run)
             scope = digest([target["url"], target["api"], run.llm_credential_id,
                             load_object(str(run.request_json)).get("model_digest"),
                             [r.model_dump(mode="json") for r in refs],
                             sorted((r.kind, r.id, str(r.version)) for r in self.discover(db, run_id))])
-            frames, legacy = restore(db, run, scope)
+            frames, legacy, leaf = restore(db, run, scope)
             previous = db.scalar(select(AgentTurn.id).where(AgentTurn.run_id == run_id)
                                  .order_by(AgentTurn.sequence.desc()).limit(1))
             prompt = str(run.question)
+            thinking = load_object(str(run.request_json)).get('thinking_level')
         transient = {}
         for invocation in self.tool_dispatcher.pending_invocations(run_id):
             control.checkpoint()
@@ -166,7 +173,9 @@ class PiHarness:
                 transient[output.call_id] = output.output
 
         with self.session_factory() as db:
-            updates = SessionRepository(db).consume_steering_inputs(lease=lease, run_id=run_id)
+            repo = SessionRepository(db)
+            updates = repo.consume_steering_inputs(lease=lease, run_id=run_id)
+            follow = repo.consume_steering_inputs(lease=lease, run_id=run_id, mode=DeliveryMode.FOLLOW_UP)
             context = self._product(db, run_id)
             resume = observations(db, previous) if previous else None
             for item in resume or ():
@@ -175,8 +184,6 @@ class PiHarness:
             db.commit()
         if previous:
             prompt = "Continue the current user request from the settled desktop interaction. Check its outcome."
-        if updates:
-            prompt += "\n" + "\n".join(updates)
         kinds = frozenset(context.resource_directory_counts).union(r.kind for r in refs)
         tools = materialize_tools(self.registry, execution_mode=self.definition.execution_mode,
                                   available_resource_kinds=kinds)
@@ -186,12 +193,23 @@ class PiHarness:
         )
         sections = [_GUIDANCE, *(g.prompt_section() for g in guidance)]
         catalog = materialize_tools(self.registry, execution_mode=self.definition.execution_mode)
-        with open_host(self.node, control) as host:
-            host.send({**target, "session": lease.session_id, "frames": len(frames), "legacy": legacy,
+        extensions = [
+            dict(tool.provider_schema(strict=False), owner=tool.owner_id,
+                 local=self.registry.key_of(self.registry.require(tool.name)).local_name)
+            for tool in catalog.tools
+        ]
+        project = sum(ref.kind == "dbfox.workspace.root" for ref in refs) == 1
+        shell_env = local_environment() if project else {}
+        if project and os.name != "nt":
+            shell_env.update({k: os.environ[k] for k in ("HOME", "LANG", "TMPDIR") if k in os.environ})
+        with account_session(target, account, control), open_host(self.node, control) as host:
+            if target.get('native'):
+                host.on_credential = rotation_handler(target, account)
+            host.send({**target, "profile": str(private_runtime_dir("pi").resolve()), "branchLeaf": leaf,
+                       "thinkingLevel": thinking, "followUp": follow, "steer": updates,
+                       "session": lease.session_id, "frames": len(frames), "legacy": legacy,
                        "prompt": prompt, "resume": resume, "guidance": sections, "facts": product_context(context),
-                       "tools": [dict(t.provider_schema(strict=False), owner=t.owner_id,
-                                      local=self.registry.key_of(self.registry.require(t.name)).local_name)
-                                 for t in catalog.tools],
+                       "tools": extensions, "project": project, "shellEnv": shell_env,
                        "active": [t.name for t in tools.tools]})
             for frame in frames:
                 host.send_json(frame)
@@ -243,6 +261,45 @@ class PiHarness:
         while True:
             event = host.receive(control.deadline)
             kind = event["type"]
+            if kind == "confirm":
+                if turn_id:
+                    with self.session_factory() as db:
+                        checkpoint(db, lease, turn_id, event["entries"])
+                        db.commit()
+                host.send({"accepted": confirm(run_id, host, event)})
+                continue
+            if kind == "project_path":
+                # Resolve against the active run, never a directory supplied by the model.
+                with self.session_factory() as db:
+                    run = RunRepository(db).get(run_id)
+                    bindings = [r for r in resource_refs_for_run(db, run) if r.kind == "dbfox.workspace.root"]
+                path = None
+                if len(bindings) == 1:
+                    ref = bindings[0]
+                    resolver = next(r.resolver for r in self.snapshot.resource_resolvers if r.kind == ref.kind)
+                    try:
+                        folder = resolver(ref)
+                        target = folder.resolve(event["path"])
+                        tool = event["tool"]
+                        if tool in {"powershell", "bash"}:
+                            allowed = target == folder.root
+                        elif tool in {"ls", "find"}:
+                            allowed = target.is_dir()
+                        elif tool == "grep":
+                            allowed = target.is_dir() or target.is_file()
+                        else:
+                            allowed = target.is_file() or (tool == "write" and not target.exists())
+                        # Pi normalizes Unicode spaces in tool paths. Never authorize
+                        # a spelling that could resolve to a different filesystem entry.
+                        if allowed and not any(c.isspace() and c != " " for c in str(target)):
+                            path = {"root": str(folder.root), "target": str(target), "generation": str(ref.version)}
+                            if tool in {"write", "edit"} and target.exists():
+                                stat = target.stat()
+                                path["version"] = f"{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"
+                    except (ValueError, OSError, KeyError):
+                        pass
+                host.send({"path": path})
+                continue
             if kind == "start":
                 answer = None
                 with self.session_factory() as db:
@@ -274,8 +331,10 @@ class PiHarness:
                 raise ValueError("Unexpected Pi event")
             with self.session_factory() as db:
                 checkpoint(db, lease, turn_id, event["entries"])
-                steers = (SessionRepository(db).consume_steering_inputs(lease=lease, run_id=run_id)
-                          if kind != "invoke" else [])
+                if kind != "invoke":
+                    repo = SessionRepository(db)
+                    steers = repo.consume_steering_inputs(lease=lease, run_id=run_id)
+                    follow = repo.consume_steering_inputs(lease=lease, run_id=run_id, mode=DeliveryMode.FOLLOW_UP)
                 db.commit()
             if kind == "invoke":
                 if not self._invoke(host, lease, run_id, turn_id, tools, event):
@@ -289,9 +348,10 @@ class PiHarness:
                     kinds.update(r.kind for r in resource_refs_for_run(db, RunRepository(db).get(run_id)))
                 tools = materialize_tools(self.registry, execution_mode=self.definition.execution_mode,
                                           available_resource_kinds=kinds)
-                host.send({"steer": steers, "active": [t.name for t in tools.tools], "facts": product_context(context)})
-            elif steers:
-                host.send({"feedback": "\n".join(steers)})
+                host.send({"steer": steers, "followUp": follow,
+                           "active": [t.name for t in tools.tools], "facts": product_context(context)})
+            elif steers or follow:
+                host.send({"steer": steers, "followUp": follow})
             else:
                 with self.session_factory() as db:
                     answer = RunRepository(db).latest_completed_answer(run_id)
