@@ -2,3 +2,4 @@
 # Production builds install the hashed lock file, not this floating input.
 -r requirements.txt
 pyinstaller>=6.0.0,<7.0.0
+uv>=0.13.7,<0.14.0

@@ -150,11 +150,12 @@ async function projectPath(tool,path) {
 }
 const native=workspaceTools({
   cwd,project:cfg.project,skills,projectPath,shellEnv:cfg.shellEnv,
+  data:cfg.programData ? event=>rpc(()=>({...event,entries:checkpoint()})) : undefined,
   confirm:(title,message)=>session.extensionRunner.getUIContext().confirm(title,message),
 });
 // Keep the ordinary discovery -> validation -> execution path immediately usable.
 // Pi owns search, activation, Codemode discovery and transcript restoration.
-const dataEntry = new Set(["schema_search","schema_list","schema_inspect","sql_validate","sql_execute_readonly"]);
+const dataEntry = new Set(["schema_search","schema_list","schema_inspect","query_data","sql_validate","sql_execute_readonly"]);
 const dataSearch = cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="schema_search");
 // The script sees the same bounded observation as the model. The DLC's raw
 // output model may have additional fields that must never cross this boundary.
@@ -223,6 +224,7 @@ function product(pi) {
   pi.on("turn_end",async()=>{
     const reply=await rpc(()=>({type:"checkpoint",entries:checkpoint()}));
     cfg.facts=reply.facts;
+    if (reply.shellEnv) Object.assign(cfg.shellEnv,reply.shellEnv);
     if (JSON.stringify(reply.active)!==JSON.stringify(cfg.active)) {
       const active = new Set(pi.getActiveTools());
       for (const tool of cfg.tools) {

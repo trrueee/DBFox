@@ -28,6 +28,7 @@ from .contracts import (
     ProfileWithDatabases,
     ManagedDatasetSource,
     PythonExchangeSource,
+    ParquetExchangeSource,
     ReconciledDatasetSource,
     ResultDatasetSource,
 )
@@ -1714,11 +1715,12 @@ class DataStateStore:
             if depth or not publishing:
                 self.check_file_dataset(handle)
             source = handle.source
-            if isinstance(source, (ComputeBundleSource, PythonExchangeSource)):
+            if isinstance(source, (ComputeBundleSource, PythonExchangeSource, ParquetExchangeSource)):
                 version = source.output_version(handle.project_id, handle.session_id)
                 if (handle.scope_version != version or handle.id != "dataset_" + version[:32]
-                        or not handle.compute_program
-                        or sha256(handle.compute_program.encode()).hexdigest() != source.program_sha256
+                        or (not isinstance(source, ParquetExchangeSource) and (
+                            not handle.compute_program
+                            or sha256(handle.compute_program.encode()).hexdigest() != source.program_sha256))
                         or len({item.resource.id for item in source.inputs}) != len(source.inputs)
                         or len({item.alias for item in source.inputs}) != len(source.inputs)):
                     raise ValueError("Computed dataset provenance is invalid")
@@ -1771,7 +1773,7 @@ class DataStateStore:
             self._check_dataset_scope(handle, publishing=True)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource)):
+            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource, ParquetExchangeSource)):
                 # Hold the writer fence across final generation and digest checks.
                 self._check_dataset_scope(handle, publishing=True)
             if db.execute("SELECT 1 FROM retired_dataset_sessions WHERE id = ?", (handle.session_id,)).fetchone():
@@ -1831,7 +1833,7 @@ class DataStateStore:
             pending = []
             for handle in remaining:
                 source = handle.source
-                if isinstance(source, (ComputeBundleSource, PythonExchangeSource)):
+                if isinstance(source, (ComputeBundleSource, PythonExchangeSource, ParquetExchangeSource)):
                     available = all(item.resource in authorized for item in source.inputs)
                 elif isinstance(source, ManagedDatasetSource):
                     available = source.resource in authorized

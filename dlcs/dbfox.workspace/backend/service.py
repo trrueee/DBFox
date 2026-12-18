@@ -4,6 +4,7 @@ import hashlib
 import heapq
 import os
 import sqlite3
+import stat
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -242,6 +243,47 @@ class WorkspaceService:
             key=lambda entry: (not entry.is_dir, entry.relative_path.casefold(), entry.relative_path),
         )
         return WorkspaceDirectory(tuple(matches[:limit]), directory.truncated or len(matches) > limit)
+
+    @contextmanager
+    def exchange_file(self, name: str, *, export: bool):
+        """Open one Parquet file directly under the live binding. Never replace user files."""
+        if (not name.endswith(".parquet") or any(ch in name for ch in ("/", "\\", ":", "\0"))
+                or Path(name).is_reserved() or self._check_binding is None):
+            raise WorkspaceError("Invalid exchange filename or binding.")
+        with self._mutation():
+            if self.root.resolve(strict=True) != self.root:
+                raise WorkspaceError("The workspace root changed.")
+            path = self.root / name
+            if export:
+                # Publish only a complete file. link() fails if the destination
+                # appeared during the copy, including a dangling symlink.
+                output = tempfile.NamedTemporaryFile(dir=self.root, delete=False)
+                temporary = Path(output.name)
+                try:
+                    with output:
+                        yield output
+                        output.flush()
+                        written = os.fstat(output.fileno())
+                    current = temporary.lstat()
+                    if (not os.path.samestat(written, current) or current.st_nlink != 1
+                            or current.st_size != written.st_size):
+                        raise WorkspaceError("The project file changed during export.")
+                    os.link(temporary, path)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                return
+            before = path.lstat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or path.resolve(strict=True) != path:
+                raise WorkspaceError("Select a regular project file.")
+            with path.open("rb") as source:
+                actual = os.fstat(source.fileno())
+                if not os.path.samestat(before, actual) or actual.st_nlink != 1:
+                    raise WorkspaceError("The project file changed.")
+                yield source
+                after = path.lstat()
+                if (not os.path.samestat(actual, after) or after.st_nlink != 1
+                        or (actual.st_size, actual.st_mtime_ns) != (after.st_size, after.st_mtime_ns)):
+                    raise WorkspaceError("The project file changed during import.")
 
     def write_text_file(
         self,

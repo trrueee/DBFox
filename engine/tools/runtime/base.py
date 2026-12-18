@@ -71,6 +71,7 @@ class ToolResourceRequirement(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     kind: str
+    require_explicit_scope: bool = False
     selector_field: str | None = Field(default=None, min_length=1, max_length=64)
     artifact_selector_field: str | None = Field(
         default=None,

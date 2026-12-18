@@ -208,7 +208,9 @@ def build_product_tool_registry(
             host_computer=tool_contrib.host_computer,
         )
     from engine.tools.builtin.project_resources import ProjectResourceSearchTool
-    from engine.tools.builtin.registry import register_artifact_read, register_workbench_open
+    from engine.tools.builtin.registry import register_artifact_read, register_dataset_exchange, register_workbench_open
+
+    register_dataset_exchange(registry, snap)
 
     resource_search = ProjectResourceSearchTool(partial(discover_run_resources, snapshot=snap))
     registry.register(

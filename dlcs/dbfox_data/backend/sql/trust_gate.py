@@ -54,7 +54,9 @@ class TrustGate:
         self,
         schema_validator: SchemaValidator,
         dry_run_validator: DryRunValidator | None = None,
+        *, streaming: bool = False,
     ) -> None:
+        self.streaming = streaming
         self.schema_validator = schema_validator
         self.dry_run_validator = dry_run_validator
 
@@ -64,7 +66,7 @@ class TrustGate:
         sql: str,
         policy: ExecutionPolicy = "readonly",
     ) -> TrustGateResult:
-        guardrail, parsed_ast = guardrail_check_with_ast(sql, dialect=scope.dialect)
+        guardrail, parsed_ast = guardrail_check_with_ast(sql, dialect=scope.dialect, streaming=self.streaming)
         schema_warnings = self.schema_validator(
             parsed_ast if isinstance(parsed_ast, exp.Expression) else sql
         )

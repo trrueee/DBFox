@@ -85,6 +85,9 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         tool_input: SqlValidateInput,
         context: ExtensionToolRunContext,
     ) -> ToolOutcome[SqlValidateOutput]:
+        return self.validate(tool_input, context, streaming=False)
+
+    def validate(self, tool_input, context, *, streaming):
         resource_ref, handle = select_database(context, tool_input.database_id)
         dialect = canonical_sql_dialect(handle.dialect)
         scope = DatabaseSafetyScope(
@@ -96,6 +99,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
             project_id=handle.project_id,
         )
         gate = TrustGate(
+            streaming=streaming,
             schema_validator=CatalogSchemaValidator(
                 dialect=dialect,
                 lookup=lambda names: self._store.catalog_has_tables(
@@ -267,6 +271,9 @@ class SqlExecuteReadonlyTool(
         tool_input: SqlExecuteReadonlyInput,
         context: ExtensionToolRunContext,
     ) -> ToolOutcome[QueryResultOutput]:
+        return self.execute(tool_input, context)
+
+    def execute(self, tool_input, context, *, consume_cursor=None):
         validated = resolve_validated_sql_execution(
             tool_input,
             context,
@@ -290,6 +297,11 @@ class SqlExecuteReadonlyTool(
                 "This database read requires a current approval grant."
             )
 
+        if consume_cursor is not None:
+            return self._connection.execute_readonly(
+                handle, validated.safe_sql, invocation_id=context.invocation_id,
+                cancellation_probe=context.is_cancelled, consume_cursor=consume_cursor,
+            )
         result = self._connection.execute_readonly(
             handle,
             validated.safe_sql,

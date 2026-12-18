@@ -37,6 +37,16 @@ def register_core_functions(registry: ToolRegistry) -> None:
     registry.register(submit_answer, owner=CORE_OWNER, provider_name=submit_answer.name)
 
 
+def register_dataset_exchange(registry: ToolRegistry, snapshot) -> None:
+    """Grant the built-in exchange only the intersection of two explicit resource scopes."""
+    owners = {item.dlc_id for item in snapshot.active_dlcs if item.builtin}
+    if {"dbfox.workspace", "dbfox.data"} <= owners:
+        compose = next(item for item in snapshot.tools
+                       if item.owner_id == "dbfox.data" and item.tool.name == "dataset_compose")
+        registry.register(compose.tool.workspace_exchange(), owner=compose.owner_id,
+                          package_digest=compose.package_digest)
+
+
 def register_conversation_functions(registry: ToolRegistry) -> None:
     """Register Conversation-owned recall functions."""
 

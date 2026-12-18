@@ -89,6 +89,14 @@ CSV 使用带表头的 UTF-8 逗号分隔格式。默认保留文本、前导零
 
 ## 3. SQL 唯一执行链
 
+Pi 有三种结果交付方式。它们复用 Data 的校验、SQL 与安全决定绑定、只读执行和取消机制。只有持久结果进入下面的完整保存流程。
+
+| 入口 | 数据交付 | 生命周期 |
+| --- | --- | --- |
+| `query_data(database_id, sql)` | 有界预览，行值仅供当次模型观察 | 校验对象只在本次调用中使用。需要批准时转显式校验和执行 |
+| `sql_validate` 和 `sql_execute_readonly` | 可引用结果，可继续检视或捕获快照 | 按既有会话与 Artifact 合同保存 |
+| Pi Shell 授权后的 `dbfox query` 或 Python 客户端 | Arrow IPC Stream 或 Parquet | 单次命令持有读取授权，普通文件由用户保留 |
+
 ```text
 model SQL
   → dbfox.data.sql_validate
@@ -126,7 +134,41 @@ Snapshot v2 在 Data 的会话文件索引中记录数据集 ID、列类型、�
 
 快照 HTTP 读取和导出要求显式会话。授权检查覆盖原来源与当前版本，文件完整性检查覆盖字节数和 SHA-256。DuckDB 查询连接只读，锁定扩展和外部访问配置，只允许 `main.data`、本地 CTE 及列级分析函数。Parquet 导出在初始化时以只读方式打开通过完整性检查的 Data 文件，执行导出查询前锁定外部访问，并只允许该次输出路径。捕获取数复用已有数据库连接、取消和超时边界，物化仅写 Data 私有存储。
 
-Python 离线算例：Data 的 `dataset_reconcile` 只接受 `dataset_materialize` 返回的 `database_id` 和
+### Pi 在项目目录中使用数据
+
+#### 直接读取受管来源
+
+通过 [Pi 命令授权](../../engine/pi_host/program_data.py) 传入明确选择的数据源。命令内可运行以下操作，`SOURCE` 代表本次授权中的 ID 或唯一显示名。
+
+```sh
+dbfox sources
+dbfox search SOURCE "客户 订单"
+dbfox inspect SOURCE orders
+dbfox query SOURCE --sql-file analysis.sql --output orders.parquet
+dbfox query SOURCE --sql-file - --format arrow
+```
+
+最后一条从标准输入读取 UTF-8 SQL，向标准输出交付二进制。调用方必须检查退出码。Windows PowerShell 直接用文件参数避免文本重编码。输出只创建新文件，同目录暂存完成后通过硬链接发布。也可以在 [Python 客户端](../../engine/pi_host/compute/dbfox.py) 中用 `with dbfox.query_arrow(source, sql) as reader` 按批消费，或用 `dbfox.query_file(source, sql, path)` 保存。
+
+完整流从 [单次查询](../../dlcs/dbfox_data/backend/direct_query.py) 获得内存中的 SQL 和安全 Artifact。流式校验保留用户 SQL 的行数语义，预览的自动 LIMIT 不应用于程序流。危险语句、显式列要求、来源范围和数据库超时继续生效。需要确认的读取会显示实际执行 SQL。数据库驱动消费游标，DuckDB 直接交付 Arrow 批次。源 ID、代次与查询指纹写入 Arrow schema 元数据。不同查询不保证在同一事务快照内。
+
+客户端在服务端成功完成前保留流尾。中止、撤权或类型不兼容会导致失败。消费方必须舍弃未完成批次产生的临时结果。动态类型列依赖首批推断，后续类型冲突或首批全空又出现无法表示的值时会失败。建议在源端显式投影、转换或拆分。流式交付不消除数据库端排序、聚合等物化开销。
+
+#### 固定输入与离线复用
+
+通过 `project_resource_search` 查找会话已有输入。工具 `catalog_overview` 的 `dataset` 字段提供行列数和创建时间，并按来源给出附件、工作表、查询结果或程序输入引用。多源 SQL 仍可直接使用 `dataset_compose`。只需要本机程序时，Pi 可以在已授权目录中保留脚本、数据和交付文件。
+
+内置 Data 和 Workspace 同时启用时，Pi 可按需搜索 [dataset_exchange](../../dlcs/dbfox_data/backend/parquet_exchange.py)。每次交换都需要审批。目录必须由本次运行显式授权且版本不变。工具只接受项目根目录内的单个 Parquet 文件名。
+
+- `export` 接受一个已准备文件或已捕获快照的 ID。DuckDB 读取该版完整表，模型拿到文件名、行数、字节数、SHA-256 和来源版本。导出本身不访问源库。`dataset_materialize` 另行捕获时会重跑已准入查询，预览和捕获时刻可能不同。发布依赖文件系统支持硬链接，不覆盖旧文件。撤销授权不会删除已导出的本地副本。
+- Python、DuckDB 或其他程序直接使用相对路径。Pi 本机命令沿用当前用户权限及独立确认。DBFox 不向程序提供源库凭据，也不代装解释器或计算库。
+- `import` 仅在需要受管 SQL 复用时使用。声明一至四个输入 ID。服务从普通文件复制到私有暂存区，按内容摘要和输入版本发布会话内的 `main.data`。保留父数据授权检查，标记 `external_program_unverified`。文件摘要可以识别输入字节，无法证明外部代码如何执行。后续修改项目文件不会改写快照。
+
+交换文件上限为 64 MiB。导入沿用受管数据集的 128 列、10 万行、100 万单元格和 64 MiB 数据库文件预算。超限时拒绝导入，不截断后发布。这些限制不约束 Pi 自己在本机处理的普通文件。
+
+### 既有离线算例
+
+Data 的 `dataset_reconcile` 只接受 `dataset_materialize` 返回的 `database_id` 和
 `resource_version`，以及 `record_column`（全局唯一记录键）、`group_column`（分组键）、`value_column`（数值）。
 输入快照必须只有这三列，键均为 1–256 字符的非空白文本，数值为整数或定点小数；最多 1 万行。它只计算本次已捕获的
 SQL 窗口，不会补读来源表，也不把预览的行数当作全部记录数。用 SQL 先明确粒度、单位和范围。

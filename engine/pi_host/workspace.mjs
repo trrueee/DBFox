@@ -6,7 +6,7 @@ import {
 
 // Pi owns the tools, their local backends and cancellation. The desktop only
 // supplies the current project grant, a clean child environment and confirmation UI.
-export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm}) {
+export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,data}) {
   const shell = process.platform==="win32" ? createPowerShellToolDefinition : createBashToolDefinition;
   const tools=[];
   const factories=[createReadToolDefinition];
@@ -20,7 +20,12 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm}
       exposeSessionEnvironment:false,
       spawnHook:spawn=>({...spawn,env:{...shellEnv}}),
     } : undefined);
-    tools.push({...tool,async execute(id,input,signal,update,ctx) {
+    const parameters=command && data ? {...tool.parameters,properties:{
+      ...tool.parameters.properties,
+      data_sources:{type:"array",items:{type:"string",minLength:1},minItems:1,uniqueItems:true,
+        description:"Exact project database or prepared dataset IDs to grant this command read access via dbfox. Omit for ordinary commands."},
+    }} : tool.parameters;
+    tools.push({...tool,parameters,async execute(id,input,signal,update,ctx) {
       signal?.throwIfAborted();
       const args=structuredClone(input);
       if (reading && skills.has(args.path)) return tool.execute(id,args,signal,update,ctx);
@@ -28,6 +33,33 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm}
       if (!project || /^(?:@?(?:[\\/~]|[A-Za-z]:))/.test(path) || path.includes(":"))
         throw Error("Use an authorized project-relative path.");
       const grant=await projectPath(tool.name,path);
+      if (command && data && args.data_sources?.length) {
+        const sources=args.data_sources;
+        delete args.data_sources;
+        const reply=await data({type:"data_open",id,sources,command:args.command,
+          root:grant.root,generation:grant.generation});
+        if (!reply.env) throw Error(reply.error || "User denied data access. Do not retry.");
+        try {
+          signal?.throwIfAborted();
+          const current=await projectPath(tool.name,path);
+          if (JSON.stringify(current)!==JSON.stringify(grant)) throw Error("Project binding changed.");
+          const authorized=factory(cwd,{exposeSessionEnvironment:false,
+            spawnHook:spawn=>({...spawn,env:{...shellEnv,...reply.env}})});
+          // Do not echo the command-scoped credential into the Pi transcript
+          // if a program prints its inherited environment during diagnostics.
+          const token=reply.env.DBFOX_DATA_CHANNEL.split(":")[1];
+          const clean=value=>JSON.parse(JSON.stringify(value).replaceAll(token,"[redacted]"));
+          try {
+            return clean(await authorized.execute(id,args,signal,update ? value=>update(clean(value)) : undefined,
+              {...ctx,cwd:grant.root}));
+          } catch (error) {
+            if (error instanceof Error) error.message=error.message.replaceAll(token,"[redacted]");
+            throw error;
+          }
+        } finally {
+          await data({type:"data_close",id});
+        }
+      }
       if (command || writing) {
         const title=command ? "Pi · 本机命令（当前用户权限）" : "Pi · 修改项目文件";
         const detail=command ? args.command : JSON.stringify({...args,path:grant.target},null,2);

@@ -1338,6 +1338,8 @@ tasks:
   - id: DATA-03
     milestone: M02
     title: "受控数据集物化和导出生命周期"
+    # 2026-12-18 Pi 已接入项目 Parquet 双向交换，未复测，原验收状态不变。
+    # 实现见 dlcs/dbfox_data/backend/parquet_exchange.py 和 docs/architecture/data-sql-results.md。
     depends_on: ["DATA-02"]
     local_gates: {DATA-02: [DATA-003-A1, DOC-002-A1]}
     read: ["dlcs/dbfox_data/backend/result_view.py","dlcs/dbfox_data/backend/sql/execution/csv_export.py","dlcs/dbfox.visualization/backend/authored_dataset.py"]
@@ -1387,6 +1389,8 @@ tasks:
   - id: TOOL-03
     milestone: M02
     title: "验收受控本地 Python 数据分析"
+    # 2026-12-18 已接入 Pi 命令级读取、Arrow/Parquet 与独立 uv 环境。原任务验收状态未变。
+    # 新增开发检查见 verification/tests/system/test_pi_program_data.py，范围及限制见 docs/architecture/pi-runtime.md。
     depends_on: ["INT-03"]
     local_gates: {INT-03: [QA-004-A2]}
     read: ["engine/pi_host/workspace.mjs","docs/architecture/local-development-execution.md","engine/tools/builtin/registry.py"]

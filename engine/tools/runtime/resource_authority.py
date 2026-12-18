@@ -38,6 +38,10 @@ def bind_tool_invocation_resources(
     for requirement in tool.execution.required_resources:
         candidates = discovered_by_kind.get(requirement.kind, [])
         explicit = explicit_by_kind.get(requirement.kind, [])
+        if requirement.require_explicit_scope:
+            candidates = [item for item in candidates if item.to_scope_ref() in explicit]
+            if not candidates:
+                raise ToolInputError(f"Select a current {requirement.kind} resource for this run.")
         selector = authorized_input.get(requirement.selector_field) if requirement.selector_field else None
         # The tool's validated input may select several identities of the same kind.
         # Never expand an empty/partial selection or fall back to ambient authority.

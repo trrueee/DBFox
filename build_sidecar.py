@@ -121,6 +121,9 @@ HIDDEN_IMPORTS = [
     "alembic",
     "psycopg2",
     "duckdb",
+    "pyarrow",
+    "pyarrow.ipc",
+    "pyarrow.parquet",
     "openpyxl",
     "openpyxl.reader.excel",
     "defusedxml.ElementTree",
@@ -440,6 +443,7 @@ def build_pyinstaller(python_exe: str) -> Path:
     )
 
     node = stage_pi_runtime(staged_engine)
+    uv_binary = Path(python_exe).with_name("uv.exe" if os.name == "nt" else "uv")
     cmd = [
         python_exe, "-m", "PyInstaller",
         "--onefile",
@@ -451,6 +455,7 @@ def build_pyinstaller(python_exe: str) -> Path:
         "--distpath", str(dist_dir),
         "--workpath", str(work_dir),
         "--add-binary", f"{node}{os.pathsep}engine/pi_host",
+        "--add-binary", f"{uv_binary}{os.pathsep}engine/pi_host/compute",
         "--add-data", f"{staged_engine}{os.pathsep}engine",
         "--add-data", f"{staged_engine.parent / 'dlcs'}{os.pathsep}dlcs",
         "--add-data", f"{ROOT / 'alembic.ini'}{os.pathsep}.",

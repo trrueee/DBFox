@@ -77,13 +77,16 @@ def _merge_type(current: str | None, column_type: str) -> str:
     raise ToolInputError("The query returned mixed or overflowing types. Cast the column explicitly before materializing it.")
 
 
-def capture_schema(description, dialect):
+def capture_schema(description, dialect, *, native_copy=False):
     names = [str(column[0]) for column in description]
     if (not 0 < len(names) <= MAX_DATASET_COLUMNS or len({name.casefold() for name in names}) != len(names)
             or any(not name or len(name) > 256 or "\x00" in name for name in names)):
         raise ToolInputError("Materialization requires 1–128 distinct, named output columns.")
     native = [str(column[1]).upper() if dialect == "duckdb" else None for column in description]
-    if any(value is not None and value not in _DUCKDB_TYPES and not _DECIMAL_TYPE.fullmatch(value)
+    # Python datetime cannot carry nanoseconds. Only permit these types on
+    # paths that keep the entire column inside DuckDB.
+    allowed = _DUCKDB_TYPES | {"TIMESTAMP_NS", "TIMESTAMP_MS", "TIMESTAMP_S"} if native_copy else _DUCKDB_TYPES
+    if any(value is not None and value not in allowed and not _DECIMAL_TYPE.fullmatch(value)
            for value in native):
         raise ToolInputError("The query contains an unsupported DuckDB type. Cast it explicitly before materializing it.")
     return names, native
@@ -120,9 +123,15 @@ def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple
 
 
 @contextmanager
-def snapshot_writer(path: Path, checkpoint: Callable[[], None], *, inputs=()):
+def snapshot_writer(path: Path, checkpoint: Callable[[], None], *, inputs=(), owned_parquet: Path | None = None):
     """Only owner-created files may be attached. Never run query text on this connection."""
     paths = []
+    if owned_parquet is not None:
+        if owned_parquet.parent != path.parent or owned_parquet.is_symlink() or owned_parquet.suffix != ".parquet":
+            raise ValueError("Expected a staged private Parquet file")
+        paths.append(owned_parquet.resolve(strict=True).as_posix())
+    if owned_parquet is not None and inputs:
+        raise ValueError("Cannot combine staged Parquet and attached databases")
     for handle in inputs:
         checkpoint()
         DataStateStore.check_file_dataset(handle)
@@ -151,7 +160,7 @@ def snapshot_writer(path: Path, checkpoint: Callable[[], None], *, inputs=()):
         watcher = Thread(target=interrupt_when_stopped, daemon=True)
         watcher.start()
         try:
-            for i, filename in enumerate(paths[::2]):
+            for i, filename in enumerate(paths[::2] if owned_parquet is None else ()):
                 checkpoint()
                 quoted = filename.replace("'", "''")
                 database.execute(f"ATTACH '{quoted}' AS src{i} (READ_ONLY, TYPE DUCKDB)")

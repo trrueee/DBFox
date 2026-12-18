@@ -18,9 +18,24 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 
 ## 选择计算位置
 
+小规模只读预览可用 `query_data(database_id, sql)`，检查 warnings 和 truncated。需要引用结果、进入审批或保存查询窗口时用 `sql_validate` 和 `sql_execute_readonly`。
+
+工作目录内的普通文件可直接读取。访问受管来源时，在同一次 Pi Shell 调用的可选参数 `data_sources` 中列出确切数据库或已准备数据集 ID。命令及其子程序可多次读取这些来源。用 `dbfox sources` 查看本次授权，用 `dbfox inspect SOURCE TABLE` 或 `dbfox search SOURCE TERM` 查看结构。CLI 可用 ID 或本次授权中唯一的名称。不要输出环境变量。
+
+```python
+import dbfox
+
+with dbfox.query_arrow(source, sql) as reader:
+    for batch in reader:
+        print(batch.num_rows)
+```
+
+Python 也可直接调用 `dbfox.query_file(source, sql, "input.parquet")`。其他语言可以调用 `dbfox query SOURCE --sql-file query.sql --format arrow`，读取二进制 stdout 并检查退出码。PowerShell 中保存文件用 `--output input.parquet`，避免经文本管道传递二进制。上游查询失败时舍弃未完成的批次。程序流保留 SQL 自己的 LIMIT。可用 `dbfox setup` 安装独立的计算环境，已具备所需依赖时无需初始化。
+
 - 一次查询能回答的问题，优先让源库过滤、投影、聚合。直接调用适合已知的一步操作。需要根据返回值决定下一步、逐个比较候选或合并多项检查时，在 Codemode 里写程序。只把必要的标识、统计和例外返回给模型。
 - 同一批数据有多种算法时，先判断是否需要固定输入。结果视图可能重跑 SQL。需要可重复比较时，在授权范围内固定同一窗口，保留版本和捕获时间。跨来源的连接、窗口函数和分组交给 dataset_compose 的 SELECT，避免在 JavaScript 里翻页拼表或把精确金额转成 Number。
-- 需要统计库或自定义算法时，先检查当前环境有无获准的程序执行和数据交付方式。只有明确授权的导出文件才可交给外部程序。可用 Parquet 时，DuckDB 直接查询，Polars 用 scan_parquet，Pandas 用 read_parquet 选列。不要猜测内部路径或把资源 ID 当文件名。没有可用执行环境时说明哪些步骤未执行。导出后核对时区、小数、缺失值和文本编号。
+- 已授权项目目录时，按需搜索 `dataset_exchange`。用 `{"action":"export","database_ids":["<已准备文件或快照 ID>"],"filename":"input.parquet"}` 创建本地副本。导出记录中的行数和 SHA-256 对应该文件，后续重算可核对。不要把资源 ID 当路径。
+- 用 Pi 原生文件工具保存脚本，在经确认的本机命令中按项目相对路径读取。DuckDB 可直接联查多个文件，Polars 可用 `scan_parquet`，Pandas 可用 `read_parquet` 选列。留意时区、小数、缺失值和文本编号。保留普通文件即可。若要把程序产物继续用于受管 SQL，用 `action="import"`、输出文件名和实际输入的 `database_ids` 导入，查询新 ID 的 `main.data`。输入声明不证明程序执行过程。
 
 ## 用代码筛选证据
 

@@ -39,7 +39,7 @@ def respond(run_id: str, prompt_id: str, accepted: bool) -> bool:
         return True
 
 
-def confirm(run_id, host, event):
+def confirm(run_id, host, event, *, cancelled=None):
     prompt = _Prompt(PiConfirmation(id=uuid4().hex, title=event["title"], message=event["message"]))
     with _lock:
         if run_id in _pending:
@@ -48,10 +48,10 @@ def confirm(run_id, host, event):
     try:
         while not prompt.done.wait(0.2):
             host.control.checkpoint()
-            if host.closed.is_set():
+            if host.closed.is_set() or (cancelled and cancelled()):
                 return False
         host.control.checkpoint()
-        return prompt.accepted and not host.closed.is_set()
+        return prompt.accepted and not host.closed.is_set() and not (cancelled and cancelled())
     finally:
         with _lock:
             _pending.pop(run_id, None)

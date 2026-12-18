@@ -62,8 +62,9 @@ DANGEROUS_EXPRESSION_TYPES = (
 def guardrail_check_with_ast(
     sql_str: str,
     dialect: str = "mysql",
+    *, streaming: bool = False,
 ) -> tuple[GuardrailResult, exp.Expression | None]:
-    return _evaluate_guardrail(sql_str, dialect=dialect)
+    return _evaluate_guardrail(sql_str, dialect=dialect, streaming=streaming)
 
 
 def count_statement_delimiters(sql: str) -> int:
@@ -423,6 +424,7 @@ def _append_select_star_warning(
 def _render_bounded_sql(
     expression: exp.Expression,
     *,
+    streaming: bool,
     original_sql: str,
     sqlglot_dialect: str,
     checks: list[GuardrailCheck],
@@ -437,7 +439,7 @@ def _render_bounded_sql(
         or outer_limit_value > MAX_ROWS
         or _outer_limit_can_exceed_row_count(outer_limit)
     )
-    if must_apply_hard_cap:
+    if must_apply_hard_cap and not streaming:
         try:
             safe_expression = safe_expression.limit(MAX_ROWS)
         except Exception as exc:
@@ -518,6 +520,7 @@ def _generated_syntax_checks(safe_sql: str) -> list[GuardrailCheck]:
 def _evaluate_guardrail(
     sql_str: str,
     dialect: str = "mysql",
+    *, streaming: bool = False,
 ) -> tuple[GuardrailResult, exp.Expression | None]:
     sql_str = sql_str.strip()
     preflight_rejection = _preflight_rejection(sql_str)
@@ -555,6 +558,7 @@ def _evaluate_guardrail(
 
     safe_sql, render_rejection = _render_bounded_sql(
         expression,
+        streaming=streaming,
         original_sql=sql_str,
         sqlglot_dialect=sqlglot_dialect,
         checks=checks,

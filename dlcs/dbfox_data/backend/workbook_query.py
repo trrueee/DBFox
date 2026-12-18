@@ -60,6 +60,9 @@ def open_workbook_query(handle: FileDatasetHandle):
 def write_dataset_parquet(handle: FileDatasetHandle, output: Path, sql: str) -> None:
     if output.parent != handle.path.parent or output.exists() or output.is_symlink():
         raise ValueError("Parquet export requires a new owner-controlled output file")
+    journal = handle.path.with_suffix(handle.path.suffix + ".wal")
+    if journal.exists() or journal.is_symlink():
+        raise ValueError("Cannot export a dataset with an unexpected journal")
     DataStateStore.check_file_dataset(handle)
     validate_workbook_query(sql)
     with duckdb.connect(config=MANAGED_DUCKDB_CONFIG) as connection:

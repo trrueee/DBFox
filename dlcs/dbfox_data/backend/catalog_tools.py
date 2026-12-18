@@ -25,7 +25,10 @@ from .catalog_index import tokens as search_tokens
 from .catalog_knowledge import clock, inspected_knowledge, reviewed_keys
 from .catalog_pack import method
 from .connection import DataConnectionBoundary
-from .contracts import DatabaseHandle, FileDatasetHandle
+from .contracts import (
+    ComputeBundleSource, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
+    ParquetExchangeSource, PythonExchangeSource, ResultDatasetSource, TabularFileSource, WorkbookSource,
+)
 from .database_selection import select_database
 from .inventory import InspectedTable
 from .published_window import published_guide
@@ -73,20 +76,48 @@ class _CatalogTool:
         self._connection.cancel(invocation_id)
 
 
+class CatalogToolOverview(CatalogOverviewOutput):
+    dataset: dict[str, Any] | None = None
+
+
+def _dataset_info(handle: FileDatasetHandle) -> dict[str, Any]:
+    source = handle.source
+    info: dict[str, Any] = dict(created_at=handle.created_at, row_count=handle.row_count,
+                                column_count=handle.catalog_table()["columns_count"])
+    if isinstance(source, ComputeBundleSource):
+        info.update(prepared=True, input_ids=[item.resource.id for item in source.inputs])
+        return info
+    info["table"] = "main.data"
+    if isinstance(source, (WorkbookSource, TabularFileSource)):
+        info.update(attachment_id=source.attachment_id, content_sha256=source.content_sha256)
+        if isinstance(source, WorkbookSource):
+            info.update(sheet=source.sheet, header_row=source.header_row)
+    if isinstance(source, ResultDatasetSource):
+        info["result_artifact_id"] = source.result_artifact_id
+    if isinstance(source, (ParquetExchangeSource, PythonExchangeSource)):
+        info.update(verification=source.verification, input_ids=[item.resource.id for item in source.inputs])
+    if isinstance(source, ParquetExchangeSource):
+        info.update(filename=source.filename, parquet_sha256=source.parquet_sha256)
+    if isinstance(source, ComputeResultSource):
+        info["input_ids"] = [item.resource.id for item in source.computation.inputs]
+    return info
+
+
 class CatalogOverviewTool(
     _CatalogTool,
-    BaseTool[DatabaseTargetInput, CatalogOverviewOutput],
+    BaseTool[DatabaseTargetInput, CatalogToolOverview],
 ):
     name = "catalog_overview"
     group = "catalog"
     description = (
         "Return a bounded overview of the selected database catalog, including "
         "resource version, supported source operations, refresh state, revision, "
-        "table count, and schema summaries."
+        "table count, and schema summaries. For saved datasets, see row count, creation time "
+        "and available source references including imported Parquet fingerprints."
     )
     input_model = DatabaseTargetInput
-    output_model = CatalogOverviewOutput
-    version = "2"
+    output_model = CatalogToolOverview
+    version = "3"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -103,9 +134,11 @@ class CatalogOverviewTool(
         self,
         tool_input: DatabaseTargetInput,
         context: ExtensionToolRunContext,
-    ) -> CatalogOverviewOutput:
+    ) -> CatalogToolOverview:
         _ref, handle = select_database(context, tool_input.database_id)
-        return self._workbench.overview(handle)
+        overview = self._workbench.overview(handle)
+        return CatalogToolOverview(**overview.model_dump(),
+                                   dataset=_dataset_info(handle) if isinstance(handle, FileDatasetHandle) else None)
 
     def project_observation(self, *, status, output, artifacts):
         if status != "success":
@@ -113,6 +146,8 @@ class CatalogOverviewTool(
         return ToolObservationProjection(
             summary=f"数据库目录概览已获取，共 {int(output.get('table_count') or 0)} 张表。",
             facts={
+                "database_name": output.get("database_name"),
+                **({"dataset": output["dataset"]} if output.get("dataset") else {}),
                 "database_id": output.get("database_id"),
                 "resource_version": output.get("resource_version"),
                 "dialect": output.get("dialect"),

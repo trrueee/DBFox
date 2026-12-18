@@ -227,7 +227,21 @@ class PythonExchangeSource(BaseModel):
         return sha256(payload.encode()).hexdigest()
 
 
-ManagedDatasetSource = ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource | PythonExchangeSource
+class ParquetExchangeSource(BaseModel):
+    """Explicitly imported bytes. Parentage is declared, not proof of program execution."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=1, max_length=4)
+    workspace: ResourceScopeRef
+    filename: str
+    parquet_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    verification: Literal["external_program_unverified"] = "external_program_unverified"
+
+    def output_version(self, project_id: str, session_id: str) -> str:
+        payload = json_dumps([project_id, session_id, self.model_dump(mode="json")], canonical=True)
+        return sha256(payload.encode()).hexdigest()
+
+
+ManagedDatasetSource = ParquetExchangeSource | ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource | PythonExchangeSource
 FileDatasetSource = WorkbookSource | TabularFileSource | ManagedDatasetSource
 
 
@@ -263,7 +277,7 @@ class FileDatasetHandle(BaseModel):
                  "is_nullable": True, "is_primary_key": False,
                  "comment": (
                      "去重汇总字段" if isinstance(self.source, ReconciledDatasetSource)
-                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource))
+                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource, ParquetExchangeSource))
                      else "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
                      else f"来源字段 {column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"
                  )}

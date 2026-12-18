@@ -1,0 +1,5 @@
+#!/bin/sh
+if [ -z "$DBFOX_PYTHON" ]; then
+  exec uv run --no-project --no-config --python 3.12 python -I "$DBFOX_CLIENT/dbfox.py" "$@"
+fi
+exec "$DBFOX_PYTHON" -I "$DBFOX_CLIENT/dbfox.py" "$@"

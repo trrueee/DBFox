@@ -20,7 +20,7 @@ from dbfox_dlc_api import (
 from .artifact_contracts import SQL_ARTIFACT_TYPE, RESULT_VIEW_ARTIFACT_TYPE, SNAPSHOT_ARTIFACT_TYPE
 from .contracts import (
     ComputeBundleSource, ComputeInputBinding, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
-    ManagedDatasetSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
+    ManagedDatasetSource, ParquetExchangeSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
 )
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
 from .dataset_materialization import capture_schema, publish_dataset, snapshot_writer
@@ -75,7 +75,7 @@ class DatasetSummary(DatasetRef):
 
 class DatasetDescription(DatasetSummary):
     input_versions: tuple[ComputeInputBinding, ...] = ()
-    python_execution: Literal["operator_submitted_unverified"] | None = None
+    python_execution: Literal["operator_submitted_unverified", "external_program_unverified"] | None = None
     sha256: str
 
 
@@ -251,7 +251,7 @@ def _stage_bundle(path, handles, checkpoint):
             checkpoint()
             table = f"src{i}.main.data"
             description = db.execute(f"SELECT * FROM {table} LIMIT 0").description
-            names, types = capture_schema(description, "duckdb")
+            names, types = capture_schema(description, "duckdb", native_copy=True)
             extra = [] if isinstance(parent.source, ManagedDatasetSource) else ["__source_row"]
             if (names != [c.name for c in parent.columns] + extra
                     or types[:len(parent.columns)] != [c.type for c in parent.columns]):
@@ -365,6 +365,11 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
     def __init__(self, store):
         self._store = store
 
+    def workspace_exchange(self):
+        # Constructed only by the product composition root with both owners installed.
+        from .parquet_exchange import DatasetExchangeTool
+        return DatasetExchangeTool(self._store)
+
     def run(self, tool_input: ComposeInput, context: ExtensionToolRunContext) -> ComposeOutput:
         parents = []
         for uid in tool_input.database_ids:
@@ -459,8 +464,9 @@ def compute_operations(store):
             column_count=len(handle.columns), created_at=handle.created_at, sha256=handle.file_sha256,
             has_program=isinstance(handle.source, ComputeResultSource),
             input_versions=(handle.source.computation.inputs if isinstance(handle.source, ComputeResultSource)
-                            else handle.source.inputs if isinstance(handle.source, PythonExchangeSource) else ()),
-            python_execution=handle.source.verification if isinstance(handle.source, PythonExchangeSource) else None,
+                            else handle.source.inputs if isinstance(handle.source, (ParquetExchangeSource, PythonExchangeSource)) else ()),
+            python_execution=(handle.source.verification
+                              if isinstance(handle.source, (PythonExchangeSource, ParquetExchangeSource)) else None),
         )
 
     def program(data, context):

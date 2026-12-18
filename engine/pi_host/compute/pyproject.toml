@@ -1,0 +1,17 @@
+[project]
+name = "dbfox-compute"
+version = "1.0.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "duckdb>=1.5.5,<2",
+  "pyarrow>=25,<27",
+  "polars>=1,<2",
+  "pandas>=2,<4",
+  "numpy>=2,<3",
+  "scipy>=1.14,<2",
+  "openpyxl>=3.1.5,<4",
+  "matplotlib>=3.9,<4",
+]
+
+[tool.uv]
+package = false
