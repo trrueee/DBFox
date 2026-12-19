@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from difflib import SequenceMatcher
+from hashlib import sha256
 import heapq
+import json
 from itertools import groupby
 import re
 import sqlite3
@@ -23,6 +25,75 @@ def compact(text: str) -> str:
     return "".join(_WORDS.findall(fold(text)))
 
 
+def identifier_parts(value: str) -> list[str]:
+    # Split before case-folding, including the last capital of an acronym.
+    value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", value)
+    return _WORDS.findall(fold(value))
+
+
+def _excerpt(text, words):
+    text = " ".join(text.split())
+    if len(text) <= 144:
+        return text
+    normalized = fold(text)
+    anchor = next((normalized.find(w) for w in sorted(words, key=len, reverse=True)
+                   if w in normalized), 0)
+    start = min(len(text) - 144, max(0, anchor - 42))
+    return ("…" if start else "") + text[start:start + 144] + ("…" if start + 144 < len(text) else "")
+
+
+def describe(hit, words, *, column, table_note, estimate=None):
+    """Only enrich the displayed page. No row reads or private knowledge bodies."""
+    if table_note:
+        hit["table_comment"] = _excerpt(table_note, words)
+    if estimate is not None and estimate >= 0:
+        hit["row_count_estimate"] = estimate
+    if column is not None:
+        hit["data_type"] = column["data_type"]
+        hit["nullable"] = bool(column["is_nullable"])
+        if column["is_primary_key"]:
+            hit["primary_key_member"] = True
+        if column.get("is_foreign_key"):
+            hit["foreign_key_member"] = True
+        if column["comment"]:
+            hit["column_comment"] = _excerpt(column["comment"], words)
+
+
+def describe_match(db, database_id, hit, words):
+    row = db.execute("""
+        SELECT t.comment AS table_note, t.row_count_estimate, c.*
+        FROM catalog_tables t LEFT JOIN catalog_columns c ON c.table_id=t.id AND c.column_name=?
+        WHERE t.database_resource_id=? AND t.schema_name=? AND t.table_name=?
+    """, (hit["column_name"], database_id, hit["schema_name"], hit["table_name"])).fetchone()
+    if row is not None:
+        describe(hit, words, column=dict(row) if row["column_name"] else None,
+                 table_note=row["table_note"], estimate=row["row_count_estimate"])
+
+
+def page(query, *, scope, cursor, limit, budget, ranked, enrich):
+    """Keep a contiguous prefix per expression so a byte cut never skips candidates."""
+    def position(n):
+        stamp = json.dumps([scope, query, n], ensure_ascii=False).encode()
+        return f"{n}.{sha256(stamp).hexdigest()}"
+
+    offset = int(cursor.partition(".")[0]) if cursor else 0
+    if cursor and position(offset) != cursor:
+        raise ValueError("Search scope changed")
+    rows = ranked(offset + limit + 1)
+    if offset and len(rows) <= offset:
+        raise ValueError("Invalid search position")
+    visible = []
+    for hit in rows[offset:offset + limit]:
+        enrich(hit)
+        size = len(json.dumps(hit, ensure_ascii=False).encode()) + len(query.encode()) + 32
+        if visible and size > budget:
+            break
+        visible.append(hit)
+        budget -= size
+    end = offset + len(visible)
+    return visible, position(end) if end < len(rows) else None
+
+
 def tokens(query: str, limit: int, *, distinct_tables=False) -> tuple[str, ...]:
     # Keep literal identifiers intact. A Han sentence also contributes adjacent
     # pairs, so an unknown prefix/suffix doesn't erase all lexical evidence.
@@ -30,8 +101,9 @@ def tokens(query: str, limit: int, *, distinct_tables=False) -> tuple[str, ...]:
     words = list(dict.fromkeys(words))
     # A guessed compound such as wind_speed_kph may not exist verbatim.
     # Keep the literal first and avoid flooding candidates with id or units.
-    if distinct_tables and re.fullmatch(r"[a-z]+(?:_[a-z]+)+", fold(query)):
-        words = list(dict.fromkeys([*words, *(part for part in words[0].split("_") if len(part) >= 3)]))
+    if distinct_tables:
+        segments = (part for part in identifier_parts(query) if part.isascii() and len(part) >= 3)
+        words = list(dict.fromkeys([*words, *segments]))
     pairs = (word[i:i+2] for word in words if _HAN.fullmatch(word) for i in range(len(word)-1))
     terms = tuple(dict.fromkeys([*words, *pairs]))
     if len(words) < limit < len(terms):
@@ -114,7 +186,7 @@ def _match(words: tuple[str, ...]) -> str:
 
 
 def _order(item):
-    return -item["score"], item["schema_name"], item["name"], item["type"]
+    return -item["score"], item["schema_name"], item["name"], item["type"], item["table_name"]
 
 
 def _noun_variants(words):
@@ -174,8 +246,10 @@ def rank_objects(rows: Iterable, query: str, words: tuple[str, ...], limit: int,
             qualified = bool(schema) and fold(schema + "." + name) == literal
             literal_hits = {word: weight(word, leaf) for word in words if contains(leaf, word)}
             inflections = {}
-            if variants:
-                segments = _WORDS.findall(fold(re.sub(r"(?<=[a-z])(?=[A-Z])", " ", column or table)))
+            if distinct_tables:
+                segments = identifier_parts(column or table)
+                for word in literal_hits.keys() & set(segments):
+                    literal_hits[word] = max(literal_hits[word], 5)
                 inflections = {word: variant for word, variant in variants.items()
                                if word not in literal_hits and variant in segments}
                 for word, variant in inflections.items():
@@ -231,6 +305,8 @@ def rank_objects(rows: Iterable, query: str, words: tuple[str, ...], limit: int,
                         support[word] = candidate
             item = dict(type="column" if column else "table", schema_name=schema, table_name=table,
                         column_name=column, name=name, score=float(score), reasons=[reason], matched_fields=fields)
+            if len(words) > 1:
+                item["matched_terms"] = [word for word in words if word not in remaining][:8]
             if inflections and not tier:
                 if len(inflections) == len(literal_hits) and not comment_hits:
                     item["reasons"].clear()
@@ -320,7 +396,7 @@ def rank(db, database_id, query, words, limit, *, distinct_tables=False):
             AND catalog_fold(coalesce(d.column_name,t.table_name))=?
             ORDER BY t.schema_name, CASE WHEN d.column_name IS NULL THEN t.table_name
                                    ELSE t.table_name || '.' || d.column_name END,
-                     d.column_name IS NULL LIMIT ?
+                     d.column_name IS NULL, t.table_name LIMIT ?
         """, (expression, database_id, words[0], limit)).fetchall()
         if len(exact) == limit:
             return rank_objects(exact, query, words, limit)

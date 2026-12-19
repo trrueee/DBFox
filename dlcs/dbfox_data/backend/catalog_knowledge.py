@@ -82,6 +82,11 @@ def clock(db, database_id):
                       (database_id,)).fetchone()[0]
 
 
+def search_clock(db, database_id):
+    revision = clock(db, database_id)
+    return (revision, _today() if revision is not None else None)
+
+
 def _fold(text):
     return unicodedata.normalize("NFKC", text).strip().casefold()
 
@@ -498,16 +503,22 @@ def _alias_spans(query):
 def rank_with_aliases(db, database_id, query, rows, limit, alias_score, *, distinct_tables=False):
     """Confirm matches by indexed alias lookup; do not search raw definitions."""
     matches = db.execute("""
-        SELECT t.schema_name,t.table_name,MAX(CAST(json_extract(q.value,'$[1]') AS INTEGER)) AS tier,
-            MAX(length(a.alias)) AS hint_length
+        WITH hits AS (
+        SELECT t.schema_name,t.table_name,CAST(json_extract(q.value,'$[1]') AS INTEGER) AS tier,
+            length(a.alias) AS hint_length, c.term, c.revision, a.alias,
+            ROW_NUMBER() OVER (PARTITION BY t.id ORDER BY json_extract(q.value,'$[1]') DESC,
+                length(a.alias) DESC, c.seq DESC, a.alias) AS position
         FROM json_each(?) q
         JOIN catalog_terms_v1 a ON a.alias=json_extract(q.value,'$[0]')
+        JOIN catalog_claims_v1 c ON c.seq=a.seq AND c.status='confirmed'
         JOIN catalog_tables t ON t.id=a.table_id
         WHERE t.database_resource_id=? AND a.expires>?
         AND (json_extract(q.value,'$[1]')=2 OR EXISTS(
             SELECT 1 FROM catalog_phrase_terms_v1 p
             WHERE p.table_id=a.table_id AND p.seq=a.seq AND p.alias=a.alias))
-        GROUP BY t.id ORDER BY tier DESC, hint_length DESC, t.schema_name,t.table_name LIMIT ?
+        ) SELECT * FROM hits WHERE position=1
+        ORDER BY tier DESC, CASE WHEN tier=2 THEN 0 ELSE min(16,hint_length) END DESC,
+                 schema_name,table_name LIMIT ?
     """, (json.dumps(_alias_spans(query), ensure_ascii=False), database_id, _today(), limit)).fetchall()
     if not matches:
         return rows
@@ -524,7 +535,8 @@ def rank_with_aliases(db, database_id, query, rows, limit, alias_score, *, disti
         item["score"] = max(item["score"], float(score))
         item["reasons"].append("confirmed_alias_hint" if exact else "confirmed_alias_phrase_hint")
         item["matched_fields"].append("catalog_alias")
-    ranked = sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"]))
+        item["confirmed_match"] = {"term": row["term"], "revision": row["revision"], "alias": row["alias"]}
+    ranked = sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"], r["table_name"]))
     if distinct_tables:
         # Alias and column evidence can compete for the same physical relation.
         winners = {}
@@ -533,14 +545,15 @@ def rank_with_aliases(db, database_id, query, rows, limit, alias_score, *, disti
         ranked = list(winners.values())
     return ranked[:limit]
 
-def active_reviews(db, database_id, version, revision, table_id):
+def active_reviews(db, database_id, version, revision, table_id, term=None):
     """Only terms still shared for this exact inventory may participate in discovery."""
     return db.execute(f"""
         SELECT c.* FROM catalog_claims_v1 c WHERE {_MATCH} AND status='confirmed'
+        AND (? IS NULL OR c.term=?)
         AND EXISTS(SELECT 1 FROM catalog_terms_v1 a WHERE a.table_id=c.table_id
             AND a.seq=c.seq AND a.expires>?)
         ORDER BY c.seq DESC LIMIT 5
-    """, (database_id, version, revision, table_id, _today())).fetchall()
+    """, (database_id, version, revision, table_id, term, _fold(term) if term else None, _today())).fetchall()
 
 
 def reviewed_keys(db, database_id, version, revision, table_id):
@@ -556,13 +569,13 @@ def reviewed_keys(db, database_id, version, revision, table_id):
     return keys
 
 
-def inspected_knowledge(store, handle, revision, tables):
+def inspected_knowledge(store, handle, revision, tables, term=None):
     """Recheck the registered shape against live inspection, never against a name alone."""
     if not revision or not tables:
         return None
     with store._connect() as db:
         db.execute("BEGIN")
-        before = clock(db, handle.id)
+        before = search_clock(db, handle.id)
         found = []
         for table in tables:
             row = db.execute("""SELECT id, object_type FROM catalog_tables
@@ -573,7 +586,7 @@ def inspected_knowledge(store, handle, revision, tables):
             scope = _Scope(database_id=handle.id, resource_version=handle.scope_version,
                            catalog_revision=revision, table_id=row["id"])
             _scope(db, scope, handle.project_id)
-            entries = active_reviews(db, handle.id, handle.scope_version, revision, row["id"])
+            entries = active_reviews(db, handle.id, handle.scope_version, revision, row["id"], term)
             if not entries:
                 continue
             columns = db.execute("""SELECT column_name,data_type,is_nullable,is_primary_key
@@ -588,7 +601,7 @@ def inspected_knowledge(store, handle, revision, tables):
         db.commit()
         if found:
             _scope(db, scope, handle.project_id)
-            if before != clock(db, handle.id):
+            if before != search_clock(db, handle.id):
                 raise _error()
             return {"resource_version": handle.scope_version, "catalog_revision": revision,
                     "kind": "user_confirmed_metadata_not_query_evidence",

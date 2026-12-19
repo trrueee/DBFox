@@ -138,3 +138,14 @@ def test_gitlab_hidden_composite_keys(retain_keys):
     print(f"{retain_keys=} eligible={len(expected)} recovered={len(expected & proposed)} "
           f"proposed={len(proposed)} unconfirmed={len(proposed - expected)}")
     assert expected
+
+def test_cross_source_bridge_with_local_parent():
+    members = source("warehouse", "members", ["id"], ["id"])
+    teams = source("crm", "teams", ["id"], ["id"])
+    grain = ["member_id", "team_id"]
+    bridge = source("warehouse", "membership", grain, grain)
+    paths = cross_source_paths([members, teams, bridge])
+    assert len(paths) == 2
+    assert paths[0]["evidence"] == "bridge_primary_key" and not paths[0]["verified"]
+    assert {step["to"][0] for step in paths[0]["steps"]} == {"warehouse", "crm"}
+    assert paths[1]["steps"][0]["to"][0] == "crm"

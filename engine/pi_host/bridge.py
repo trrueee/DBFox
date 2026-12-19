@@ -209,7 +209,8 @@ class PiHarness:
                             any(t.owner_id == "dbfox.data" and t.tool.name == "query_data" for t in self.snapshot.tools))
         if program_data:
             sections.append("Use shell data_sources=[exact database IDs] for read-only program access. "
-                            "dbfox sources, dbfox search SOURCE TERM, dbfox inspect SOURCE TABLE, "
+                            "dbfox sources, dbfox search [SOURCE] TERM, dbfox inspect SOURCE TABLE, "
+                            "dbfox --help for comparing catalogs and browsing tables. "
                             "dbfox query SOURCE --sql-file query.sql --output rows.parquet. "
                             "Python: import dbfox; with dbfox.query_arrow(source, sql) as batches: ... "
                             "Files persist in the project. Never display the command environment.")

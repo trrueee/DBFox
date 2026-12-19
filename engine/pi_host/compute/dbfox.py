@@ -41,12 +41,49 @@ def sources():
     return json.loads(b"".join(_chunks("sources")))
 
 
-def search(source, term):
-    return json.loads(b"".join(_chunks("search", source=source, term=term)))
+def overview(source):
+    return json.loads(b"".join(_chunks("overview", source=source)))
 
 
-def inspect(source, table):
-    return json.loads(b"".join(_chunks("inspect", source=source, term=table)))
+def tables(source, *, name_filter=None, cursor=None):
+    return json.loads(b"".join(_chunks("list", source=source, name_filter=name_filter, cursor=cursor)))
+
+
+def search(source, term, *, cursor=None, distinct_tables=False):
+    return json.loads(b"".join(_chunks("search", source=source, term=term,
+                                       cursor=cursor, distinct_tables=distinct_tables)))
+
+
+def search_sources(term, *, distinct_tables=False):
+    """First page by source, restricted to this shell command's grants."""
+    results = []
+    for source in sources():
+        page = search(source["id"], term, distinct_tables=distinct_tables)
+        results.append({**source, "catalog_revision": page["catalog_revision"],
+                        "needs_refresh": not page["catalog_revision"],
+                        "candidates": page["candidates"], "continuations": page["continuations"]})
+    return results
+
+
+def iter_search(source, term, *, distinct_tables=False):
+    """Yield ranked hits lazily. Changes to the catalog invalidate the traversal."""
+    cursor = None
+    while True:
+        page = search(source, term, cursor=cursor, distinct_tables=distinct_tables)
+        yield from page["candidates"]
+        if not page["continuations"]:
+            return
+        cursor = page["continuations"][0]["cursor"]
+
+
+def discover(sources, terms, *, distinct_tables=False):
+    return json.loads(b"".join(_chunks("discover", sources=sources, terms=terms,
+                                       distinct_tables=distinct_tables)))
+
+
+def inspect(source, table, *, column_terms=None, cursor=None, knowledge_term=None):
+    return json.loads(b"".join(_chunks("inspect", source=source, term=table,
+                                       column_terms=column_terms, cursor=cursor, knowledge_term=knowledge_term)))
 
 
 def _query(source, sql, format):
@@ -122,10 +159,28 @@ def main():
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("sources")
     commands.add_parser("setup", help="Install the separate locked Python environment with uv")
-    for name in ("search", "inspect"):
-        cmd = commands.add_parser(name)
-        cmd.add_argument("source")
-        cmd.add_argument("term")
+    commands.add_parser("overview").add_argument("source")
+    cmd = commands.add_parser("tables")
+    cmd.add_argument("source")
+    cmd.add_argument("--name-filter")
+    cmd.add_argument("--cursor", type=json.loads, help="next_cursor as JSON")
+    cmd = commands.add_parser("search", help="Search one source or all sources granted to this command")
+    cmd.add_argument("source", nargs="?")
+    cmd.add_argument("term")
+    cmd.add_argument("--cursor")
+    cmd.add_argument("--distinct-tables", action="store_true")
+    cmd = commands.add_parser("discover", help="Compare 2-8 selected sources and candidate links")
+    cmd.add_argument("terms", nargs="+")
+    cmd.add_argument("--source", dest="sources", action="append", required=True)
+    cmd.add_argument("--distinct-tables", action="store_true")
+    cmd = commands.add_parser("inspect")
+    cmd.add_argument("source")
+    cmd.add_argument("table")
+    cmd.add_argument("--knowledge-term")
+    cmd.add_argument("--cursor", type=json.loads, help="next_cursor as JSON")
+    fields = cmd.add_mutually_exclusive_group()
+    fields.add_argument("--column", dest="column_terms", action="append")
+    fields.add_argument("--structure-only", dest="column_terms", action="store_const", const=[])
     cmd = commands.add_parser("query")
     cmd.add_argument("source")
     sql = cmd.add_mutually_exclusive_group(required=True)
@@ -143,8 +198,14 @@ def main():
         sys.exit(subprocess.call(["uv", "sync", "--locked", "--inexact", "--no-config", "--project",
                                   str(Path(__file__).resolve().parent)], env=env))
     if args.action != "query":
-        result = sources() if args.action == "sources" else (
-            search(args.source, args.term) if args.action == "search" else inspect(args.source, args.term))
+        handlers = dict(sources=sources, overview=overview, tables=tables, search=search,
+                        discover=discover, inspect=inspect)
+        if args.action == "search" and args.source is None:
+            if args.cursor:
+                parser.error("Specify the source for this cursor.")
+            result = search_sources(args.term, distinct_tables=args.distinct_tables)
+        else:
+            result = handlers[args.action](**{k: v for k, v in vars(args).items() if k != "action"})
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode() + b"\n")
         return
     statement = args.sql if args.sql is not None else (

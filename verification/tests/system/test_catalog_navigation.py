@@ -81,3 +81,19 @@ def test_existing_inventory_retains_metadata_without_inventing_groups(tmp_path):
     assert request.profile.left.columns == ["ref"] and request.profile.right.columns == ["id"]
     profile = validator.model_json_schema()["properties"]["profile"]
     assert profile["type"] == "object" and profile["properties"]["right"]["type"] == "object"
+
+def test_profile_drafts_for_both_sides_of_an_undeclared_bridge(tmp_path):
+    catalog = Catalog(tmp_path, """
+        CREATE TABLE customers(id INTEGER PRIMARY KEY);
+        CREATE TABLE campaigns(id INTEGER PRIMARY KEY);
+        CREATE TABLE x29(customer_id INTEGER, campaign_id INTEGER, PRIMARY KEY(customer_id, campaign_id));
+    """, "customers")
+    result = catalog.call("schema_search", queries=["customers", "campaigns"])
+    assert "sql_validate_input" not in result
+    assert safe_observation_facts(result) == result
+    validator = _data_tool(catalog.registry, "sql_validate").input_model
+    legs = result["edge_profiles"]
+    assert [(item["path_index"], item["step_index"]) for item in legs] == [(0,0), (0,1)]
+    profiles = [validator.model_validate(item["sql_validate_input"]).profile for item in legs]
+    assert {tuple(item.left.columns) for item in profiles} == {("customer_id",), ("campaign_id",)}
+    assert all(p.left.table.endswith("x29") and p.right.columns == ["id"] for p in profiles)

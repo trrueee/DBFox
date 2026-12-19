@@ -140,6 +140,14 @@ class SearchTerms(ToolInputModel):
 
 class SchemaSearchInput(DatabaseTargetInput, SearchTerms):
     limit_per_query: int = Field(default=8, ge=1, le=20)
+    cursor: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,17}\.[0-9a-f]{64}$",
+        description="Continue one query with its exact cursor, same database and distinct_tables setting.")
+
+    @model_validator(mode="after")
+    def single_continuation(self):
+        if self.cursor and len(self.queries) != 1:
+            raise ValueError("Continue one search expression at a time.")
+        return self
 
 
 class SchemaDiscoverInput(SearchTerms):
@@ -176,6 +184,7 @@ class SchemaSearchOutput(ToolOutputModel):
     hints: list[str] = Field(default_factory=list)
     unmatched_queries: list[str] = Field(default_factory=list)
     searches: list[SearchResultSet]
+    continuations: list[JsonObject] = Field(default_factory=list)
     candidates: list[JsonObject]
     returned_count: int = Field(ge=0)
     catalog_revision: int = Field(ge=0)
@@ -188,6 +197,12 @@ class InspectionCursor(ToolInputModel):
 
 
 class SchemaInspectInput(DatabaseTargetInput):
+    knowledge_term: str | None = Field(default=None, min_length=1, max_length=64,
+        description="Exact confirmed_match.term to retrieve on a table, including older active definitions.")
+    column_terms: list[Identifier] | None = Field(default=None, max_length=32, description=(
+        "Optional literal fragments of column names, comments or types. Match any, keep keys and relationships. "
+        "Use [] for structure without column details. Omit to read all columns."
+    ))
     cursor: InspectionCursor | None = Field(
         default=None, description="Continue one table using its exact next_cursor. Use only that table in targets."
     )
@@ -214,6 +229,7 @@ class SchemaInspectInput(DatabaseTargetInput):
 
 
 class SchemaInspection(ToolOutputModel):
+    column_scope: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     section_counts: dict[str, int] | None = Field(default=None, exclude_if=lambda value: value is None)
     next_cursor: InspectionCursor | None = Field(default=None, exclude_if=lambda value: value is None)
     target: str

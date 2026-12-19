@@ -21,8 +21,8 @@ from dbfox_dlc_api import (
 )
 
 from .catalog_graph import cross_source_paths
-from .catalog_index import tokens as search_tokens
-from .catalog_knowledge import clock, inspected_knowledge, reviewed_keys
+from .catalog_index import compact, fold, tokens as search_tokens
+from .catalog_knowledge import inspected_knowledge, reviewed_keys, search_clock
 from .catalog_pack import method
 from .connection import DataConnectionBoundary
 from .contracts import (
@@ -276,13 +276,14 @@ class SchemaSearchTool(
     name = "schema_search"
     group = "catalog"
     description = (
-        "Find tables, columns and connecting paths by names, comments and reviewed aliases. "
-        "Combine co-occurring fields in a query, separate independent concepts. Links are hypotheses. "
+        "Search names, comments and shared aliases for tables, columns and paths. "
+        "For more hits repeat one expression from queries[query_index] with its cursor. "
+        "Combine co-occurring fields in a query, separate independent concepts. "
         "Measure key multiplicity with sql_validate(profile) then sql_execute_readonly before joining."
     )
     input_model = SchemaSearchInput
     output_model = SchemaSearchOutput
-    version = "6"
+    version = "7"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -308,11 +309,12 @@ class SchemaSearchTool(
                 handle.id,
                 queries,
                 tool_input.limit_per_query,
+                cursor=tool_input.cursor,
                 distinct_tables=tool_input.distinct_tables,
                 expected_resource_version=handle.scope_version,
             )
         except ValueError as exc:
-            raise ToolInputError("Catalog or database version changed; refresh the scope.") from exc
+            raise ToolInputError("Search scope changed or cursor is invalid. Repeat the search without cursor.") from exc
         searches: list[SearchResultSet] = []
         candidates: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         for (query, tokens), results in zip(queries, batches, strict=True):
@@ -339,6 +341,11 @@ class SchemaSearchTool(
                     candidates[key] = candidate
                 else:
                     candidate["matched_queries"].append(query)
+                    if item.get("confirmed_match"):
+                        candidate["confirmed_match"] = item["confirmed_match"]
+                    if item.get("matched_terms"):
+                        candidate["matched_terms"] = list(dict.fromkeys(
+                            [*candidate.get("matched_terms", []), *item["matched_terms"]]))[:8]
                     if item.get("term_variants"):
                         candidate["term_variants"] = {**candidate.get("term_variants", {}), **item["term_variants"]}
                     for field in ("matched_fields", "reasons"):
@@ -372,38 +379,58 @@ class SchemaSearchTool(
         facts = {
             **_scope(output),
             "returned_count": len(candidates),
-            **{key: output[key] for key in ("table_context", "join_paths", "hints", "unmatched_queries")
+            **{key: output[key] for key in ("table_context", "join_paths", "hints", "unmatched_queries", "continuations")
                if output.get(key)},
         }
         paths = output.get("join_paths") or []
-        if len(paths) == 1 and len(paths[0]["steps"]) == 1 and len(output["searches"]) > 1:
-            step = paths[0]["steps"][0]
-            profile = {
-                side: {"table": ".".join(filter(None, step[end])),
-                       "columns": [pair[i] for pair in step["columns"]]}
-                for i, (side, end) in enumerate((("left", "from"), ("right", "to")))
-            }
-            try:
-                draft = SqlValidateInput.model_validate({"database_id": output["database_id"], "profile": profile})
-            except ValidationError:
-                pass  # A wide or unaddressable constraint cannot be profiled as a partial key.
-            else:
-                facts["sql_validate_input"] = draft.model_dump(mode="json", exclude_defaults=True)
+        if paths:
+            facts["relationship_scope"] = "verified refers to declared constraints only. No row or business checks."
+        if paths and len(output["searches"]) > 1:
+            drafts = []
+            for index, path in enumerate(paths):
+                for leg, step in enumerate(path["steps"]):
+                    # Dotted identifiers cannot be faithfully flattened into the profile contract.
+                    if any("." in part for end in ("from", "to") for part in step[end]):
+                        continue
+                    profile = {
+                        side: {"table": ".".join(filter(None, step[end])),
+                               "columns": [pair[i] for pair in step["columns"]]}
+                        for i, (side, end) in enumerate((("left", "from"), ("right", "to")))
+                    }
+                    try:
+                        draft = SqlValidateInput.model_validate({"database_id": output["database_id"], "profile": profile})
+                    except ValidationError:
+                        continue  # Never suggest a partial composite key.
+                    proposal = {"path_index": index, "step_index": leg,
+                                "sql_validate_input": draft.model_dump(mode="json", exclude_defaults=True)}
+                    if len(_encoded([*drafts, proposal])) <= 4800:
+                        drafts.append(proposal)
+            if drafts:
+                if len(paths) == 1 and len(paths[0]["steps"]) == 1:
+                    facts["sql_validate_input"] = drafts[0]["sql_validate_input"]
+                else:
+                    facts["edge_profiles"] = drafts
                 facts["hints"] = [*facts.get("hints", []),
-                    "To measure this candidate, call sql_validate with sql_validate_input, then "
-                    "sql_execute_readonly with its validation_artifact_id. No counts have been measured yet."]
+                    "Each sql_validate_input measures only one edge. Path and step indexes are zero-based. "
+                    "Use sql_validate then sql_execute_readonly with its validation_artifact_id. "
+                    "Coverage and fanout do not prove business roles or whole-path grain."]
         # Preserve each query's actual leader even when a merged score came from a different intent.
         leaders = {(hit["schema_name"], hit["name"], hit["type"])
                    for group in output["searches"] for hit in group["results"][:1]}
         selected = []
+        omitted = set()
         remaining = 30_000 - len(_encoded(facts))
         for candidate in sorted(candidates, key=lambda c: (c["schema_name"], c["name"], c["type"]) not in leaders):
             size = len(_encoded(candidate)) + 1
             if size <= remaining:
                 selected.append(candidate)
                 remaining -= size
-            if len(selected) == 20:
-                break
+            else:
+                omitted.update(candidate["matched_queries"])
+        if omitted:
+            repeat = [i for i, group in enumerate(output["searches"]) if group["query"] in omitted]
+            facts["repeat_in_schema_search"] = repeat
+            facts["continuations"] = [p for p in facts.get("continuations", []) if p["query_index"] not in repeat]
         return ToolObservationProjection(
             summary=f"数据库对象搜索完成，得到 {len(candidates)} 个候选项。",
             facts={
@@ -425,7 +452,7 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
     )
     input_model = SchemaDiscoverInput
     output_model = SchemaDiscoverOutput
-    version = "2"
+    version = "3"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe", capabilities=("filesystem_read",), concurrency="parallel_safe",
@@ -441,7 +468,7 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
         tables, sources = [], []
         matched = set()
         # Reserve space for links and give each source an independent share of the observation.
-        budget = (26_000 - 2 * len(_encoded(tool_input.queries))) // len(selected)
+        budget = (25_000 - 2 * len(_encoded(tool_input.queries))) // len(selected)
         with self._store._connect() as db:
             def stamp(ref, handle):
                 if ref.version != handle.scope_version or ref.id != handle.id:
@@ -450,14 +477,14 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
                     if self._store.get_file_dataset(ref.id) != handle:
                         raise ToolInputError("Prepared dataset changed during discovery.")
                     return 1, None
-                return current_catalog_revision(db, ref.id, ref.version), clock(db, ref.id)
+                return current_catalog_revision(db, ref.id, ref.version), search_clock(db, ref.id)
 
             try:
                 before = [stamp(*pair) for pair in selected]
                 for (ref, handle), (revision, _) in zip(selected, before, strict=True):
                     if context.is_cancelled():
                         raise ToolInputError("Discovery cancelled.")
-                    current, batches, _ = self._store.search_catalog(
+                    current, batches, page = self._store.search_catalog(
                         ref.id, queries, 4, expected_resource_version=ref.version, include_neighborhood=False,
                         distinct_tables=tool_input.distinct_tables,
                     )
@@ -465,22 +492,31 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
                         raise ValueError("Catalog changed")
                     hits: list[dict] = []
                     source = dict(database_id=ref.id, resource_version=ref.version, catalog_revision=current,
-                                  dialect=handle.dialect, matches=hits, truncated=False)
+                                  dialect=handle.dialect, matches=hits, truncated=bool(page.get("continuations")))
+                    # Reserve cursor bytes before spending this source's share on matches.
+                    if page.get("continuations"):
+                        source["continuations"] = page["continuations"]
+                    if not current:
+                        source["needs_refresh"] = True
                     sources.append(source)
+                    omitted = set()
                     local: dict[tuple[str, str], dict[str, str | None]] = {}
                     for group in zip_longest(*batches):
                         for index, hit in enumerate(group):
                             if hit is None:
                                 continue
                             matched.add(index)
+                            if index in omitted:
+                                continue
                             schema, name = hit["schema_name"], hit["table_name"]
                             key = schema, name
                             if key not in local:
                                 if len(local) >= min(6, 24 // len(selected)):
                                     source["truncated"] = True
+                                    omitted.add(index)
                                     continue
                                 table, columns = self._store.resolve_catalog_table(
-                                    ref.id, ".".join(filter(None, key)), expected_resource_version=ref.version,
+                                    ref.id, name, exact_schema=schema, expected_resource_version=ref.version,
                                 )
                                 local[key] = {c["column_name"]: c["data_type"] for c in columns}
                                 reviews = reviewed_keys(db, ref.id, ref.version, revision, table["id"])
@@ -488,6 +524,12 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
                                                    columns=columns, reviewed_keys=reviews))
                             column = hit.get("column_name")
                             entry = dict(query=index, schema_name=schema, table_name=name, reasons=hit["reasons"])
+                            for field in ("confirmed_match", "matched_terms", "primary_key_member",
+                                          "foreign_key_member", "captured_rows", "row_count_estimate"):
+                                if field in hit:
+                                    entry[field] = hit[field]
+                            if note := hit.get("column_comment" if column else "table_comment"):
+                                entry["comment"] = note
                             if hit.get("term_variants"):
                                 entry["term_variants"] = hit["term_variants"]
                             if column:
@@ -498,6 +540,16 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
                             if len(_encoded(source)) > budget:
                                 hits.pop()
                                 source["truncated"] = True
+                                omitted.add(index)
+                    # A compact comparison can omit even a first-page row. A
+                    # continuation past it would silently skip that candidate.
+                    if omitted:
+                        source["repeat_in_schema_search"] = sorted(omitted)
+                    more = [p for p in page.get("continuations", []) if p["query_index"] not in omitted]
+                    if more:
+                        source["continuations"] = more
+                    else:
+                        source.pop("continuations", None)
                 paths = cross_source_paths(tables)
                 db.execute("BEGIN")
                 if [stamp(*pair) for pair in selected] != before:
@@ -516,16 +568,35 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
 
 
 def _inspection_page(item: SchemaInspection, scope: dict, cursor: InspectionCursor | None,
-                     budget: int) -> SchemaInspection:
+                     budget: int, terms: list[str] | None = None) -> SchemaInspection:
     """Page after checking knowledge against the complete live shape, before runtime size checks."""
-    if cursor is None and len(item.model_dump_json().encode()) <= budget:
+    if terms is None and cursor is None and len(item.model_dump_json().encode()) <= budget:
         return item
     table = item.details
     if not isinstance(table, InspectedTable):
+        if terms is not None:
+            raise ToolInputError("Use column_terms on a table, not an individual column.")
         if cursor:
             raise ToolInputError("Inspection cursor requires a table.")
         return item
-    digest = hashlib.sha256(_encoded(scope) + item.model_dump_json().encode()).hexdigest()
+    digest = hashlib.sha256(_encoded([scope, terms]) + item.model_dump_json().encode()).hexdigest()
+    if terms is not None:
+        needles = [(fold(word.strip()), compact(word)) for word in terms]
+        if any(not text for text, _ in needles):
+            raise ToolInputError("Column terms must not be blank.")
+
+        def relevant(column):
+            name = compact(column.name)
+            fields = [fold(v) for v in (column.name, column.type, column.comment or "")]
+            return any((key and key in name) or any(text in field for field in fields)
+                       for text, key in needles)
+
+        columns = [c for c in table.columns if relevant(c)] if needles else []
+        selection = dict(total=len(table.columns), matched=len(columns), terms=terms)
+        table = table.model_copy(update={"columns": columns})
+        item = item.model_copy(update={"details": table, "column_scope": selection})
+        if cursor is None and len(item.model_dump_json().encode()) <= budget:
+            return item
     sections = ("primary_key", "columns", "foreign_keys_out", "foreign_keys_in", "indexes")
     counts = {key: len(getattr(table, key)) for key in sections}
     if cursor and (cursor.fingerprint != digest or cursor.offset >= counts[cursor.section]):
@@ -562,12 +633,12 @@ class SchemaInspectTool(
     group = "catalog"
     description = (
         "Live-inspect one to five authorized database tables or columns, including "
-        "keys, indexes, and relationships. For paged tables section_counts describes the full shape. "
+        "keys, indexes, and relationships. Narrow wide tables using column_terms. "
         "Continue with one target and its next_cursor before assuming a field or constraint is absent."
     )
     input_model = SchemaInspectInput
     output_model = SchemaInspectOutput
-    version = "5"
+    version = "6"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -605,7 +676,8 @@ class SchemaInspectTool(
                 guide = published_guide(self._store, handle, tables)
                 if guide is not None:
                     extra["published_guide"] = guide
-                notes = inspected_knowledge(self._store, handle, output.catalog_revision, tables)
+                notes = inspected_knowledge(self._store, handle, output.catalog_revision, tables,
+                                            tool_input.knowledge_term)
                 if notes is not None:
                     extra["catalog_knowledge"] = notes
             if tool_input.method:
@@ -619,7 +691,8 @@ class SchemaInspectTool(
                     del extra[key]
                     omitted.append(key)
             budget = (30_000 - len(_encoded(extra))) // len(output.inspections)
-            pages = [_inspection_page(item, scope, tool_input.cursor, budget) for item in output.inspections]
+            pages = [_inspection_page(item, scope, tool_input.cursor, budget, tool_input.column_terms)
+                     for item in output.inspections]
             return output.model_copy(update={**extra, "inspections": pages, "omitted_context": omitted})
         except ToolInputError:
             raise

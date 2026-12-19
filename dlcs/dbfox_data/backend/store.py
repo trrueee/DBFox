@@ -825,13 +825,14 @@ class DataStateStore:
         name: str,
         *,
         expected_resource_version: str | None = None,
+        exact_schema: str | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
         workbook = self.get_file_dataset(database_id)
         if workbook is not None:
-            if name not in ("data", "main.data"):
+            if name not in ("data", "main.data") or exact_schema not in (None, "main"):
                 raise KeyError("Table is unavailable in this workbook dataset")
             return workbook.catalog_table(), workbook.catalog_columns()
-        normalized = name.strip()
+        normalized = name if exact_schema is not None else name.strip()
         if not normalized or "\x00" in normalized:
             raise ValueError("A valid catalog table name is required")
         with self._connect() as connection:
@@ -848,13 +849,14 @@ class DataStateStore:
                           AND (? IS NULL OR d.catalog_source_version = ?)
                    )
                    AND (
-                       table_name = ?
-                       OR schema_name || '.' || table_name = ?
+                       (? IS NOT NULL AND schema_name = ? AND table_name = ?)
+                       OR (? IS NULL AND (table_name = ? OR schema_name || '.' || table_name = ?))
                    )
                  ORDER BY schema_name, table_name, id
                  LIMIT 2
                 """,
-                (database_id, expected_resource_version, expected_resource_version, normalized, normalized),
+                (database_id, expected_resource_version, expected_resource_version,
+                 exact_schema, exact_schema, normalized, exact_schema, normalized, normalized),
             ).fetchall()
             if len(rows) > 1:
                 raise ValueError(
@@ -952,8 +954,20 @@ class DataStateStore:
         expected_resource_version: str,
         include_neighborhood: bool = True,
         distinct_tables: bool = False,
+        cursor: str | None = None,
     ) -> tuple[int, list[list[dict[str, Any]]], dict[str, Any]]:
         """Search the whole batch against one authorized revision, not one per term."""
+        batches, continuations = [], []
+
+        def collect(query, revision, epoch, ranked, enrich):
+            hits, more = catalog_index.page(
+                query, scope=(database_id, expected_resource_version, revision, epoch, distinct_tables),
+                cursor=cursor, limit=limit, budget=16_000 // len(queries), ranked=ranked, enrich=enrich,
+            )
+            if more:
+                continuations.append({"query_index": len(batches), "cursor": more})
+            batches.append(hits)
+
         workbook = self.get_file_dataset(database_id)
         if workbook is not None:
             if workbook.scope_version != expected_resource_version:
@@ -961,37 +975,53 @@ class DataStateStore:
             rows: list[tuple[str, str, str | None, str, str | None]] = [
                 ("main", "data", None, workbook.display_name, None)
             ]
-            rows.extend(("main", "data", str(c["column_name"]), str(c["comment"]), workbook.display_name)
-                        for c in workbook.catalog_columns())
-            batches = [catalog_index.rank_objects(rows, q, words, limit, distinct_tables=distinct_tables)
-                       for q, words in queries]
-            return 1, batches, {}
+            columns = {str(c["column_name"]): c for c in workbook.catalog_columns()}
+            rows.extend(("main", "data", name, str(c["comment"]), workbook.display_name)
+                        for name, c in columns.items())
+            for query, words in queries:
+                collect(query, 1, None,
+                        lambda n: catalog_index.rank_objects(rows, query, words, n, distinct_tables=distinct_tables),
+                        lambda hit: catalog_index.describe(hit, words, column=columns.get(hit["column_name"]),
+                                                           table_note=workbook.display_name))
+                for hit in batches[-1]:
+                    hit["captured_rows"] = workbook.row_count
+            return 1, batches, {"continuations": continuations}
 
         with self._connect() as connection:
             connection.execute("BEGIN")
             current = current_catalog_revision(connection, database_id, expected_resource_version)
             if not current:
-                return 0, [[] for _ in queries], {}
-            epoch = catalog_knowledge.clock(connection, database_id)
-            batches = []
+                if cursor:
+                    raise ValueError("Catalog no longer available")
+                return 0, [[] for _ in queries], {"hints": ["Catalog not ready. Use catalog_refresh before search."]}
+            epoch = catalog_knowledge.search_clock(connection, database_id)
             for query, tokens in queries:
-                results = self._rank_catalog(connection, database_id, query, tokens, limit,
-                                             distinct_tables=distinct_tables)
-                if epoch is not None:
-                    # Confirmed aliases outrank normalized names, not exact physical names.
-                    results = catalog_knowledge.rank_with_aliases(
-                        connection, database_id, query, results, limit, 3 * catalog_index.STRIDE,
-                        distinct_tables=distinct_tables,
-                    )
-                batches.append(results)
+                def ranked(n):
+                    results = self._rank_catalog(connection, database_id, query, tokens, n,
+                                                 distinct_tables=distinct_tables)
+                    if epoch[0] is not None:
+                        results = catalog_knowledge.rank_with_aliases(
+                            connection, database_id, query, results, n, 3 * catalog_index.STRIDE,
+                            distinct_tables=distinct_tables,
+                        )
+                    return results
+
+                collect(query, current, epoch, ranked,
+                        lambda hit: catalog_index.describe_match(connection, database_id, hit, tokens))
             # Give each query an anchor before expanding a popular term.
             anchors = [item for group in zip_longest(*batches)
                        for item in group if item is not None]
-            graph = catalog_graph.neighborhood(connection, database_id, anchors) if anchors and include_neighborhood else {}
+            graph = {}
+            if anchors and include_neighborhood:
+                graph = catalog_graph.neighborhood(
+                    connection, database_id, anchors,
+                    knowledge_scope=(expected_resource_version, current) if epoch[0] is not None else None,
+                )
+            graph["continuations"] = continuations
             connection.commit()
             # A refresh or rebind may have committed while we read a WAL snapshot.
             if (current_catalog_revision(connection, database_id, expected_resource_version) != current
-                    or epoch != catalog_knowledge.clock(connection, database_id)):
+                    or epoch != catalog_knowledge.search_clock(connection, database_id)):
                 raise ValueError("Catalog changed during search")
             return current, batches, graph
 

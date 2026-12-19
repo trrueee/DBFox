@@ -54,6 +54,16 @@ profile 与 sql 二选一。键名必须精确解析到当前目录。复用已�
 
 **升级。** Data 自有 state.sqlite3 从版本 6 升至 7，事务内重建外键表并保留旧列对。[SQLAlchemy Inspector](https://docs.sqlalchemy.org/en/20/core/reflection.html) 的外键序号仅在本次反射的引用表内有效。旧记录没有分组，检索提示刷新后恢复路径，不猜测组合。刷新会按原合同改变目录修订并使旧知识待复核。升级前应保留一致备份，旧版无法打开版本 7。回滚需恢复升级前的状态库。索引随目录替换而更新，不写源库。复验见[实际数据对照](../quality/data-discovery.md)和[升级与分页回归](../../verification/tests/system/test_catalog_navigation.py)。
 
+### 从检索命中继续探索
+
+沿用本地 FTS5 和原文复核。按表探索时拆分蛇形、驼峰和缩写标识符。命中页补充相关注释片段、字段类型、可空性、键成员和命中依据。`row_count_estimate` 是目录估计，`captured_rows` 是文件捕获行数。检索不会启动业务数据扫描。已有解释参与别名匹配，`confirmed_match` 只给出命中的术语、修订和别名。可把术语传给 `schema_inspect.knowledge_term`，按实时结构核对共享定义和适用范围。
+
+单次检索按表达式保留连续的一页。`continuations` 中的 `query_index` 从零开始，取原表达式单独调用 `schema_search`，保持来源和 `distinct_tables` 相同。`repeat_in_schema_search` 列出摘要未展示完整的表达式，需单独从头查。游标绑定资源版本、目录修订、检索参数和知识变化，不能充当授权。深分页会重新计算更长的排名前缀，已知对象可直接检查。
+
+宽表可用 `column_terms` 按列名、注释或类型任选匹配，空数组省略列明细并保留键与关系。`column_scope` 给出总列数、匹配数和条件。续读时沿用条件，指纹覆盖完整结构。筛选展示不会改变知识校验范围。
+
+关系提示借鉴 [RAT-SQL 的结构关联表示](https://aclanthology.org/2020.acl-main.677/)，对候选表保留边方向和成组键列。缺少声明时可按完整主键寻找潜在桥表，或从列名、短注释和共享定义的键角色寻找候选。同库和跨库都保留 `reviewed_key_roles` 的术语版本以及单位、时间或粒度差异。只有声明外键标为 verified。路径是局部摘要，缩小候选范围或实时检查相邻表可以继续探索。多步路径的 `edge_profiles` 可按零基路径和步骤索引使用，逐边验证无法证明整条路径的业务粒度。
+
 ### 跨来源发现和后续认知
 
 Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/skills/data-exploration/SKILL.md)。Skill 通过已有 [Pi Skills](https://docs.pi.dev/latest/skills) 目录发布，内容适用于数据库、附件和数据集。通用方法包括限定列检查、按目标续读、冲突消解和组合统计。数据库操作仍由各自的工具决定授权和执行范围。程序示例在 Codemode 内复用 Pi 提供的工具，Python 仍通过已授权工作目录和有类型的数据交换进入分析。
@@ -142,11 +152,18 @@ Snapshot v2 在 Data 的会话文件索引中记录数据集 ID、列类型、�
 
 ```sh
 dbfox sources
+dbfox overview SOURCE
+dbfox tables SOURCE --name-filter order
+dbfox search "客户 订单" --distinct-tables
 dbfox search SOURCE "客户 订单"
-dbfox inspect SOURCE orders
+dbfox discover "客户" "付款" --source SOURCE --source OTHER
+dbfox inspect SOURCE orders --structure-only
+dbfox inspect SOURCE orders --column amount --column 金额
 dbfox query SOURCE --sql-file analysis.sql --output orders.parquet
 dbfox query SOURCE --sql-file - --format arrow
 ```
+
+省略来源时 search 逐个返回本次命令获授权来源的首屏。指定来源后可用 `--cursor` 续读。tables 和 inspect 的游标是 JSON 对象，search 的游标是字符串。Python 可用 `dbfox.search_sources(term)`、`dbfox.iter_search(source, term)` 和 `dbfox.discover(sources, terms)`。程序调用已注册的目录工具，同样受命令授权约束。
 
 最后一条从标准输入读取 UTF-8 SQL，向标准输出交付二进制。调用方必须检查退出码。Windows PowerShell 直接用文件参数避免文本重编码。输出只创建新文件，同目录暂存完成后通过硬链接发布。也可以在 [Python 客户端](../../engine/pi_host/compute/dbfox.py) 中用 `with dbfox.query_arrow(source, sql) as reader` 按批消费，或用 `dbfox.query_file(source, sql, path)` 保存。
 

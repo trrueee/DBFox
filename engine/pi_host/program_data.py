@@ -12,6 +12,8 @@ from threading import Event, Thread
 from time import monotonic
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from engine.agent.resource_refs import resource_refs_for_run
 from engine.agent.repositories.run import RunRepository
 from engine.errors import ToolInputError
@@ -96,6 +98,8 @@ class _Request(socketserver.StreamRequestHandler):
             reason = "Query failed or a column changed type. Check schema and use explicit casts."
             if isinstance(exc, ToolInputError):
                 reason = str(exc)
+            elif isinstance(exc, ValidationError):
+                reason = "Invalid metadata request. Check terms, cursor and source count."
             elif isinstance(exc, TimeoutError):
                 reason = "Database timeout. No complete result was delivered."
             with suppress(OSError):
@@ -175,6 +179,13 @@ class ProgramData:
             self.server.server_close()
             self.server = None
 
+    def _source(self, key):
+        matches = ([self.selected[key]] if key in self.selected else
+                   [d for d in self.selected.values() if key == d.name])
+        if len(matches) != 1:
+            raise ToolInputError("Choose a unique source ID from dbfox sources.")
+        return matches[0].to_scope_ref()
+
     def read(self, request, sink, invocation, cancelled):
         self.check()
         action = request["action"]
@@ -182,31 +193,43 @@ class ProgramData:
             sink.write(json.dumps([dict(id=d.id, name=d.name, version=d.version)
                                    for d in self.selected.values()], ensure_ascii=False).encode())
             return
-        key = request["source"]
-        matches = ([self.selected[key]] if key in self.selected else
-                   [d for d in self.selected.values() if key == d.name])
-        if len(matches) != 1:
-            raise ToolInputError("Choose a unique source ID from dbfox sources.")
-        ref = matches[0].to_scope_ref()
-        handle = self.resolvers[DATABASE](ref)
 
         def stopped():
             # Called from SQLite's VM progress callback. The monitor owns
             # database-backed run and resource checks, including during backpressure.
             return cancelled.is_set() or self.stopped.is_set() or self.host.closed.is_set()
 
-        if action in ("inspect", "search"):
-            tool = self.tools["schema_" + action]
-            args = {"queries": [request["term"]]} if action == "search" else {"targets": [request["term"]]}
+        if action in ("inspect", "search", "discover", "list", "overview"):
+            tool = self.tools["catalog_overview" if action == "overview" else "schema_" + action]
+            if action == "discover":
+                refs = tuple(self._source(key) for key in request["sources"])
+                args = dict(database_ids=[r.id for r in refs], queries=request["terms"],
+                            distinct_tables=request.get("distinct_tables", False))
+            else:
+                refs = (self._source(request["source"]),)
+                args = dict(database_id=refs[0].id)
+                if action == "search":
+                    args.update(queries=[request["term"]], distinct_tables=request.get("distinct_tables", False))
+                elif action == "inspect":
+                    args.update(targets=[request["term"]], column_terms=request.get("column_terms"),
+                                knowledge_term=request.get("knowledge_term"))
+                elif action == "list":
+                    args.update(name_filter=request.get("name_filter"))
+                if request.get("cursor") is not None:
+                    args["cursor"] = request["cursor"]
+            inputs = tool.input_model(**args)
             ctx = ToolRunContext(invocation_id=invocation, idempotency_key=invocation,
-                                 scope_refs=(ref,), resolved_resources={ref.canonical(): handle},
+                                 scope_refs=refs, resolved_resources={
+                                     r.canonical(): self.resolvers[DATABASE](r) for r in refs},
                                  cancellation_probe=stopped)
-            result = tool.run(tool.input_model(database_id=ref.id, **args), ctx)
+            result = tool.run(inputs, ctx)
             self.check()
             sink.write(result.model_dump_json().encode())
             return
         if action != "query" or request["format"] not in ("arrow", "parquet"):
             raise ToolInputError("Expected an Arrow or Parquet query.")
+        ref = self._source(request["source"])
+        handle = self.resolvers[DATABASE](ref)
 
         def approve(sql):
             accepted = confirm(self.run_id, self.host, {
