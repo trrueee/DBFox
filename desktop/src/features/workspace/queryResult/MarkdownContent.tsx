@@ -1,8 +1,9 @@
 import ReactMarkdown from "react-markdown";
 import type { Components, ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import remarkMath from "remark-math";
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Portal as TooltipPortal } from "@radix-ui/react-tooltip";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../../../components/ui/tooltip";
 import { remarkDbfoxCitations } from "./remarkDbfoxCitations";
@@ -11,6 +12,7 @@ import "./MarkdownContent.css";
 import { artifactKind, ResourceIcon } from "../../../components/resources/resourcePresentation";
 import type { ConversationArtifact } from "../../../types/conversation";
 import { MAX_SURFACE_TEXT } from "../../generatedUi/protocol";
+import { readBlock, type Block } from "../../generatedUi/fence";
 import { openBrowserTab } from "../../browser/openBrowserTab";
 
 const BASE_MARKDOWN_COMPONENTS: Components = {
@@ -23,12 +25,29 @@ const BASE_MARKDOWN_COMPONENTS: Components = {
   li: ({ children }) => <li className="hifi-md-li">{children}</li>,
   strong: ({ children }) => <strong className="hifi-md-strong">{children}</strong>,
   em: ({ children }) => <em className="hifi-md-em">{children}</em>,
-  code: ({ children }) => <code className="hifi-md-code">{children}</code>,
+  code: ({ children, className }) => className?.split(" ").includes("language-math") && typeof children === "string"
+    ? <Formula text={children} /> : <code className="hifi-md-code">{children}</code>,
   pre: MarkdownPre,
   blockquote: ({ children }) => <blockquote className="hifi-md-quote">{children}</blockquote>,
   table: ({ children }) => <div className="hifi-md-table-wrap"><table className="hifi-md-table">{children}</table></div>,
   img: () => null,
 };
+
+function Formula({ text }: { text: string }) {
+  const target = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const el = target.current;
+    if (!el) return;
+    let active = true;
+    el.textContent = text;
+    void import("katex").then(({ render }) => {
+      if (active) render(text, el, { output: "mathml", trust: false, maxExpand: 500,
+        maxSize: 16, displayMode: el.closest("pre") !== null, throwOnError: true });
+    }).catch(() => { if (active) el.textContent = text; });
+    return () => { active = false; };
+  }, [text]);
+  return <span ref={target} />;
+}
 
 const DBFOX_MARKDOWN_SCHEMA = {
   ...defaultSchema,
@@ -63,6 +82,7 @@ const MarkdownRenderingContext = createContext<{
   renderCitation: (citation: MarkdownCitation, index: number) => ReactNode;
   renderArtifact?: (artifactId: string) => ReactNode;
   renderInlineView?: (spec: string) => ReactNode;
+  renderBlock?: (block: Block) => ReactNode;
   renderGeneratedSurface?: (spec: string, streaming: boolean) => ReactNode;
 } | null>(null);
 
@@ -75,6 +95,13 @@ function MarkdownPre({ children, node }: ExtraProps & { children?: ReactNode }) 
   if (context && start?.column === 1 && start.offset != null && end != null) {
     const { source, streaming } = context;
     const startAt = start.offset;
+    if (context.renderBlock) {
+      const block = readBlock(source, startAt, end, streaming);
+      if (block) {
+        const view = context.renderBlock(block);
+        if (view) return view;
+      }
+    }
     const marker = "```dbfox-ui-v2";
     if (context.renderGeneratedSurface && source.startsWith(marker, startAt)
       && source.indexOf(marker) === source.lastIndexOf(marker)) {
@@ -141,6 +168,7 @@ export function MarkdownContent({
   onEvidence,
   renderArtifact,
   renderInlineView,
+  renderBlock,
   renderGeneratedSurface,
   artifacts = [],
 }: {
@@ -153,6 +181,7 @@ export function MarkdownContent({
   onEvidence?: (evidenceId: string) => void;
   renderArtifact?: (artifactId: string) => ReactNode;
   renderInlineView?: (spec: string) => ReactNode;
+  renderBlock?: (block: Block) => ReactNode;
   renderGeneratedSurface?: (spec: string, streaming: boolean) => ReactNode;
   artifacts?: readonly Pick<ConversationArtifact, "id" | "type" | "title">[];
 }) {
@@ -185,12 +214,13 @@ export function MarkdownContent({
     </Tooltip>;
   };
   return (
-    <MarkdownRenderingContext.Provider value={{ source: content, streaming, citations, renderCitation, renderArtifact, renderInlineView, renderGeneratedSurface }}>
+    <MarkdownRenderingContext.Provider value={{ source: content, streaming, citations, renderCitation, renderArtifact, renderInlineView, renderBlock, renderGeneratedSurface }}>
     <TooltipProvider delayDuration={350}><div className={`hifi-markdown-content ${className}`.trim()}>
       <ReactMarkdown
         components={MARKDOWN_COMPONENTS}
         remarkPlugins={[
           remarkGfm,
+          [remarkMath, { singleDollarTextMath: false }],
           remarkSafeBreaks,
           [remarkDbfoxCitations, { citations, allowedArtifactEmbeds, streaming }],
         ]}

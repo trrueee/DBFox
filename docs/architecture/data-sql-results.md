@@ -37,6 +37,8 @@ Catalog 是可重建的派生缓存，必须绑定 connection/resource generatio
 
 ### Pi 如何探索陌生数据
 
+需要交互式交付时，参见[对话和工作区中的交互文档](interactive-documents.md)。界面可以按页读取已引用的查询快照，也可以在用户操作后读取项目计算程序生成的 JSON 文件。
+
 授权资源目录给出本轮允许访问的来源。先按目的区分已知线索和未知结构。已知术语可直接检索，未知结构可从概览、表清单或项目资料开始。不要为了探索而把全部结构、业务行和历史结果加入提示词。[Pi 扩展](https://docs.pi.dev/latest/extensions)将 Data 工具注册到同一会话。未直接声明的可用工具可用 tool_search 加载，或在 [Codemode](https://docs.pi.dev/latest/codemode) 中通过 searchTools 发现。Data 工具通过 structuredContent 交给脚本有界观察对象。直接检查 status 后处理 facts，无需再次解析 JSON。检索返回唯一直接路径的 sql_validate_input 时可在脚本内复核并原样传递。只向模型交回有用的差异、待证实的假设和引用。详见[原生工具加载与恢复](../quality/pi-harness.md)。
 
 | 需要判断的问题 | 可组合操作 | 保留的限制 |

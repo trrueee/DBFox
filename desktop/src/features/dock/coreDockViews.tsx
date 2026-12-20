@@ -24,6 +24,7 @@ const ExecutionJobsDock = lazy(() =>
 );
 const ComputerDock = lazy(() => import("../computer/ComputerDock").then(module => ({ default: module.ComputerDock })));
 const BrowserDock = lazy(() => import("../browser/BrowserDock").then(module => ({ default: module.BrowserDock })));
+const InteractiveDock = lazy(() => import("../generatedUi/InteractiveDocument").then(m => ({ default: m.InteractiveDock })));
 
 function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
   const artifactId = view.target?.type === "artifact" ? view.target.id : undefined;
@@ -33,6 +34,16 @@ function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
 }
 
 export const coreDockViews: readonly DockViewContribution[] = [
+  {
+    viewType: CORE_DOCK_VIEW_TYPES.interactive,
+    preferredWidth: 680,
+    icon: () => <SparkleIcon {...iconProps} />,
+    resolveTitle: view => view.title,
+    isVisible: (view, context) => !!view.sessionId && view.sessionId === context.activeConversationId,
+    render: view => <Suspense fallback={<LoadingState label="正在打开界面" />}>
+      <InteractiveDock key={view.viewKey} tab={view} />
+    </Suspense>,
+  },
   {
     viewType: CORE_DOCK_VIEW_TYPES.browser,
     preferredWidth: 680,

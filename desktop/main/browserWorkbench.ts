@@ -38,6 +38,7 @@ export class BrowserWorkbench {
     if (!request || typeof request.id !== "string" || !/^[\w:.-]{1,200}$/.test(request.id)
       || !["page", "document"].includes(request.kind)) throw new Error("浏览器标签无效");
     const url = this.checkedUrl(request.url);
+    const offline = this.documents.isOfflineApp(url);
     const existing = this.pages.get(request.id);
     if (existing) return this.snapshot(request.id);
     if (this.pages.size >= MAX_PAGES) throw new Error("请先关闭一个网页标签");
@@ -55,6 +56,7 @@ export class BrowserWorkbench {
     view.setVisible(false);
     this.window.contentView.addChildView(view);
     contents.setWindowOpenHandler(({ url: next }) => {
+      if (offline) return { action: "deny" };
       try {
         const approved = this.checkedUrl(next);
         if (this.visibleId === request.id && /^https?:/.test(approved)) {
@@ -64,12 +66,15 @@ export class BrowserWorkbench {
       return { action: "deny" };
     });
     contents.on("will-navigate", (event, next) => {
+      if (offline) { event.preventDefault(); return; }
       try { this.checkedUrl(next); } catch { event.preventDefault(); }
     });
     contents.on("will-redirect", (event, next) => {
+      if (offline) { event.preventDefault(); return; }
       try { this.checkedUrl(next); } catch { event.preventDefault(); }
     });
     contents.on("will-frame-navigate", event => {
+      if (offline) { event.preventDefault(); return; }
       try {
         if (event.isMainFrame) this.checkedUrl(event.url);
         else if (!["http:", "https:", "data:", "blob:", "about:"].includes(new URL(event.url).protocol)) event.preventDefault();

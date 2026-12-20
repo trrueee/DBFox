@@ -1,5 +1,6 @@
 export const CORE_DOCK_VIEW_TYPES = Object.freeze({
   browser: "core.browser",
+  interactive: "core.interactive",
   artifacts: "core.artifacts",
   artifact: "core.artifact",
   projectWorkbench: "core.project-workbench",

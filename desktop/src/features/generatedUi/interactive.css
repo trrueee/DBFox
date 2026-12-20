@@ -1,0 +1,58 @@
+.gui {
+  margin-block: var(--space-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-row);
+  color: var(--color-text-primary);
+  font-size: var(--ui-font-body);
+  overflow: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.gui-dock { margin: 0; height: 100%; width: 100%; border: none; }
+.gui-bar, .gui-row, .gui-spread {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.gui-bar {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--ui-font-caption);
+  color: var(--color-text-secondary);
+}
+.gui-bar > strong { margin-inline-end: auto; color: var(--color-text-primary); font-size: var(--ui-font-control); }
+.gui-spread { justify-content: space-between; }
+.gui-center { text-align: center; justify-content: center; }
+.gui-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); padding: var(--space-4); contain: layout paint; overflow: auto; }
+.gui-body pre { overflow: auto; white-space: pre-wrap; font-size: var(--ui-font-code); }
+.gui-stack, .gui-grid { display: grid; gap: var(--space-3); min-width: 0; }
+.gui-grid { grid-template-columns: repeat(auto-fit,minmax(min(100%, 180px), 1fr)); }
+.gui-panel { padding: var(--space-3); background: var(--control-bg-subtle); border-radius: var(--radius-row); }
+.gui-metric { display: block; font-size: var(--ui-font-display); line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+.gui-muted { color: var(--color-text-muted); font-size: var(--ui-font-caption); }
+.gui-accent { color: var(--color-primary); }
+.gui-body :is(h1,h2,h3,h4) { font-size: var(--ui-font-headline); font-weight: 600; }
+.gui-body :is(p,h1,h2,h3,h4,figure) { margin: 0; }
+.gui-body svg { max-width: 100%; height: auto; fill: currentColor; }
+.gui-body label { display: grid; gap: var(--space-1); min-width: 0; }
+.gui-body :is(button,select,input) {
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+  accent-color: var(--color-primary);
+}
+.gui-body :is(button,select,input:not([type=range],[type=checkbox])) {
+  border-radius: var(--radius-row);
+  background: var(--control-bg);
+  color: var(--color-text-primary);
+  border: 1px solid var(--line-subtle);
+  padding: var(--space-1) var(--space-2);
+  min-height: 36px;
+}
+.gui-body :is(button,select,input[type=range],summary) { cursor: pointer; }
+.gui-body button:hover { background: var(--control-bg-hover); }
+.gui-body :focus-visible { box-shadow: var(--focus-ring); outline: 1px solid var(--color-primary); }
+.gui-body table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.gui-body :is(th,td) { padding: var(--space-2); border-bottom: 1px solid var(--line-subtle); text-align: start; }

@@ -266,6 +266,7 @@ function FilePreview({ view, context, binding, bindingReady, refreshKey, refresh
       React.createElement("button", { type: "button", disabled: !lineEnding || startingEdit, onClick: startEditing }, startingEdit ? "正在打开编辑器…" : "编辑文件"),
       !lineEnding && complete ? React.createElement("small", null, "此文件的换行格式仅支持预览。") : null) : null,
     !draft ? React.createElement(host.ui.FileContent, { name: state.path, content: result.content, complete, htmlSourceByDefault: true,
+      workspace: { projectId: state.projectId, generation: state.binding.binding_generation },
       onAsk: context?.onAsk ? message => context.onAsk({ label: state.path.split("/").pop(), authority: { kind: "dbfox.workspace.root", id: state.binding.id }, object: { kind: "dbfox.workspace.file", id: state.path, version: state.binding.binding_generation }, locator: state.path }, message) : undefined }) : null,
     error && (!draft || bindingMatches) ? React.createElement("p", { className: "dbfox-workspace__error", role: "alert" }, error) : null,
     result?.content_truncated ? React.createElement("div", { className: "dbfox-workspace__read-more" },

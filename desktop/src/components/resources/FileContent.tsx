@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import {
   AtIcon,
 } from "@/components/icons";
@@ -9,6 +9,7 @@ import { MarkdownContent } from "../../features/workspace/queryResult/MarkdownCo
 import { fileKind, ResourceIcon } from "./resourcePresentation";
 import "./file-content.css";
 import { HtmlPreview } from "./HtmlPreview";
+const InteractiveDocument = lazy(() => import("../../features/generatedUi/InteractiveDocument").then(m => ({ default: m.InteractiveDocument })));
 
 type ViewMode = "preview" | "source" | "split";
 
@@ -41,7 +42,8 @@ function CodeContent({ name, content }: { name: string; content: string }) {
 }
 
 /** Shared read-only file surface. The owning DLC supplies the authorized bytes. */
-export function FileContent({ name, content, onAsk, showIdentity = true, complete = true, htmlSourceByDefault = false }: {
+export function FileContent({ name, content, onAsk, showIdentity = true, complete = true, htmlSourceByDefault = false, workspace }: {
+  workspace?: { projectId: string; generation: string };
   name: string;
   content: string;
   onAsk?: (message?: string) => void;
@@ -67,7 +69,10 @@ export function FileContent({ name, content, onAsk, showIdentity = true, complet
     {html && !complete ? <p className="file-content__notice">内容尚未完整读取，请继续读取后预览页面。</p> : null}
     <div className={`file-content__body${rendered && mode === "split" ? " file-content__body--split" : ""}`}>
       {showSource ? <CodeContent name={name} content={content} /> : null}
-      {showPreview ? html ? <HtmlPreview key={name} name={name} content={content} onAsk={onAsk} controls={tools} /> : <div className="file-content__markdown"><MarkdownContent content={content} /></div> : null}
+      {showPreview ? html ? <HtmlPreview key={name} name={name} content={content} onAsk={onAsk} controls={tools} /> : <div className="file-content__markdown"><MarkdownContent content={content}
+        renderBlock={complete ? block => block.app ? null : <Suspense fallback={null}>
+          <InteractiveDocument key={name + block.offset + block.raw} workspace={workspace} block={block} />
+        </Suspense> : undefined} /></div> : null}
     </div>
     {!html && <footer className="file-content__footer"><span>{markdown ? "Markdown" : "UTF-8"}</span><span>源文件只读</span></footer>}
   </section>;

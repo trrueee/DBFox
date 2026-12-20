@@ -1471,6 +1471,9 @@ tasks:
   - id: UI-05
     milestone: M03
     title: "交付受控控件与交互路由"
+    # 2026-12-20 已实现交互文档增量。见 docs/architecture/interactive-documents.md、
+    # desktop/src/features/generatedUi/__tests__/interactive.test.tsx 和 verification/tests/system/test_interactive_documents.py。
+    # 本次仅检查新增路径，未变更原任务验收状态。
     depends_on: ["UI-03","EVD-01"]
     read: ["engine/tools/builtin/registry.py","engine/api/workbench.py","desktop/src/features/resources/openWorkbenchReference.ts"]
     scope: "声明式本地交互和授权后端动作"

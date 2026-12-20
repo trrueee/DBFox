@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { agentApi } from "../../../../lib/api/agent";
 import { DATAFRAME_REPRESENTATION_TYPE as dataframe } from "../../../../lib/api/representation";
 import { useConversationStore } from "../../../../stores/conversationStore";
+import { selectActiveWorkbench, useWorkspaceStore } from "../../../../stores/workspaceStore";
+import { InteractiveDock } from "../../../generatedUi/InteractiveDocument";
 import type { AssistantMessageItem, ConversationArtifact, ConversationDetail, ConversationRun } from "../../../../types/conversation";
 import { AgentTimeline } from "../AgentTimeline";
 
@@ -59,6 +61,49 @@ const view = (item = message(), artifacts = [snapshot], owner = run, evidence = 
 const open = () => fireEvent.click(screen.getByRole("button", { name: "查看快照" }));
 
 describe("accepted chat snapshot views", () => {
+  it("carries derived controls across chat and dock without storing source in the tab", async () => {
+    const previous = useWorkspaceStore.getState();
+    const item = message(['```dbfox-ui', '{"title":"步长","state":{"n":1},"computed":{"twice":"n * 2"}}',
+      '<button data-set="n" data-value="n+1">增加</button><output data-text="twice"></output>', '```'].join("\n"));
+    useConversationStore.setState({ detailById: { session: { ...detail, items: [item] } } });
+    useWorkspaceStore.setState({ activeProjectId: "project", mainSurfaceByProject: {
+      project: { kind: "conversation", conversationId: "session" },
+    } });
+    try {
+      const chat = render(view(item));
+      fireEvent.click(await screen.findByText("增加"));
+      fireEvent.click(screen.getByText("展开"));
+      const [tab] = selectActiveWorkbench(useWorkspaceStore.getState()).tabs;
+      expect(JSON.stringify(tab)).not.toContain("data-set");
+      chat.unmount();
+      render(<InteractiveDock tab={tab} />);
+      expect(screen.getByText("4")).toBeTruthy();
+      fireEvent.click(screen.getByText("增加"));
+      expect(screen.getByText("6")).toBeTruthy();
+    } finally { useWorkspaceStore.setState(previous); }
+  });
+  it("binds reactive view filters to the cited version and drops stale rows after parameter changes", async () => {
+    vi.mocked(agentApi.readArtifactRepresentation).mockResolvedValue({
+      ...result, payload: { ...result.payload, row_count: 4 },
+    });
+    const block = ["```dbfox-ui", JSON.stringify({
+      title: "分布", source: 1, version: 3, fields: ["门店", "件数"], state: { floorValue: 50 },
+      filters: [{ field: "件数", operator: "gte", bind: "floorValue" }],
+    }), '<label>起点<input type="number" data-bind="floorValue"></label>',
+    '<p data-each="rows" data-text="datum.件数"></p>', "```"].join("\n");
+    render(view(message(block)));
+    const read = await screen.findByRole("button", { name: "读取数据" }, { timeout: 5000 });
+    expect(agentApi.readArtifactRepresentation).not.toHaveBeenCalled();
+    fireEvent.click(read);
+    expect(await screen.findByText("80")).toBeTruthy();
+    expect(agentApi.readArtifactRepresentation).toHaveBeenCalledWith(id, dataframe, {
+      operation: "page", parameters: { page: 1, page_size: 20, count_mode: "exact",
+        filters: [{ field: "件数", operator: "gte", value: 50 }] },
+    }, expect.any(AbortSignal), "session");
+    fireEvent.change(screen.getByRole("spinbutton"), { target: { value: "90" } });
+    expect(screen.queryByText("80")).toBeNull();
+    expect(agentApi.readArtifactRepresentation).toHaveBeenCalledTimes(1);
+  });
   beforeEach(() => {
     useConversationStore.setState({ detailById: { session: detail } });
     vi.spyOn(agentApi, "listArtifactRepresentations").mockResolvedValue([descriptor]);

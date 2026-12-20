@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { agentApi } from "../../../lib/api/agent";
 import { DATAFRAME_REPRESENTATION_TYPE, parseDataFrameRead } from "../../../lib/api/representation";
+import type { DataFrameFilter, DataFrameSort } from "../../../lib/api/representation";
 import type { AssistantMessageItem, ConversationArtifact } from "../../../types/conversation";
 
 // Closed tuples: component, one-based citation, Artifact version, field(s).
@@ -12,7 +13,7 @@ const schema = z.union([
   z.tuple([z.literal("rows"), index, index, field, field]),
 ]);
 
-const PAGE_SIZE = 20;
+export const PAGE_SIZE = 20;
 
 export function bindSnapshot(text: string, item: AssistantMessageItem, artifacts: ConversationArtifact[]) {
   const { payload } = item;
@@ -71,8 +72,16 @@ export type SnapshotBinding = NonNullable<ReturnType<typeof bindSnapshot>>;
 export type ArtifactSnapshotBinding = NonNullable<ReturnType<typeof bindArtifactSnapshot>>;
 
 export async function readSnapshotFields(binding: ArtifactSnapshotBinding, fields: readonly string[], signal: AbortSignal) {
+  return (await readSnapshotPage(binding, fields, signal, 1)).rows;
+}
+
+export async function readSnapshotPage(binding: ArtifactSnapshotBinding, fields: readonly string[], signal: AbortSignal,
+  pageNumber: number, filters: DataFrameFilter[] = [], sort: DataFrameSort[] = []) {
   const { id, session, rowCount, columns } = binding;
+  const offset = (pageNumber - 1) * PAGE_SIZE;
+  if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || offset >= Math.max(1, rowCount)) throw Error("Invalid page");
   if (fields.length > 12 || fields.some(field => !columns.includes(field))) throw Error("Unavailable field");
+  if ([...filters, ...sort].some(f => !fields.includes(f.field))) throw Error("Unbound field");
   const descriptors = await agentApi.listArtifactRepresentations(id, signal, session);
   signal.throwIfAborted();
   const frames = descriptors.filter(d => d.representation_type === DATAFRAME_REPRESENTATION_TYPE);
@@ -82,23 +91,26 @@ export async function readSnapshotFields(binding: ArtifactSnapshotBinding, field
     throw Error("Unavailable snapshot page");
   }
   const result = await agentApi.readArtifactRepresentation(id, DATAFRAME_REPRESENTATION_TYPE, {
-    operation: "page", parameters: { page: 1, page_size: PAGE_SIZE, count_mode: "none" },
+    operation: "page", parameters: { page: pageNumber, page_size: PAGE_SIZE, count_mode: filters.length ? "exact" : "none",
+      ...(filters.length ? { filters } : {}), ...(sort.length ? { sort } : {}) },
   }, signal, session);
   signal.throwIfAborted();
   const frame = parseDataFrameRead(result);
   const { rows, page } = frame;
+  const total = filters.length ? page.row_count : rowCount;
+  if (total == null || !Number.isSafeInteger(total) || total < 0 || total > rowCount || offset > total) throw Error("Invalid count");
   if (frame.consistency !== "durable_snapshot" || frame.sourceVersion !== binding.sourceVersion
     || frame.sourceFingerprint !== binding.queryFingerprint || frame.originalObservedAt !== binding.capturedAt
-    || page.page !== 1 || page.page_size !== PAGE_SIZE || page.source_truncated || frame.warnings.length
-    || (page.row_count != null && page.row_count !== rowCount)
-    || page.has_next_page !== (rowCount > PAGE_SIZE) || rows.length !== Math.min(rowCount, PAGE_SIZE)
+    || page.page !== pageNumber || page.page_size !== PAGE_SIZE || page.source_truncated || frame.warnings.length
+    || (page.row_count != null && page.row_count !== total)
+    || page.has_next_page !== (total > offset + PAGE_SIZE) || rows.length !== Math.min(total - offset, PAGE_SIZE)
     || page.fields.length !== columns.length || page.fields.some((f, i) => f.name !== columns[i])
     || new Set(page.fields.map(f => f.key)).size !== page.fields.length) throw Error("Invalid snapshot read");
   const visible = rows.map(row => Object.fromEntries(fields.map(field => [field, row[field]])));
   const invalidCell = (cell: unknown) => (typeof cell === "string" && cell.length > 512)
     || (typeof cell === "number" && (!Number.isFinite(cell) || (Number.isInteger(cell) && !Number.isSafeInteger(cell))));
   if (visible.some(row => Object.values(row).some(invalidCell))) throw Error("Unsupported cell");
-  return visible;
+  return { rows: visible, total };
 }
 
 export async function readSnapshot(binding: SnapshotBinding, signal: AbortSignal) {

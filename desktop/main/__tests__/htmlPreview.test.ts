@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { HtmlPreviewDocuments } from "../htmlPreview";
 
 describe("HTML preview document boundary", () => {
+  it("separates generated app scripts from external resources and nested frames", () => {
+    const documents = new HtmlPreviewDocuments();
+    const { url } = documents.create("<!--dbfox-offline-app-->\n<script>document.title='app'</script>");
+    const policy = documents.respond(new Request(url)).headers.get("Content-Security-Policy")!;
+    expect(documents.isOfflineApp(url)).toBe(true);
+    expect(policy).toContain("sandbox allow-scripts");
+    expect(policy).toContain("connect-src 'none'");
+    expect(policy).toContain("frame-src 'none'");
+    expect(policy).not.toMatch(/https?:|allow-popups|allow-same-origin|unsafe-eval/);
+  });
   it("serves only leased documents on a distinct origin without privileged resources", async () => {
     const documents = new HtmlPreviewDocuments();
     const created = documents.create('<style>h1{color:blue}</style><h1>成果</h1><script>window.rendered=true</script>');

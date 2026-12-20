@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 const ORIGIN = "dbfox-app://preview";
 const MAX_BYTES = 1024 * 1024;
+const OFFLINE_APP = "<!--dbfox-offline-app-->";
 
 /** Ephemeral display buffers. Files/Artifacts remain the durable source. */
 export class HtmlPreviewDocuments {
@@ -27,6 +28,11 @@ export class HtmlPreviewDocuments {
     return id !== null && this.documents.has(id);
   }
 
+  isOfflineApp(rawUrl: string): boolean {
+    const id = this.identity(rawUrl);
+    return !!id && this.documents.get(id)?.startsWith(OFFLINE_APP) === true;
+  }
+
   handles(rawUrl: string): boolean {
     try { return new URL(rawUrl).protocol === "dbfox-app:" && new URL(rawUrl).hostname === "preview"; }
     catch { return false; }
@@ -47,7 +53,12 @@ export class HtmlPreviewDocuments {
       "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), payment=()",
-      "Content-Security-Policy": [
+      "Content-Security-Policy": this.isOfflineApp(request.url) ? [
+        "default-src 'none'", "sandbox allow-scripts", "script-src 'unsafe-inline'",
+        "style-src 'unsafe-inline'", "img-src data: blob:", "font-src data:", "media-src data: blob:",
+        "connect-src 'none'", "frame-src 'none'", "worker-src 'none'", "object-src 'none'",
+        "form-action 'none'", "base-uri 'none'", "frame-ancestors 'none'",
+      ].join("; ") : [
         "default-src 'none'", "sandbox allow-scripts allow-forms allow-popups",
         "script-src 'unsafe-inline' 'unsafe-eval' http: https:", "script-src-attr 'unsafe-inline'",
         "style-src 'unsafe-inline' http: https:", "img-src data: blob: http: https:",

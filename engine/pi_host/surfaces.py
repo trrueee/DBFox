@@ -20,6 +20,35 @@ SNAPSHOT_TYPE = "dbfox.data.snapshot"
 SURFACE_TYPE = "dbfox.visualization.generated_surface"
 _FENCE = re.compile(r"^\x60{3}dbfox-ui-v2\r?\n([\s\S]*?)\r?\n\x60{3}\r?$", re.MULTILINE)
 _EMBED = re.compile(r"\{\{artifact:artifact_[A-Za-z0-9_-]+\}\}")
+_INTERACTIVE = re.compile(r"^\x60{3}dbfox-ui\r?\n([^\r\n]+)\r?\n[\s\S]*?^\x60{3}[ \t]*\r?$", re.MULTILINE)
+
+
+def interactive_sources(text: str) -> list[dict]:
+    """Local controls need no data authority. Only inspect the binding header."""
+    sources = []
+    for match in _INTERACTIVE.finditer(text):
+        try:
+            header = load_object(match[1])
+        except ValueError:
+            continue  # Invalid local markup remains readable as source.
+        if "source" in header:
+            sources.append(header)
+    return sources
+
+
+def check_interactive_sources(answer: AnswerSubmission, headers: list[dict], snapshots: dict[str, Artifact]) -> None:
+    citations = [citation for part in answer.parts for citation in part.citations]
+    for header in headers:
+        index, version, fields = (header.get(k) for k in ("source", "version", "fields"))
+        if type(index) is not int or not 1 <= index <= len(citations) or type(version) is not int:
+            raise ValueError("Expected a cited snapshot and exact version")
+        snapshot = snapshots.get(citations[index - 1])
+        if not snapshot or snapshot.version != version:
+            raise ValueError("Interactive source is not an inspected snapshot")
+        columns = snapshot.payload.get("columns")
+        if (not isinstance(columns, list) or not isinstance(fields, list) or not 1 <= len(fields) <= 12
+                or not all(isinstance(f, str) and f in columns for f in fields) or len(set(fields)) != len(fields)):
+            raise ValueError("Invalid snapshot fields")
 
 
 def scoped_products(

@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { lazy, Suspense, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CaretDownIcon,
@@ -37,6 +37,8 @@ import { GeneratedPreview, GeneratedSurface } from "../../generatedUi/GeneratedS
 import { parseSurface } from "../../generatedUi/protocol";
 import { InlineSnapshotView } from "./InlineSnapshotView";
 import { RunOutcome } from "./RunOutcome";
+
+const InteractiveDocument = lazy(() => import("../../generatedUi/InteractiveDocument").then(m => ({ default: m.InteractiveDocument })));
 
 interface AgentTimelineProps {
   run: ConversationRun;
@@ -394,6 +396,11 @@ function AssistantMessage({
             if (evidence) onOpenEvidence(evidence);
           } : undefined}
           renderArtifact={renderArtifact}
+          renderBlock={item.payload.phase !== "commentary" && !unaccepted && (item.status === "in_progress"
+            || (accepted && item.status === "completed" && item.payload.completion_disposition === "complete"))
+            ? block => <Suspense fallback={<p role="status">正在载入界面…</p>}>
+              <InteractiveDocument block={block} item={item} artifacts={artifacts} />
+            </Suspense> : undefined}
           renderInlineView={accepted ? spec => {
             const binding = bindSnapshot(spec, item, artifacts);
             return binding ? <InlineSnapshotView key={binding.key} binding={binding} /> : null;
