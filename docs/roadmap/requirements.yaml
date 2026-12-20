@@ -1469,6 +1469,9 @@ tasks:
     review_refs: []
     merge_refs: []
   - id: UI-05
+    # 2026-12-20 内嵌布局、集合联动、Vega-Lite、列式分页和应用参数已接入。
+    # 证据 desktop/src/features/generatedUi/__tests__/{composition,chart}.test.tsx
+    # 及 verification/tests/system/test_columnar_views.py。未变更里程碑验收状态。
     milestone: M03
     title: "交付受控控件与交互路由"
     # 2026-12-20 已实现交互文档增量。见 docs/architecture/interactive-documents.md、

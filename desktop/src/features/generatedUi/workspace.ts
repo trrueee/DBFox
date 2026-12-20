@@ -18,13 +18,14 @@ async function workspace(session: string | undefined, projectId: string, signal:
   check();
   if (!binding?.binding_generation || binding.project_id !== projectId) throw Error();
   if (generation && binding.binding_generation !== generation) throw Error();
-  return async <T>(operation: "files.read" | "files.write", input: object) => {
+  const invoke = async <T>(operation: "files.page" | "files.read" | "files.write", input: object) => {
     check();
     const output = await invokeBoundDlcOperation<T>("dbfox.workspace", operation,
       { ...input, binding_generation: binding.binding_generation }, { projectId, signal });
     check();
     return output;
   };
+  return Object.assign(invoke, { generation: binding.binding_generation });
 }
 
 export async function saveDocument(session: string, projectId: string, content: string, app: boolean, signal: AbortSignal) {
@@ -65,5 +66,12 @@ export async function readWorkspaceRows(session: string | undefined, projectId: 
       throw Error();
     }));
   });
-  return { rows, sha };
+  return { rows, sha, generation: invoke.generation };
+}
+
+export async function readColumnarPage(session: string | undefined, project: string, input: object,
+  signal: AbortSignal, generation?: string) {
+  const invoke = await workspace(session, project, signal, generation);
+  const page = await invoke<{ rows: Values[]; total: number; version: string }>("files.page", input);
+  return { ...page, generation: invoke.generation };
 }

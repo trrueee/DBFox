@@ -245,6 +245,31 @@ class WorkspaceService:
         return WorkspaceDirectory(tuple(matches[:limit]), directory.truncated or len(matches) > limit)
 
     @contextmanager
+    def analytical_file(self, name: str):
+        """Bind a read to one open file, without locking SQLite during a scan."""
+        if (not name.endswith((".parquet", ".arrow", ".ipc"))
+                or any(c in name for c in ("/", "\\", ":", "\0"))
+                or Path(name).is_reserved() or self._check_binding is None):
+            raise WorkspaceError("Invalid analytical file.")
+        path = self.root / name
+        with self._mutation():
+            before = path.lstat()
+            if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or path.resolve(strict=True) != path:
+                raise WorkspaceError("Select a regular project file.")
+            source = path.open("rb")
+        with source:
+            actual = os.fstat(source.fileno())
+            if not os.path.samestat(before, actual) or actual.st_nlink != 1:
+                raise WorkspaceError("The project file changed.")
+            identity = (actual.st_dev, actual.st_ino, actual.st_size, actual.st_mtime_ns)
+            yield source, hashlib.sha256(str(identity).encode()).hexdigest()
+            with self._mutation():
+                after = path.lstat()
+                if (after.st_nlink != 1 or path.resolve(strict=True) != path or
+                        identity != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns)):
+                    raise WorkspaceError("The project file changed during the scan.")
+
+    @contextmanager
     def exchange_file(self, name: str, *, export: bool):
         """Open one Parquet file directly under the live binding. Never replace user files."""
         if (not name.endswith(".parquet") or any(ch in name for ch in ("/", "\\", ":", "\0"))

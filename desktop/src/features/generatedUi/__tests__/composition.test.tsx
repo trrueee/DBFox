@@ -1,0 +1,37 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { InteractiveDocument } from "../InteractiveDocument";
+import { header } from "../template";
+
+afterEach(cleanup);
+function documentView(raw: string) {
+  return <InteractiveDocument block={{ raw, app: false, streaming: false, offset: 0, end: raw.length }}/>;
+}
+
+it("keeps keyed edits through sorting, applies atomic patches and derives totals", () => {
+  const raw = `{"state":{"items":[{"id":1,"x":4},{"id":2,"x":6}],"next":3},"computed":{"ordered":{"from":"items","sort":"datum.x"},"series":{"from":"items","filter":"datum.x > 0","map":"{y:datum.x*2}"},"total":"sum(series,'y')"}}
+<div data-each="ordered" data-key="id"><input type="number" data-bind="items[].x"><button data-update="{items:remove(items,datum)}">Remove</button></div>
+<output data-text="total"></output>
+<button data-update="{items:append(items,{id:next,x:1}),next:next+1}">Add</button>`;
+  render(documentView(raw));
+  const input = screen.getAllByRole("spinbutton")[0];
+  fireEvent.change(input, { target: { value: "9" } });
+  expect(screen.getAllByRole("spinbutton")[1]).toBe(input);
+  expect(screen.getByText("30")).toBeTruthy();
+  fireEvent.click(screen.getAllByText("Remove")[0]);
+  fireEvent.click(screen.getByText("Add"));
+  fireEvent.click(screen.getByText("Add"));
+  expect(screen.getByText("22")).toBeTruthy();
+});
+
+it("scopes SVG references and allows layout but no network or host positioning", () => {
+  const raw = `{}
+<div style="display:grid;position:fixed;color:url(https://invalid);grid-template-columns:1fr 2fr">
+<svg><defs><linearGradient id="tone"><stop stop-color="red"/></linearGradient></defs><rect fill="url(#tone)" stroke="url(//invalid)"/></svg></div>`;
+  const {container} = render(<>{documentView(raw)}{documentView(raw)}</>);
+  const [a,b] = container.querySelectorAll("rect");
+  expect(a.getAttribute("fill")).not.toBe(b.getAttribute("fill"));
+  expect(a.getAttribute("stroke")).toBeNull();
+  expect(container.querySelector("[style]")?.getAttribute("style")).toBe("display: grid; grid-template-columns: 1fr 2fr;");
+  expect(header.safeParse({state:{a:1},sources:{a:{file:"x.arrow",fields:["x"]}}}).success).toBe(false);
+});

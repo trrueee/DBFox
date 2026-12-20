@@ -16,9 +16,10 @@ function addressUrl(value: string): string {
 }
 
 /** Main owns the page and history; React owns only this viewport and toolbar. */
-export function BrowserSurface({ id, url, name, document = false, onAsk, onTitle, controls }: {
+export function BrowserSurface({ id, url, name, document = false, onAsk, onTitle, onParameters, controls }: {
   id: string; url: string; name?: string; document?: boolean;
   onAsk?: (message: string) => void; onTitle?: (title: string) => void;
+  onParameters?: (message: string) => void;
   controls?: ReactNode;
 }) {
   const bridge = window.dbfoxDesktop?.browser;
@@ -145,6 +146,8 @@ export function BrowserSurface({ id, url, name, document = false, onAsk, onTitle
         : state?.error ? <div className="browser-empty" role="alert"><h3>页面暂时无法打开</h3><p>{state.error}</p><Button variant="secondary" onClick={() => void command("reload")}>重新加载</Button></div>
           : state?.url === "about:blank" ? <div className="browser-empty"><GlobeSimpleIcon size={22} /><h3>打开一个网页</h3><p>在地址栏输入网址，也可以打开本机开发服务。</p></div> : null}
     </div>
-    {state?.feedback && onAsk && <aside className="browser-feedback" aria-label="页面反馈"><p>{state.feedback}</p><Button variant="ghost" size="sm" onClick={() => onAsk(state.feedback!)}>将此选择加入对话</Button></aside>}
+    {state?.feedback && (onAsk || onParameters) && <aside className="browser-feedback" aria-label="页面反馈"><p>{state.feedback}</p>
+      {onParameters && state.feedback.trimStart().startsWith("{") && <Button variant="ghost" size="sm" onClick={() => onParameters(state.feedback!)}>应用这些参数</Button>}
+      {onAsk && <Button variant="ghost" size="sm" onClick={() => onAsk(state.feedback!)}>将此选择加入对话</Button>}</aside>}
   </section>;
 }

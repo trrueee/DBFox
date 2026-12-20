@@ -35,7 +35,8 @@
 .gui-accent { color: var(--color-primary); }
 .gui-body :is(h1,h2,h3,h4) { font-size: var(--ui-font-headline); font-weight: 600; }
 .gui-body :is(p,h1,h2,h3,h4,figure) { margin: 0; }
-.gui-body svg { max-width: 100%; height: auto; fill: currentColor; }
+.gui-body svg { max-width: 100%; height: auto; }
+.gui-body svg:not([fill]) { fill: currentColor; }
 .gui-body label { display: grid; gap: var(--space-1); min-width: 0; }
 .gui-body :is(button,select,input) {
   font: inherit;
@@ -43,7 +44,7 @@
   min-width: 0;
   accent-color: var(--color-primary);
 }
-.gui-body :is(button,select,input:not([type=range],[type=checkbox])) {
+.gui-body :is(button,select,input:not([type=range],[type=checkbox],[type=radio])) {
   border-radius: var(--radius-row);
   background: var(--control-bg);
   color: var(--color-text-primary);
@@ -56,3 +57,48 @@
 .gui-body :focus-visible { box-shadow: var(--focus-ring); outline: 1px solid var(--color-primary); }
 .gui-body table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .gui-body :is(th,td) { padding: var(--space-2); border-bottom: 1px solid var(--line-subtle); text-align: start; }
+.gui-inline {
+  position: relative;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  overflow: visible;
+}
+.gui-inline > .gui-body { padding: var(--space-1) 0; }
+.gui-inline > .gui-bar { padding-inline: 0; border: none; }
+.gui-actions { position: absolute; inset-inline-end: 0; top: 0; z-index: 1; }
+.gui-actions > summary {
+  margin-inline-start: auto;
+  list-style: none;
+  width: fit-content;
+  padding: var(--space-1) var(--space-2);
+  cursor: pointer;
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-row);
+  background: var(--surface-raised);
+}
+@media (hover: hover) {
+  .gui-inline:not(:hover,:focus-within) .gui-actions:not([open]) { opacity: 0; }
+}
+.gui-actions > div {
+  display: grid;
+  max-width: min(18rem, 80vw);
+  padding: var(--space-2);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-row);
+  background: var(--surface-raised);
+}
+.gui-chart, .gui-chart > div { min-width: 0; width: 100%; }
+.gui-chart figcaption { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
+.gui-chart > div > svg { display: block; }
+.gui-body .gui-row { display: flex; }
+.gui-body img { max-width: 100%; }
+.gui-body [role=button] { cursor: pointer; }
+.gui-body button[aria-pressed=true] { background: var(--color-primary-soft); color: var(--color-primary); }
+.gui-body fieldset { border: 1px solid var(--line-subtle); min-width: 0; border-radius: var(--radius-row); }
+.gui-body blockquote { margin: 0; border-inline-start: 2px solid var(--line-subtle); padding-inline-start: var(--space-3); }
+.gui-app { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: auto; }
+.gui-app > :last-child { flex: 1; min-height: 12rem; }
+.gui-app > small { color: var(--color-text-secondary); padding-inline: var(--space-3); }
+.gui-file-app { height: 70vh; }

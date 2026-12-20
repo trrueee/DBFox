@@ -20,7 +20,7 @@ SNAPSHOT_TYPE = "dbfox.data.snapshot"
 SURFACE_TYPE = "dbfox.visualization.generated_surface"
 _FENCE = re.compile(r"^\x60{3}dbfox-ui-v2\r?\n([\s\S]*?)\r?\n\x60{3}\r?$", re.MULTILINE)
 _EMBED = re.compile(r"\{\{artifact:artifact_[A-Za-z0-9_-]+\}\}")
-_INTERACTIVE = re.compile(r"^\x60{3}dbfox-ui\r?\n([^\r\n]+)\r?\n[\s\S]*?^\x60{3}[ \t]*\r?$", re.MULTILINE)
+_INTERACTIVE = re.compile(r"^\x60{3}dbfox-(?:ui|app)\r?\n([^\r\n]+)\r?\n[\s\S]*?^\x60{3}[ \t]*\r?$", re.MULTILINE)
 
 
 def interactive_sources(text: str) -> list[dict]:
@@ -33,6 +33,9 @@ def interactive_sources(text: str) -> list[dict]:
             continue  # Invalid local markup remains readable as source.
         if "source" in header:
             sources.append(header)
+        named = header.get("sources")
+        if isinstance(named, dict):
+            sources.extend(entry for entry in named.values() if isinstance(entry, dict) and "source" in entry)
     return sources
 
 

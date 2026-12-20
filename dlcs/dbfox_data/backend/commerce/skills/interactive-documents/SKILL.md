@@ -3,43 +3,39 @@ name: interactive-documents
 description: Create interactive answers, custom SVG, reactive controls, snapshot or project-data views, and standalone Web apps in the DBFox conversation and workspace.
 ---
 
-# Interactive documents
+# Compose an answer
 
-Keep ordinary prose in Markdown. For local interaction, mix standalone dbfox-ui fences into the final answer. Each block starts with a single JSON header line and then ordinary HTML fragments. Send coherent elements on separate lines so they appear progressively.
+Prefer prose when sufficient. Put a visual where it explains a relationship, or controls where a reader benefits from exploring alternatives. Keep related marks, numbers and controls in one block for shared state. Use Markdown around it, double dollars for display math, citations outside fences. Do not repeat the same heading or wrap everything in panels.
+
+Start a dbfox-ui fence at column zero. First line is one JSON object ({} is valid), then HTML fragments. Emit complete lines for progressive display. Default inline. Optional title labels the view and its tab, display "panel" adds a visible toolbar.
 
 ```dbfox-ui
-{"title":"几何关系","state":{"radius":32}}
-<div class="grid">
-<label>半径<input type="range" min="1" max="48" data-bind="radius"></label>
-<output class="metric" data-text="fixed(PI * radius * radius, 2)"></output>
-</div>
-<svg viewBox="0 0 160 100"><circle cx="80" cy="50" :r="radius" fill="#3683c9"/></svg>
+{"title":"Compare","state":{"items":[{"id":1,"x":3},{"id":2,"x":5}],"next":3,"picked":0},"computed":{"series":{"from":"items","filter":"datum.x >= 0","map":"{id:datum.id,y:datum.x*datum.x}","sort":"datum.y"},"total":"sum(series,'y')"}}
+<div class="spread"><output class="metric" data-text="format(total)"></output><button data-update="{items:append(items,{id:next,x:0}),next:next+1}">Add</button></div>
+<label class="row" data-each="items" data-key="id"><span data-text="datum.id"></span><input type="number" data-bind="items[].x"><button data-update="{items:remove(items,datum)}">Remove</button></label>
+<figure aria-label="Squares" data-values="series" data-chart='{"mark":"bar","encoding":{"x":{"field":"id","type":"ordinal"},"y":{"field":"y","type":"quantitative"}}}' data-select="picked" data-field="id"></figure>
+<p data-if="picked" data-text="'Selected '+picked"></p>
 ```
 
-Use normal text, headings, sections, labels, tables, lists, details, meters, progress, outputs and basic SVG shapes, paths, groups and text. Classes row, spread, stack, grid, panel, metric, accent, muted and center inherit workspace styling. Use a viewBox, accessible labels and native controls. No CSS, links, event attributes, external media, scripts or arbitrary host calls in this mode.
+## Local interaction
 
-- Initialize scalar variables in state. Bind input types range, number, text, date, checkbox, color or a select with option values using data-bind. Select values are strings.
-- Optional computed maps names to expressions in dependency order, e.g. {"area":"PI * radius * radius"}. Refer to these values by name. sum(rows,'amount') requires numeric values and totals the current page only.
-- data-text evaluates a scalar expression. data-if controls visibility. Prefix a permitted SVG attribute with a colon for a dynamic value. Use JavaScript-style arithmetic, comparisons, logical operators, ternaries, literals and abs, min, max, floor, ceil, pow, sqrt, sin, cos, round, log, number, fixed, format, len. Escape XML special characters inside attributes.
-- data-each="rows" or data-each="[1,2,3]" repeats an element. Access datum, datum.field, datum['field name'] and zero-based i. Button data-set="radius" data-value="radius + 1" changes one variable. A button with data-ask="…" appends literal text to the user's draft for review.
-- Users can expand into a tab, reset, inspect source or save parameters and markup as a new Markdown file. Modify a saved file with Pi's ordinary file tools. Keep stable variable names when revising it.
+- Use native headings, text, lists, tables, details, fieldset, labels, outputs, controls, meter and progress. Use row, spread, stack, grid, center, muted, accent, metric or panel classes. For custom proportions use style="display:grid;grid-template-columns:minmax(0,2fr) 1fr;gap:1rem". Inline CSS supports flex/grid, spacing, sizing, type, borders, opacity, color and background-color. Prefer inherited colors or var(--color-primary). No selectors, positioning, external media, URLs or raw handlers. Raster img accepts base64 PNG/JPEG/WebP/GIF.
+- For original graphics, use SVG viewBox, groups, paths, shapes, labels, transforms, defs, linearGradient, radialGradient, stops and clipPath with local url(#id). Bind attributes like :r="radius" or :fill="picked === datum.id ? '#3281ce' : 'currentColor'". Give interactive marks aria-label. For statistics, figure takes a Vega-Lite mark (bar, line, area, point, circle, rect, tick, rule, arc), optional height and encoding. Channels x, y, color, size, theta, shape, detail, opacity accept field, type, optional title, aggregate, sort or timeUnit. Use simple field names. No external spec, transforms or scripts. data-values defaults to rows. Optional data-select stores one scalar data-field from a clicked mark.
+- Initialize state with scalars, flat records or arrays of either. Bind range, number, checkbox, radio, text, month, date, time, color or select via data-bind="x", "settings.x" or "items[].x" on original records (filter/sort preserve identity, map creates new records). Radio and select use string values. Use stable unique data-key field names on repeated rows. Use data-if for visibility, data-text for scalar text. Repeated elements see datum, datum.field, datum['field name'] and zero-based i.
+- computed definitions run in order. Each is an expression or a collection with from and optional filter, map, sort, descending. Sort sees mapped records. Use arithmetic, comparisons, logical operators, ternaries, literals, PI, abs, min, max, floor, ceil, pow, sqrt, sin, cos, round, log, number, fixed, format, len, sum(array,'numericField'), append and remove. Escape HTML special characters. No arbitrary JS.
+- Buttons and SVG marks support data-set="x" data-value="x+1" or data-update with an object expression updating declared keys together. data-ask appends literal text to the user's draft for review. Users can expand, reset, inspect, save parameters with source or request changes. Edit a saved file with Pi file tools. Keep variable names stable. Never store secrets.
 
-## Bind data without putting the rows in the answer
+## Data
 
-For a program result, add "file":"results/chart.json","fields":["label","value"] to the header. Use a relative project path. Write a UTF-8 JSON array of flat records with Python, DuckDB or another local tool. The workspace text limit is 1 MiB. Reduce large inputs upstream, retain precise decimals and long identifiers as strings. Keep sensitive data within authorized scopes. A project copy can outlive the original database grant.
+Bind at the top level for rows, or use named sources together. Each has an independent current page and read action. Use the alias directly in computed, data-each or data-values. Show empty states. Each page contains up to 20 records. Clearly distinguish page calculations from whole-source totals.
 
-For a cited database snapshot, use submit_answer with an inspected current-run complete query snapshot as evidence. Add "source":1,"version":1,"fields":["label","value"] using the actual one-based citation and exact snapshot version. Include at most 12 distinct fields. File and snapshot are alternatives. A saved Markdown file cannot inherit the conversation's snapshot authority.
-
-```html
-<table><tbody>
-<tr data-each="rows"><td data-text="datum.label"></td><td data-text="datum.value"></td></tr>
-</tbody></table>
+```json
+{"state":{"since":"2026-01-01"},"sources":{"series":{"file":"summary.parquet","fields":["day"],"measures":{"amount":{"op":"sum","field":"value"}},"filters":[{"field":"day","operator":"gte","bind":"since"}],"sort":[{"field":"day","direction":"asc"}]},"targets":{"file":"plan.arrow","fields":["day","target"]}}}
 ```
 
-For a snapshot only, add e.g. "filters":[{"field":"amount","operator":"gte","bind":"minimum"}],"sort":[{"field":"amount","direction":"desc"}]. Declare minimum in state and amount in fields. The host applies filters and sorting to the whole snapshot when the user reads it. Operators include equals, not_equals, gte, gt, lt, lte, contains, starts_with and ends_with.
+- Python, Polars or DuckDB can write Parquet or Arrow IPC file/stream (.parquet, .arrow, .ipc) at the project root. When measures are present, fields are grouping columns. Filter before grouping, sort after it. Operations sum, avg, min, max, count(field). Dates are ISO strings, decimals and unsafe integers arrive as strings. Preserve identifiers and exact values. Use number only for approximate display. Small relative UTF-8 JSON arrays of flat records (1 MiB) support projection only.
+- For a complete current-run query snapshot inspected and cited through submit_answer use {"source":1,"version":1,"fields":["label","value"]} with actual one-based citation and exact version. Select 1–12 distinct fields. Snapshots support filters and sort on selected columns. Operators equals, not_equals, gt, gte, lt, lte, contains, starts_with, ends_with. After the user reads a source, changing a bound scalar refreshes page one. Refresh does not rerun SQL. Use authorized tools or programs for new queries. Saved files cannot inherit conversation snapshot authority.
 
-The host offers explicit read, refresh and pagination. rows contains only the current page of up to 20 records. Never present local page arithmetic as a global result. Use SQL or the project program for full aggregates. In prose, use double dollar delimiters for math. Keep citations outside code fences.
+## Open applications
 
-## Open Web applications
-
-For custom CSS, JavaScript, Canvas or WebGL use a standalone dbfox-app fence. First line is {"title":"…"} only. Follow with a complete self-contained HTML document. The user chooses to run it in the workspace. Inline scripts and styles work, external assets, network requests, frames and privileged APIs are unavailable. There is no database bridge. For larger apps, write an HTML project file starting with <!--dbfox-offline-app--> and edit it in place. Use the program that builds the file to refresh its authorized inputs. Do not embed credentials or rely on persistent browser storage.
+Use dbfox-app for arbitrary JavaScript, animation, Canvas or WebGL. One JSON header line with title, optional state and the same bindings, then self-contained HTML with inline CSS/scripts. It runs on demand in an isolated workspace view. No network, frames, credentials or database APIs. Read JSON.parse(document.getElementById('dbfox-input').textContent) for {state,data}, where data.rows and named pages start empty. Render data as text. Page changes restart the app. Keep immediate interactions local. To propose updated declared parameters call window.dbfoxPreview.submit(JSON.stringify({key:value})) for user review (4000 characters maximum). Plain text feedback can go to the conversation draft. Saved bound apps use Markdown with references, standalone apps use HTML. Never rely on browser storage or embed privileged data.

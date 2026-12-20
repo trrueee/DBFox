@@ -4,7 +4,7 @@ import { createDesktopHtmlPreview, releaseDesktopHtmlPreview } from "../../lib/d
 import { BrowserSurface } from "../../features/browser/BrowserSurface";
 
 /** File HTML uses the same native browser; feedback becomes a reviewed draft. */
-export function HtmlPreview({ content, name, onAsk, controls }: { content: string; name: string; onAsk?: (message?: string) => void; controls?: ReactNode }) {
+export function HtmlPreview({ content, name, onAsk, onParameters, controls }: { content: string; name: string; onAsk?: (message?: string) => void; onParameters?: (message: string) => void; controls?: ReactNode }) {
   const [state, setState] = useState<{ content: string; id: string; url: string }>();
   const [failure, setFailure] = useState<{ content: string; message: string }>();
   const [attempt, setAttempt] = useState(0);
@@ -26,5 +26,5 @@ export function HtmlPreview({ content, name, onAsk, controls }: { content: strin
   </div>;
   if (!active) return <LoadingState label="正在准备页面预览" />;
   return <BrowserSurface key={active.id} id={`html:${active.id}`} url={active.url} name={name}
-    document onAsk={onAsk} controls={controls} />;
+    document onAsk={onAsk} onParameters={onParameters} controls={controls} />;
 }

@@ -1,35 +1,68 @@
-import { createElement, type ReactNode, type ChangeEvent } from "react";
+import { createElement, type ReactNode, type ChangeEvent, type KeyboardEvent } from "react";
+import { Chart } from "./Chart";
+import { localId, paint, presentation } from "./appearance";
 import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
 import { parseExpression } from "vega-expression";
 import { expressionInterpreter } from "vega-interpreter";
 import { z } from "zod";
 
 const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]);
+const safeKey = z.string().refine(k => !(k in Object.prototype) && k !== "prototype");
+const record = z.record(safeKey, scalar);
+const variable = z.union([scalar, record, z.array(z.union([scalar, record])).max(5000)]);
+const expression = z.string().min(1).max(4096);
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).refine(s =>
   !(s in Object.prototype) && !["datum", "event", "item", "rows", "i", "PI", "E", "Infinity", "NaN"].includes(s));
-export const header = z.strictObject({
-  title: z.string().trim().min(1).max(160),
-  state: z.record(name, scalar).default({}),
-  computed: z.record(name, z.string().min(1).max(4096)).optional(),
+const binding = z.strictObject({
   source: z.int().positive().optional(),
-  file: z.string().max(512).regex(/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.json$/u).optional(),
+  file: z.string().max(512).regex(/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.(?:json|parquet|arrow|ipc)$/u).optional(),
   version: z.int().positive().optional(),
   fields: z.array(z.string().min(1)).min(1).max(12).optional(),
   filters: z.array(z.strictObject({ field: z.string(), bind: name,
     operator: z.enum(["equals", "not_equals", "gt", "gte", "lt", "lte", "contains", "starts_with", "ends_with"]) })).max(16).optional(),
   sort: z.array(z.strictObject({ field: z.string(), direction: z.enum(["asc", "desc"]) })).max(16).optional(),
-}).refine(h => !!h.source === !!h.version && !(h.file && h.source) && !!(h.file || h.source) === !!h.fields
-  && !Object.keys(h.computed ?? {}).some(k => Object.hasOwn(h.state, k))
-  && (!h.filters || (!!h.source && h.filters.every(f => h.fields?.includes(f.field) && Object.hasOwn(h.state, f.bind))))
-  && (!h.sort || (!!h.source && h.sort.every(f => h.fields?.includes(f.field))))
-  && (!h.fields || new Set(h.fields).size === h.fields.length));
+  measures: z.record(name, z.strictObject({ field: z.string(), op: z.enum(["count", "sum", "avg", "min", "max"]) })).optional(),
+});
+export type DataSpec = z.infer<typeof binding>;
+export const header = z.strictObject({
+  title: z.string().trim().min(1).max(160).default("交互视图"),
+  display: z.enum(["inline", "panel"]).optional(),
+  state: z.record(name, variable).default({}),
+  computed: z.record(name, z.union([expression, z.strictObject({
+    from: expression, filter: expression.optional(), map: expression.optional(),
+    sort: expression.optional(), descending: z.boolean().optional(),
+  })])).optional(),
+  ...binding.shape,
+  sources: z.record(name, binding).optional(),
+}).refine(h => {
+  const names = [...Object.keys(h.state), ...Object.keys(h.computed ?? {}), ...Object.keys(h.sources ?? {})];
+  if (new Set(names).size !== names.length) return false;
+  return [h, ...Object.values(h.sources ?? {})].every(b => {
+    if (!b.file && !b.source) return b === h && !b.fields && !b.version && !b.filters && !b.sort && !b.measures;
+    const file = b.file && !b.file.endsWith(".json");
+    if (file && b.file?.includes("/")) return false;
+    const fields = b.fields;
+    return !!fields && !!b.source === !!b.version && !(b.file && b.source)
+      && new Set(fields).size === fields.length
+      && (!b.measures || (file && Object.keys(b.measures).every(k => !fields.includes(k))))
+      && (!b.filters || ((file || b.source) && b.filters.every(f => (fields.includes(f.field) || file) && scalar.safeParse(h.state[f.bind]).success)))
+      && (!b.sort || ((file || b.source) && b.sort.every(f => fields.includes(f.field) || Object.hasOwn(b.measures ?? {}, f.field))));
+  });
+});
 export type Header = z.infer<typeof header>;
-export type Values = Header["state"];
+export type State = Header["state"];
+export type Values = Record<string, z.infer<typeof scalar>>;
+export function parameters(spec: DataSpec, state: State) {
+  return (spec.filters ?? []).map(({field, operator, bind}) => ({field, operator, value: state[bind] as Values[string]}));
+}
+
 type Node = DefaultTreeAdapterMap["childNode"];
 type Ast = ReturnType<typeof parseExpression>;
 const functions = { abs: Math.abs, min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil,
   pow: Math.pow, sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, round: Math.round, log: Math.log,
   number: Number, fixed: (n: number, digits: number) => Number(n).toFixed(digits),
+  append: (list: unknown[], item: unknown) => [...list, item],
+  remove: (list: unknown[], item: unknown) => list.filter(entry => entry !== item),
   format: (n: number) => Number(n).toLocaleString(), len: (a: string | unknown[]) => a.length,
   sum: (rows: Values[], field: string) => rows.reduce((total, row) => {
     const n = row[field];
@@ -46,12 +79,11 @@ function check(node: Ast): void {
       if (!(node.name in Object.prototype) && !["event", "item"].includes(node.name)) return;
       break;
     case "MemberExpression": {
-      // Only a single literal field access on a row, never computed property chains.
+      // Only fixed fields of a record, never computed property chains.
       const p = node.property;
       const key = !node.computed && p.type === "Identifier" ? p.name :
         node.computed && p.type === "Literal" ? p.value : null;
-      if (node.object.type === "Identifier" && node.object.name === "datum"
-        && typeof key === "string" && !(key in Object.prototype) && key !== "prototype") return;
+      if (node.object.type === "Identifier" && safeKey.safeParse(key).success) return check(node.object);
       break;
     }
     case "CallExpression":
@@ -70,9 +102,17 @@ function check(node: Ast): void {
     case "UnaryExpression":
       if (["!", "-", "+", "~"].includes(node.operator)) return check(node.argument);
       break;
+    case "ObjectExpression":
+      for (const p of node.properties) {
+        if (p.type !== "Property" || p.key.type !== "Identifier" || !safeKey.safeParse(p.key.name).success
+          || p.value.type === "AssignmentPattern" || p.value.type === "ArrayPattern" || p.value.type === "ObjectPattern"
+          || p.value.type === "RestElement") throw Error();
+        check(p.value);
+      }
+      return;
     case "ArrayExpression":
       for (const a of node.elements) {
-        if (!a || a.type !== "Literal") throw Error();
+        if (!a || a.type === "SpreadElement") throw Error();
         check(a);
       }
       return;
@@ -82,13 +122,14 @@ function check(node: Ast): void {
 
 const tags = new Set(("section div span header footer article aside figure figcaption h1 h2 h3 h4 p strong b i em small " +
   "br hr ul ol li dl dt dd code pre label input select option button output meter progress details summary " +
-  "table thead tbody tfoot tr th td caption svg g path rect circle ellipse line polyline polygon text tspan title desc").split(" "));
+  "blockquote mark sub sup kbd time abbr img fieldset legend table thead tbody tfoot tr th td caption " +
+  "svg g path rect circle ellipse line polyline polygon text tspan title desc defs linearGradient radialGradient stop clipPath").split(" "));
 const attrs = new Set(("x y x1 x2 y1 y2 dx dy r rx ry cx cy width height points d viewBox transform opacity " +
   "strokeWidth strokeLinecap strokeLinejoin strokeDasharray textAnchor dominantBaseline fontSize fontWeight " +
-  "preserveAspectRatio fill stroke min max step placeholder value title aria-label colspan rowspan").split(" "));
+  "offset stopColor stopOpacity gradientUnits gradientTransform fx fy fillOpacity strokeOpacity clipPath fillRule " +
+  "preserveAspectRatio fill stroke min max step placeholder value title aria-label aria-pressed colspan rowspan").split(" "));
 const classes = new Set(["row", "grid", "stack", "panel", "muted", "metric", "accent", "spread", "center"]);
-const colors = /^[a-z]+$|^#[a-f0-9]{3,8}$/i;
-const camel = (key: string) => key === "viewbox" ? "viewBox" : key === "aria-label" ? key :
+const camel = (key: string) => key === "viewbox" ? "viewBox" : key.startsWith("aria-") ? key :
   key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()).replace("colspan", "colSpan").replace("rowspan", "rowSpan");
 
 export function compileTemplate(html: string) {
@@ -104,12 +145,29 @@ export function compileTemplate(html: string) {
     }
     return fn(datum, params);
   }
-  return (state: Values, rows: Values[], change: (key: string, value: Values[string]) => void,
-          ask?: (text: string) => void, computed?: Header["computed"]) => {
+  return (state: State, rows: Values[], change: (patch: State) => void,
+          ask?: (text: string) => void, computed?: Header["computed"], prefix = "gui", sources: Record<string, Values[]> = {}, invalid?: () => void) => {
     const vars = Object.fromEntries(Object.entries(state).map(([k, v]) => ["$" + k, v]));
     const params: Record<string, unknown> = { ...vars, $rows: rows };
+    for (const [key, data] of Object.entries(sources)) params["$" + key] = data;
     for (const [key, expression] of Object.entries(computed ?? {})) {
-      params["$" + key] = scalar.parse(evaluate(expression, undefined, params));
+      if (typeof expression === "string") {
+        params["$" + key] = variable.parse(evaluate(expression, undefined, params));
+        continue;
+      }
+      const input = evaluate(expression.from, undefined, params);
+      if (!Array.isArray(input)) throw Error();
+      const projected = input.flatMap((datum, i) => {
+        const scope = { ...params, $i: i };
+        if (expression.filter && !evaluate(expression.filter, datum, scope)) return [];
+        const value = expression.map ? variable.parse(evaluate(expression.map, datum, scope)) : datum;
+        const order = expression.sort ? scalar.parse(evaluate(expression.sort, value, scope)) : i;
+        return [{ value, order }];
+      });
+      if (expression.sort) projected.sort((a, b) => (expression.descending ? -1 : 1) *
+        (typeof a.order === "number" && typeof b.order === "number" ? a.order - b.order :
+          String(a.order).localeCompare(String(b.order))));
+      params["$" + key] = projected.map(entry => entry.value);
     }
     let count = 0;
     let chars = 0;
@@ -128,49 +186,103 @@ export function compileTemplate(html: string) {
       if (a["data-each"] && !repeated) {
         const list = expr(a["data-each"]);
         if (!Array.isArray(list)) throw Error();
-        return list.map((row, n) => visit(node, key + "." + n, row, n, true));
+        const ids = new Set<string>();
+        return list.map((row, n) => {
+          const field = a["data-key"];
+          const id = field ? scalar.parse(row?.[safeKey.parse(field)]) : n;
+          const token = JSON.stringify(id);
+          if (id === null || ids.has(token)) throw Error();
+          ids.add(token);
+          return visit(node, key + "." + token, row, n, true);
+        });
       }
       if (a["data-if"] && !expr(a["data-if"])) return null;
       const props: Record<string, unknown> = { key };
+      const svg = node.namespaceURI.endsWith("svg");
+      if (!svg && tag === "title") return null;
+      if (svg && a.id) props.id = localId(prefix, a.id);
+      if (a.style || a[":style"]) props.style = presentation(String(a[":style"] ? value(a[":style"]) : a.style));
+      if (tag === "img") {
+        if (!/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(a.src)) return null;
+        props.src = a.src;
+        props.alt = a.alt ?? "";
+      }
+      if (tag === "figure" && a["data-chart"]) {
+        const target = a["data-select"], field = a["data-field"];
+        return createElement(Chart, { key, spec: a["data-chart"], label: a["aria-label"] || "统计图",
+          data: expr(a["data-values"] || "rows"),
+          onPick: target && Object.hasOwn(state, target) && safeKey.safeParse(field).success ? row => {
+            const picked = scalar.safeParse(row[field]);
+            if (picked.success) change({ [target]: picked.data });
+          } : undefined });
+      }
       if (a.class) props.className = a.class.split(/\s+/).filter(c => classes.has(c)).map(c => "gui-" + c).join(" ");
       for (const [k, raw] of Object.entries(a)) {
         const dynamic = k.startsWith(":");
         const attr = camel(dynamic ? k.slice(1) : k);
         if (!attrs.has(attr)) continue;
         const v = dynamic ? value(raw) : raw;
-        if ((attr === "fill" || attr === "stroke") && !colors.test(String(v))) continue;
+        if (["fill", "stroke", "stopColor", "clipPath"].includes(attr)) {
+          props[attr] = paint(prefix, String(v));
+          continue;
+        }
         if (attr === "value" && tag !== "option" && tag !== "meter" && tag !== "progress") continue;
         props[attr] = v;
       }
       if (tag === "input" || tag === "select") {
-        const field = a["data-bind"];
-        const type = a.type || "text";
-        if (!field || !Object.hasOwn(state, field)) throw Error();
+        const match = /^([a-zA-Z]\w*)(?:(\[\])?\.([^.]+))?$/.exec(a["data-bind"]);
+        if (!match || !Object.hasOwn(state, match[1])) throw Error();
+        const [, field, many, prop] = match;
+        const root = state[field];
+        const index = many && Array.isArray(root) ? root.findIndex(entry => entry === datum) : -1;
+        const entry = many && Array.isArray(root) ? root[index] : root;
+        const obj = entry && typeof entry === "object" && !Array.isArray(entry) ? entry : null;
+        if (prop && (!obj || !Object.hasOwn(obj, prop))) throw Error();
+        const current = scalar.parse(prop && obj ? obj[prop] : entry);
+        const type = tag === "input" ? a.type || "text" : "select";
         if (tag === "input") {
-          if (!["number", "text", "checkbox", "range", "date", "color"].includes(type)) throw Error();
+          if (!["number", "text", "checkbox", "radio", "range", "date", "month", "time", "color"].includes(type)) throw Error();
           props.type = type;
           props.autoComplete = "off";
           props.maxLength = 4096;
         }
-        const box = tag === "input" && type === "checkbox";
-        if (box) props.checked = Boolean(state[field]);
-        else props.value = state[field] ?? "";
+        if (type === "checkbox") props.checked = Boolean(current);
+        else if (type === "radio") props.checked = current === a.value;
+        else props.value = current ?? "";
         props.onChange = (e: ChangeEvent<HTMLInputElement>) => {
           const el = e.currentTarget;
-          change(field, box ? el.checked : ["range", "number"].includes(type) && el.value !== ""
-            ? Number(el.value) : el.value);
+          const next = type === "checkbox" ? el.checked : type === "radio" ? a.value :
+            ["range", "number"].includes(type) && el.value !== "" ? Number(el.value) : el.value;
+          const updated = prop && obj ? { ...obj, [prop]: next } : next;
+          change({ [field]: many && Array.isArray(root) ? root.map((r, j) => j === index ? updated : r) : updated });
         };
       }
-      if (tag === "button") {
-        props.type = "button";
+      if (tag === "button" || svg) {
+        if (!svg) props.type = "button";
         const target = a["data-set"];
-        if (target && Object.hasOwn(state, target)) {
-        const next = value(a["data-value"]);
-        props.onClick = () => change(target, next);
-        } else if (ask && a["data-ask"]) props.onClick = () => ask(a["data-ask"]);
-        else props.disabled = true;
+        let action: (() => void) | undefined;
+        if (a["data-update"] || (target && Object.hasOwn(state, target))) {
+          action = () => {
+            try {
+              const patch = z.record(name, variable).parse(a["data-update"] ? expr(a["data-update"]) :
+                { [target]: expr(a["data-value"]) });
+              if (!Object.keys(patch).every(k => Object.hasOwn(state, k))) throw Error();
+              change(patch);
+            } catch { invalid?.(); }
+          };
+        } else if (ask && a["data-ask"]) action = () => ask(a["data-ask"]);
+        if (action) {
+          props.onClick = action;
+          if (svg) {
+            props.tabIndex = 0;
+            props.role = "button";
+            props.onKeyDown = (e: KeyboardEvent) => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); action(); }
+            };
+          }
+        } else if (!svg) props.disabled = true;
       }
-      if (["input", "br", "hr"].includes(tag)) return createElement(tag, props);
+      if (["input", "img", "br", "hr"].includes(tag)) return createElement(tag, props);
       const children = a["data-text"] ? String(value(a["data-text"]) ?? "") :
         node.childNodes.map((child, n) => visit(child, key + "." + n, datum, i));
       return createElement(tag, props, children);

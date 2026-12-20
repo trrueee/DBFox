@@ -22,6 +22,7 @@ from dbfox_dlc_api import (
     ToolSemanticSpec,
 )
 
+from .columnar import PageRequest, PageResult, read_page
 from .contracts import (
     BindingOutput,
     FileCitationInput,
@@ -296,6 +297,14 @@ def _register_operations(host: BackendExtensionHost, store: WorkspaceBindingStor
         except WorkspaceError as exc:
             raise _operation_error(str(exc)) from exc
 
+    def page_file(input: PageRequest, context: DlcOperationContext) -> PageResult:
+        try:
+            return read_page(project_workspace(context, input.binding_generation), input)
+        except WorkspaceBindingChanged as exc:
+            raise _operation_error("项目文件夹已变化。", code="WORKSPACE_BINDING_CHANGED", status=409) from exc
+        except Exception as exc:
+            raise _operation_error("无法读取列式数据，请核对版本、字段和文件格式。") from exc
+
     def write_file(input: ProjectFileWriteInput, context: DlcOperationContext) -> FileMutationOutput:
         try:
             workspace = project_workspace(context, input.binding_generation)
@@ -358,6 +367,7 @@ def _register_operations(host: BackendExtensionHost, store: WorkspaceBindingStor
         DlcOperationSpec(name="binding.delete", input_model=EmptyInput, output_model=DeleteBindingOutput, handler=delete_binding, scope="project"),
         DlcOperationSpec(name="files.list", input_model=PathInput, output_model=FileListOutput, handler=list_files, scope="project", capabilities=("filesystem_read",)),
         DlcOperationSpec(name="files.read", input_model=ProjectFileReadInput, output_model=FileReadOutput, handler=read_file, scope="project", capabilities=("filesystem_read",)),
+        DlcOperationSpec(name="files.page", input_model=PageRequest, output_model=PageResult, handler=page_file, scope="project", capabilities=("filesystem_read",)),
         DlcOperationSpec(name="files.write", input_model=ProjectFileWriteInput, output_model=FileMutationOutput, handler=write_file, scope="project", capabilities=("filesystem_write",)),
         DlcOperationSpec(name="files.delete", input_model=FileDeleteInput, output_model=FileDeleteOutput, handler=delete_file, scope="project", capabilities=("filesystem_write",)),
         DlcOperationSpec(name="files.move", input_model=FileMoveInput, output_model=FileMoveOutput, handler=move_file, scope="project", capabilities=("filesystem_write",)),
