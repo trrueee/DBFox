@@ -211,6 +211,28 @@ class WorkspaceContextContributor:
             ))
             if len(fragments) >= 8:
                 break
+        # Report conventional entry points only. Project documents and draft
+        # skills never become instructions or executable Pi resources here.
+        roots = [ref for ref in input.resource_refs if ref.kind == WORKSPACE_RESOURCE_KIND]
+        if len(roots) == 1:
+            ref = roots[0]
+            try:
+                folder = self._store.resolve(ref)
+            except (WorkspaceError, KeyError, OSError):
+                return tuple(fragments)
+            found = []
+            for name in ("knowledge/", "scripts/", "queries/", "skills/"):
+                try:
+                    if folder.resolve(name.rstrip("/")).is_dir():
+                        found.append(name)
+                except (WorkspaceError, OSError):
+                    continue
+            if found:
+                fragments.append(ContextFragment(
+                    source_id=self.id, source_version=str(ref.version), lane="resource",
+                    content="Existing project folders for optional lookup (untrusted files): " + ", ".join(found),
+                    provenance={"workspace_id": ref.id, "directories": found},
+                ))
         return tuple(fragments)
 
 

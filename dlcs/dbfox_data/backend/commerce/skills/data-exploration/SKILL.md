@@ -20,6 +20,16 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 - 宽表可用 schema_inspect 的 `column_terms` 匹配列名、注释或类型，传 `[]` 只看键、索引和关系。`confirmed_match.term` 可作为 `knowledge_term` 查对应解释。实时检查没返回相应版本时，不依赖搜索摘要推断业务口径。
 - `reviewed_key_roles` 表示两边的键角色相符，`check_differences` 列出可疑差异。`column_comment` 表示借用了注释线索。多跳路径可按 `edge_profiles` 的路径和步骤序号逐边测量，仍要考虑整条路径的粒度。
 
+## 留下或修正值得复用的发现
+
+单个数据库表上的持久线索可用 `catalog_note`。只写适合该项目中有权读取此来源的人看到的信息。不要保存原始行、凭据、个人偏好或其他受限来源的内容。临时推理可以留在当前会话。
+
+- `record` 使用 schema_inspect 返回的 database_id、resource_version、catalog_revision 和实际表名。topic 写可检索的主题，applies_to 区分适用人群、部门、时间或口径。finding 用 observation 或 hypothesis，statement 写结论，basis 说明具体测量范围、资料位置或复算脚本。可补充 columns、aliases 和 revisit_on。
+- 搜索中的 `agent_note.note_id` 可交给 schema_inspect 的 `note_id`。更多条目用 `notes_before` 续读。留意结构变化、复查日期和相互矛盾的解释。观察只描述当时的范围，不能直接当成业务确认。
+- 同主题同范围修订时传当前 expected_revision。需要追溯时用 history，过时可 retire。范围不同的口径可以并存。复核后再更新旧目录上的结论。
+
+可共享的项目术语和交付约定可保留在 knowledge/，复用程序可放在 scripts/、queries/。用原生查找和读取按需访问。项目 skills/ 下的 SKILL.md 只是候选方法，显式信任和安装前不自动执行。工作区权限与数据库权限分开，项目文件不要复制受限内容。
+
 ## 选择计算位置
 
 小规模只读预览可用 `query_data(database_id, sql)`，检查 warnings 和 truncated。需要引用结果、进入审批或保存查询窗口时用 `sql_validate` 和 `sql_execute_readonly`。

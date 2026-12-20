@@ -1357,6 +1357,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-19 项目观察、修订和按需发现已实现。合同见 docs/architecture/data-sql-results.md，
+    # 定向证据见 verification/tests/system/test_catalog_notes.py。未做真实模型验收。
     # 2026-12-19 Pi 数据发现增量已实现。范围及续读合同见 docs/architecture/data-sql-results.md，
     # 新增定向检查见 verification/tests/system/test_discovery_pages.py，未重新验收历史任务。
     depends_on: ["INT-03"]

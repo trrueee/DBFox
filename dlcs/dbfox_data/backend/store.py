@@ -32,7 +32,7 @@ from .contracts import (
     ReconciledDatasetSource,
     ResultDatasetSource,
 )
-from . import catalog_graph, catalog_index, catalog_knowledge
+from . import catalog_graph, catalog_index, catalog_knowledge, catalog_notes
 from .inventory import SchemaInventory, SyncResult
 from .resource_kind import DATABASE_RESOURCE_KIND
 
@@ -429,6 +429,7 @@ class DataStateStore:
 
             catalog_index.initialize(connection)
             catalog_knowledge.initialize(connection)
+            catalog_notes.initialize(connection)
             initialize_plans(connection)
             connection.execute("""CREATE TABLE IF NOT EXISTS python_exchanges (
                 id TEXT PRIMARY KEY, project_id TEXT NOT NULL, session_id TEXT NOT NULL,
@@ -1004,6 +1005,9 @@ class DataStateStore:
                             connection, database_id, query, results, n, 3 * catalog_index.STRIDE,
                             distinct_tables=distinct_tables,
                         )
+                    if epoch[2] is not None:
+                        results = catalog_notes.rank(connection, database_id, expected_resource_version,
+                                                     current, query, results, n, distinct_tables)
                     return results
 
                 collect(query, current, epoch, ranked,

@@ -23,6 +23,7 @@ from dbfox_dlc_api import (
 from .catalog_graph import cross_source_paths
 from .catalog_index import compact, fold, tokens as search_tokens
 from .catalog_knowledge import inspected_knowledge, reviewed_keys, search_clock
+from .catalog_notes import inspect_notes
 from .catalog_pack import method
 from .connection import DataConnectionBoundary
 from .contracts import (
@@ -276,14 +277,15 @@ class SchemaSearchTool(
     name = "schema_search"
     group = "catalog"
     description = (
-        "Search names, comments and shared aliases for tables, columns and paths. "
+        "Search names, comments, shared aliases and unverified project notes. "
+        "Use schema_inspect(note_id) for agent_note hits. "
         "For more hits repeat one expression from queries[query_index] with its cursor. "
         "Combine co-occurring fields in a query, separate independent concepts. "
         "Measure key multiplicity with sql_validate(profile) then sql_execute_readonly before joining."
     )
     input_model = SchemaSearchInput
     output_model = SchemaSearchOutput
-    version = "7"
+    version = "8"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -343,6 +345,8 @@ class SchemaSearchTool(
                     candidate["matched_queries"].append(query)
                     if item.get("confirmed_match"):
                         candidate["confirmed_match"] = item["confirmed_match"]
+                    if item.get("agent_note"):
+                        candidate.setdefault("agent_note", item["agent_note"])
                     if item.get("matched_terms"):
                         candidate["matched_terms"] = list(dict.fromkeys(
                             [*candidate.get("matched_terms", []), *item["matched_terms"]]))[:8]
@@ -452,7 +456,7 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
     )
     input_model = SchemaDiscoverInput
     output_model = SchemaDiscoverOutput
-    version = "3"
+    version = "4"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe", capabilities=("filesystem_read",), concurrency="parallel_safe",
@@ -524,7 +528,7 @@ class SchemaDiscoverTool(_CatalogTool, BaseTool[SchemaDiscoverInput, SchemaDisco
                                                    columns=columns, reviewed_keys=reviews))
                             column = hit.get("column_name")
                             entry = dict(query=index, schema_name=schema, table_name=name, reasons=hit["reasons"])
-                            for field in ("confirmed_match", "matched_terms", "primary_key_member",
+                            for field in ("confirmed_match", "agent_note", "matched_terms", "primary_key_member",
                                           "foreign_key_member", "captured_rows", "row_count_estimate"):
                                 if field in hit:
                                     entry[field] = hit[field]
@@ -638,7 +642,7 @@ class SchemaInspectTool(
     )
     input_model = SchemaInspectInput
     output_model = SchemaInspectOutput
-    version = "6"
+    version = "7"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",
@@ -680,13 +684,21 @@ class SchemaInspectTool(
                                             tool_input.knowledge_term)
                 if notes is not None:
                     extra["catalog_knowledge"] = notes
+                if not tool_input.cursor or tool_input.note_id or tool_input.notes_before:
+                    reports = inspect_notes(self._store, handle, output.catalog_revision, tables,
+                                            tool_input.note_id, tool_input.notes_before)
+                    if reports:
+                        extra["agent_notes"] = reports
             if tool_input.method:
                 extra["method"] = method(tool_input.method)
             scope = {"database_id": handle.id, "resource_version": handle.scope_version,
                      "catalog_revision": output.catalog_revision}
             omitted = []
             # Preserve at least half of the observation for structure. Never split a reviewed definition.
-            for key in ("method", "published_guide", "catalog_knowledge"):
+            selected_notes = tool_input.note_id or tool_input.notes_before
+            optional = (("catalog_knowledge", "agent_notes") if selected_notes
+                        else ("agent_notes", "catalog_knowledge"))
+            for key in ("method", "published_guide", *optional):
                 if len(_encoded(extra)) > 14_000 and key in extra:
                     del extra[key]
                     omitted.append(key)
@@ -706,7 +718,7 @@ class SchemaInspectTool(
         return ToolObservationProjection(
             summary=f"已检查 {len(inspections)} 个数据库对象。",
             facts={
-                **{key: output[key] for key in ("method", "catalog_knowledge", "published_guide")
+                **{key: output[key] for key in ("method", "catalog_knowledge", "published_guide", "agent_notes")
                    if output.get(key)},
                 "inspections": inspections,
                 "inspection_count": len(inspections),

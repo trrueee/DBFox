@@ -197,6 +197,10 @@ class InspectionCursor(ToolInputModel):
 
 
 class SchemaInspectInput(DatabaseTargetInput):
+    note_id: int | None = Field(default=None, ge=1, le=2**63-1,
+        description="Expand one current agent_note hit on the specified table. Not a confirmed definition.")
+    notes_before: int | None = Field(default=None, ge=1, le=2**63-1,
+        description="Continue the table's project notes using next_notes_before.")
     knowledge_term: str | None = Field(default=None, min_length=1, max_length=64,
         description="Exact confirmed_match.term to retrieve on a table, including older active definitions.")
     column_terms: list[Identifier] | None = Field(default=None, max_length=32, description=(
@@ -219,7 +223,9 @@ class SchemaInspectInput(DatabaseTargetInput):
 
     @model_validator(mode="after")
     def require_unique_targets(self) -> "SchemaInspectInput":
-        if self.cursor and len(self.targets) != 1:
+        if self.note_id and self.notes_before:
+            raise ValueError("Use a note ID or a notes cursor.")
+        if (self.cursor or self.note_id or self.notes_before) and len(self.targets) != 1:
             raise ValueError("Continue one inspection target at a time")
         normalized = [target.strip() for target in self.targets]
         if len({target.casefold() for target in normalized}) != len(normalized):
@@ -240,6 +246,7 @@ class SchemaInspection(ToolOutputModel):
 
 
 class SchemaInspectOutput(ToolOutputModel):
+    agent_notes: JsonObject | None = Field(default=None, exclude_if=lambda value: value is None)
     database_id: str
     resource_version: str
     omitted_context: list[str] = Field(default_factory=list)

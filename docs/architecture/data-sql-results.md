@@ -74,12 +74,45 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 绑定阶段只冻结输入。用返回的 database_id 调用 `sql_validate(prepared=true)`，重新解析输入与版本，复编译并核对 SQL 摘要，再走原有安全检查、Artifact 和只读执行。这样 Pi 无需传回展开的内部字段和长 SQL。未新增执行器、依赖、迁移或并行目录。代价是需要复制有界窗口和复编译，沿用计算引擎的行数、列数、单元格、字节与语法树预算。长复合键或宽表可能超过预算，可先投影必要列。跨库捕获时刻可能不同。
 
-采用两种有不同可信度和失效方式的历史信息。
+历史查询、项目观察与业务确认各自保留来源和失效条件。
+
+- **跨会话的项目观察**。通过 [catalog_note](../../dlcs/dbfox_data/backend/catalog_notes.py) 关联到一个当前授权的数据库表。搜索只匹配主题和显式别名，沿用 Catalog 的词组匹配、候选排序和分页，正文与依据留给按需检查。搜索结果中的 agent_note 和 confirmed_match 相互独立。
 
 - **同会话内的查询线索**。参考 [OpenMetadata 的使用关系](https://docs.open-metadata.org/v1.12.x/how-to-guides/data-discovery/discover)及 [DataHub 的 SQL 解析](https://github.com/datahub-project/datahub/blob/master/docs/lineage/sql_parsing.md)，[QueryContext](../../dlcs/dbfox_data/backend/query_context.py) 从内核已授权的近期 Artifact 中匹配完成运行的查询和执行结果，核对来源、版本和查询指纹。使用 SQLGlot 的作用域解析提取直接物理表、等值连接和分组。最多保留三组不同结构和 2,200 字符的条目。省略表达式、谓词值和业务行，保留可回查的结果引用。不会把 CTE 名当成物理表，也不从校验成功推导已执行。旧查询只提供探索方向。没有建立第二份历史库。
 - **项目内明确共享的解释**。通过现有 catalog.review 操作可用 project: 前缀声明非内置实体，如 `project:station`。草案须由人确认并同意分享。两侧实体和键角色集合一致时，即使列名无共同字面，也可以按角色生成候选。键类型、单位、时间基准、粒度和适用范围不同会在路径中标出。候选保留两侧术语和修订。必须实时检查完整解释并验证值域。撤回或过期后不再用它产生候选。Agent 无权自行确认事实。
 
 关联判断参考 [MetricFlow 的实体图](https://docs.getdbt.com/docs/build/join-logic) 和 [RAT-SQL](https://aclanthology.org/2020.acl-main.677/) 对关系的显式处理。项目不要求先建立完整语义层。语义角色、完整主键、角色前缀和桥表是不同来源的线索，不能只靠匹配覆盖率确认身份。跨来源推断始终标记为未验证。实测与边界见[关联实验](../quality/schema-linking.md)。
+
+### 项目观察的使用与修正
+
+Pi 经 Tool Search 或 Codemode 发现 `catalog_note`。示例中的来源版本和修订由当前 schema_inspect 提供。普通预览、SQL 和文件操作都不自动生成笔记。
+
+```json
+{
+  "action": "record",
+  "database_id": "example",
+  "resource_version": "1:1",
+  "catalog_revision": 4,
+  "table": "readings",
+  "topic": "测站记录粒度",
+  "applies_to": "北区小时报表",
+  "finding": {
+    "kind": "observation",
+    "statement": "同一测站同一小时可能有多条上报记录",
+    "basis": "2026 年 11 月按站点和整点分组，复算见 queries/check_grain.sql",
+    "aliases": ["重复上报"],
+    "columns": ["station_id", "observed_at"]
+  }
+}
+```
+
+记录区分 observation 和 hypothesis。依据是作者陈述，系统只记录调用标识、UTC 时间、来源版本、目录修订、结构指纹和修订关系，未认证脚本或文档内容。修订关系参考 [W3C PROV 的版本派生](https://www.w3.org/TR/prov-dm/#term-revision)。同一来源版本、表、主题和适用范围构成一条版本线，保留大小写。首次写入默认 expected_revision 为零，修正和 retire 要求当前版本。相同内容在同一目录修订重复提交不追加。history 按修订倒序读取，next_before 可传给 before。撤回移除搜索入口，保留历史。表从目录删除时级联删除笔记，重新绑定的来源不继承原授权。
+
+`schema_search` 和 `schema_discover` 的 agent_note 提供 note_id。通过 `schema_inspect`、`dbfox inspect SOURCE TABLE --note-id N` 或 Python `dbfox.inspect(source, table, note_id=n)` 查看。notes_before 续读同一表的其他当前笔记。检索游标在笔记变化后失效。目录刷新或到达 revisit_on 后别名不再参与检索，仍可从原表检查旧观察。inventory_changed、shape_changed、live_columns_match、review_due 分别标出目录变化、目录结构差异、实时列核对和日期状态。结构相同不能证明数据内容未变。核对后可写入新修订。
+
+笔记属于项目内该数据库的授权读者。写入只走已授权的 Data 工具，Shell 通道只读。当前没有个人笔记隔离或自动跨源信息流追踪，不能在单源笔记里放入别人无权查看的内容。已导出的文件、会话与备份按各自权限和生命周期管理。目录撤回不会抹除这些副本。
+
+工作区只报告已授权目录下实际存在的 knowledge/、scripts/、queries/ 和 skills/。项目说明、SQL、Python 和方法草稿按需读取。参考 [Agent Skills 渐进加载](https://agentskills.io/specification#progressive-disclosure)，项目文件不会自动成为系统指令。技能加载仍由 Pi 的受信配置控制。没有增加回合结束钩子、后台提取任务或额外模型请求。
 
 ### 研究结果如何影响工具设计
 

@@ -84,7 +84,8 @@ def clock(db, database_id):
 
 def search_clock(db, database_id):
     revision = clock(db, database_id)
-    return (revision, _today() if revision is not None else None)
+    notes = db.execute("SELECT max(seq) FROM catalog_notes_v1 WHERE database_id=?", (database_id,)).fetchone()[0]
+    return (revision, _today() if revision or notes else None, notes)
 
 
 def _fold(text):

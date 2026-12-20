@@ -81,8 +81,10 @@ def discover(sources, terms, *, distinct_tables=False):
                                        distinct_tables=distinct_tables)))
 
 
-def inspect(source, table, *, column_terms=None, cursor=None, knowledge_term=None):
+def inspect(source, table, *, column_terms=None, cursor=None, knowledge_term=None,
+            note_id=None, notes_before=None):
     return json.loads(b"".join(_chunks("inspect", source=source, term=table,
+                                       note_id=note_id, notes_before=notes_before,
                                        column_terms=column_terms, cursor=cursor, knowledge_term=knowledge_term)))
 
 
@@ -177,6 +179,9 @@ def main():
     cmd.add_argument("source")
     cmd.add_argument("table")
     cmd.add_argument("--knowledge-term")
+    notes = cmd.add_mutually_exclusive_group()
+    notes.add_argument("--note-id", type=int, help="Expand an unverified agent_note search hit")
+    notes.add_argument("--notes-before", type=int, help="Read older current notes using next_notes_before")
     cmd.add_argument("--cursor", type=json.loads, help="next_cursor as JSON")
     fields = cmd.add_mutually_exclusive_group()
     fields.add_argument("--column", dest="column_terms", action="append")

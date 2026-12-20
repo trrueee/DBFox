@@ -212,6 +212,7 @@ class ProgramData:
                     args.update(queries=[request["term"]], distinct_tables=request.get("distinct_tables", False))
                 elif action == "inspect":
                     args.update(targets=[request["term"]], column_terms=request.get("column_terms"),
+                                note_id=request.get("note_id"), notes_before=request.get("notes_before"),
                                 knowledge_term=request.get("knowledge_term"))
                 elif action == "list":
                     args.update(name_filter=request.get("name_filter"))
