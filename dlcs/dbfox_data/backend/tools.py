@@ -87,7 +87,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
     ) -> ToolOutcome[SqlValidateOutput]:
         return self.validate(tool_input, context, streaming=False)
 
-    def validate(self, tool_input, context, *, streaming):
+    def validate(self, tool_input, context, *, streaming, parameters=None):
         resource_ref, handle = select_database(context, tool_input.database_id)
         dialect = canonical_sql_dialect(handle.dialect)
         scope = DatabaseSafetyScope(
@@ -109,7 +109,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
                     case_sensitive=handle.dialect == "postgresql",
                 ),
             ),
-            dry_run_validator=lambda sql, _parameters: self._connection.explain(handle, sql),
+            dry_run_validator=lambda sql, bound: self._connection.explain(handle, sql, bound) if bound else self._connection.explain(handle, sql),
         )
         policy: ExecutionPolicy = (
             "user_readonly"
@@ -131,7 +131,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         decision = gate.execution_decision(
             scope,
             sql,
-            policy=policy,
+            policy=policy, parameters=parameters,
         )
         decision_payload = decision.model_dump(mode="json")
         safe_sql = str(decision.safe_sql or "")
@@ -150,6 +150,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         fingerprint = query_fingerprint(
             resource_ref,
             safe_sql or decision.original_sql,
+            parameters,
         )
         safety = ArtifactDraft(
             key="safety",
@@ -185,7 +186,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
                 "safeSql": safe_sql,
                 "dialect": dialect,
                 "queryFingerprint": fingerprint,
-                "parameters": {},
+                "parameters": dict(parameters or {}),
                 **profile_binding,
                 **({"source": handle.source.model_dump(mode="json")} if handle.dialect == "duckdb" else {}),
             },
@@ -301,6 +302,7 @@ class SqlExecuteReadonlyTool(
             return self._connection.execute_readonly(
                 handle, validated.safe_sql, invocation_id=context.invocation_id,
                 cancellation_probe=context.is_cancelled, consume_cursor=consume_cursor,
+                parameters=validated.sql_artifact.payload.get("parameters") or None,
             )
         result = self._connection.execute_readonly(
             handle,

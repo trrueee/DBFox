@@ -367,7 +367,7 @@ def _register_operations(host: BackendExtensionHost, store: WorkspaceBindingStor
         DlcOperationSpec(name="binding.delete", input_model=EmptyInput, output_model=DeleteBindingOutput, handler=delete_binding, scope="project"),
         DlcOperationSpec(name="files.list", input_model=PathInput, output_model=FileListOutput, handler=list_files, scope="project", capabilities=("filesystem_read",)),
         DlcOperationSpec(name="files.read", input_model=ProjectFileReadInput, output_model=FileReadOutput, handler=read_file, scope="project", capabilities=("filesystem_read",)),
-        DlcOperationSpec(name="files.page", input_model=PageRequest, output_model=PageResult, handler=page_file, scope="project", capabilities=("filesystem_read",)),
+        DlcOperationSpec(name="files.page", input_model=PageRequest, output_model=PageResult, handler=page_file, scope="project", capabilities=("filesystem_read",), max_output_bytes=5 * 1024 * 1024),
         DlcOperationSpec(name="files.write", input_model=ProjectFileWriteInput, output_model=FileMutationOutput, handler=write_file, scope="project", capabilities=("filesystem_write",)),
         DlcOperationSpec(name="files.delete", input_model=FileDeleteInput, output_model=FileDeleteOutput, handler=delete_file, scope="project", capabilities=("filesystem_write",)),
         DlcOperationSpec(name="files.move", input_model=FileMoveInput, output_model=FileMoveOutput, handler=move_file, scope="project", capabilities=("filesystem_write",)),

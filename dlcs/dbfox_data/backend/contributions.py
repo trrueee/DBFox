@@ -163,7 +163,10 @@ def register(host: BackendExtensionHost) -> None:
     executor = SqlExecuteReadonlyTool(connection)
     host.tools.register(validator)
     host.tools.register(executor)
-    host.tools.register(QueryDataTool(validator, executor))
+    from .application_query import operation as application_query
+    direct = QueryDataTool(validator, executor)
+    host.tools.register(direct)
+    host.operations.register(application_query(store, direct))
     host.tools.register(CatalogOverviewTool(store, connection))
     host.tools.register(CatalogRefreshTool(store, connection))
     host.tools.register(SchemaListTool(store, connection))

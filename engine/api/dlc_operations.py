@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+from threading import Event
+from uuid import uuid4
 import logging
 from typing import Annotated, Any
 
@@ -305,7 +308,10 @@ async def invoke_dlc_operation(
                 raise DlcOperationError(code=exc.code, message=str(exc), status_code=409) from None
 
     # 5. Build execution context
+    cancelled = Event()
     ctx = DlcOperationContext(
+        invocation_id="operation_" + uuid4().hex,
+        is_cancelled=cancelled.is_set,
         dlc_id=dlc_id,
         operation_name=operation_name,
         project_id=project_id,
@@ -370,9 +376,29 @@ async def invoke_dlc_operation(
             project_id=project_id,
         )
 
-    # 6. Execute handler exactly once in threadpool (non-blocking)
+    # Only opt-in reads may be interrupted on HTTP disconnect. Never replay.
+    async def monitor() -> None:
+        while not await request.is_disconnected():
+            await asyncio.sleep(0.15)
+        cancelled.set()
+        await run_in_threadpool(spec.cancel, ctx.invocation_id)
+
+    async def execute_once():
+        if spec.cancel is None:
+            return await run_in_threadpool(spec.handler, input_data, ctx)
+        watcher = asyncio.create_task(monitor())
+        try:
+            return await run_in_threadpool(spec.handler, input_data, ctx)
+        except asyncio.CancelledError:
+            cancelled.set()
+            await run_in_threadpool(spec.cancel, ctx.invocation_id)
+            raise
+        finally:
+            watcher.cancel()
+            await asyncio.gather(watcher, return_exceptions=True)
+
     try:
-        result = await run_in_threadpool(spec.handler, input_data, ctx)
+        result = await execute_once()
     except DlcOperationError as exc:
         if credential_lease_id:
             _recover_operation_credentials(

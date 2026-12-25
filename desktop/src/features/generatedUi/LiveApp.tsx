@@ -3,7 +3,7 @@ import { Button } from "../../components/ui";
 import guest from "./guest.js?raw";
 import type { State, Values } from "./template";
 
-export type SourceInfo = { delivery: "sample" | "page" | "complete"; status: "ready" | "unloaded" | "loading" | "error"; version?: string | number;
+export type SourceInfo = { delivery: "sample" | "page" | "complete"; fingerprint?: string; observedAt?: string; status: "review" | "ready" | "unloaded" | "loading" | "error"; version?: string | number;
   total?: number; page?: number; complete?: boolean; offset?: number; returned?: number };
 type Input = { state: State; data: Record<string, Values[]>; sources: Record<string, SourceInfo> };
 type Props = { body: string; title: string; inline: boolean; height?: number; vega: boolean; input: Input;

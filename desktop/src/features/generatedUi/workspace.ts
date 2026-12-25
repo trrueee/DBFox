@@ -1,6 +1,7 @@
 import { invokeBoundDlcOperation } from "../dlc/extensionHost";
 import { selectActiveConversationId, useWorkspaceStore } from "../../stores/workspaceStore";
-import type { Values } from "./template";
+import { listProjectResources } from "../resources/projectResourceRepository";
+import type { DataSpec, Values } from "./template";
 
 type Binding = { project_id: string; binding_generation: string };
 type Chunk = { path: string; content: string; sha256: string; offset: number; next_offset: number; content_truncated: boolean };
@@ -28,8 +29,8 @@ async function workspace(session: string | undefined, projectId: string, signal:
   return Object.assign(invoke, { generation: binding.binding_generation });
 }
 
-export async function saveDocument(session: string, projectId: string, content: string, app: boolean, signal: AbortSignal) {
-  const invoke = await workspace(session, projectId, signal);
+export async function saveDocument(session: string | undefined, projectId: string, content: string, app: boolean, signal: AbortSignal, generation?: string) {
+  const invoke = await workspace(session, projectId, signal, generation);
   const path = "view-" + crypto.randomUUID().slice(0, 8) + (app ? ".html" : ".md");
   const result = await invoke<{ created: boolean; path: string }>("files.write", { path, content });
   if (!result.created || result.path !== path) throw Error();
@@ -74,4 +75,32 @@ export async function readColumnarPage(session: string | undefined, project: str
   const invoke = await workspace(session, project, signal, generation);
   const page = await invoke<{ rows: Values[]; total: number; version: string }>("files.page", input);
   return { ...page, generation: invoke.generation };
+}
+
+export type QueryGrant = { version: string | number; approval?: string };
+type Answer = { rows: Values[] | null; fingerprint: string; version: string; observed_at?: string; review_sql?: string };
+
+// Only the host owns the definition, version and approval. The iframe can
+// change previously declared scalar values, never the SQL or database.
+export async function queryApplication(projectId: string, session: string | undefined, spec: DataSpec,
+  parameters: Values, grant: QueryGrant | undefined, signal: AbortSignal) {
+  function check() {
+    signal.throwIfAborted();
+    const current = useWorkspaceStore.getState();
+    if (current.activeProjectId !== projectId || (session && selectActiveConversationId(current) !== session)) throw Error();
+  }
+  check();
+  if (!spec.query || !spec.fields) throw Error();
+  const database = spec.query.database;
+  const version = grant?.version ?? (await listProjectResources(projectId))
+    .find(d => d.kind === "dbfox.data.database" && d.id === database)?.version;
+  check();
+  if (version === undefined) throw Error();
+  const result = await invokeBoundDlcOperation<Answer>("dbfox.data", "query.application", {
+    database_id: database, resource_version: version, sql: spec.query.sql,
+    parameters, fields: spec.fields, approval: grant?.approval,
+  }, {projectId, signal});
+  check();
+  if (result.version !== String(version) || !result.fingerprint) throw Error();
+  return { ...result, resourceVersion: version };
 }

@@ -278,6 +278,8 @@ class DlcOperationContext:
     resource_resolver: Callable[[ResourceScopeRef], Any] | None = None
 
     frame: OperationFrame | None = None
+    invocation_id: str = ""
+    is_cancelled: Callable[[], bool] = lambda: False
 
     def resource(self, ref: ResourceScopeRef) -> Any:
         if ref not in self.resource_refs or self.resource_resolver is None:
@@ -306,6 +308,7 @@ class DlcOperationSpec:
     credential_lease_required: bool = False
     # Opt-in: one typed input artifact_id + artifact_version, same session only.
     frame_sources: tuple[tuple[str, int], ...] = ()
+    cancel: Callable[[str], None] | None = None
 
 
 class ExtensionToolsHost(Protocol):

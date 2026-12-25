@@ -1,4 +1,4 @@
-import { useId, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
 import { Button } from "../../components/ui";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
@@ -10,14 +10,15 @@ import type { WorkspaceDockTab } from "../../types/workspace";
 import { bindCitedSnapshot, PAGE_SIZE } from "../conversation/workspace/inlineSnapshot";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 import { downloadTextFile } from "../workspace/artifacts/artifactActions";
-import { compileTemplate, header, parameters, type Header, type State, type DataSpec, type Values } from "./template";
+import { compileTemplate, header, inputKey, type Header, type State, type DataSpec, type Values } from "./template";
 import { readBlock, type Block } from "./fence";
 import { DataSource, type DataControl, type ReadState } from "./DataSource";
 import { saveDocument } from "./workspace";
+import { summarizeState, trackView } from "./workContext";
 import "./interactive.css";
 
 type Props = { block: Block; item?: AssistantMessageItem; artifacts?: ConversationArtifact[]; dock?: boolean;
-  workspace?: { projectId: string; generation: string } };
+  workspace?: { projectId: string; generation: string; sha256?: string; path?: string } };
 type Controls = { session: string; values: State };
 // Share parameters across chat and Dock, never cache rows or write inputs to browser storage.
 const useParameters = create(() => ({ entries: new Map<string, Controls>() }));
@@ -74,11 +75,11 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   const sources: Record<string, SourceInfo> = {};
   const readers = !block.streaming && Object.entries(specs).map(([alias, spec]) => {
     const result = pages[alias];
-    const page = typeof result === "object" && result.query === JSON.stringify(parameters(spec, values)) ? result : undefined;
+    const page = typeof result === "object" && result.query === inputKey(spec, values) ? result : undefined;
     data[alias] = page?.rows ?? [];
-    const delivery = spec.delivery ?? "page";
+    const delivery = spec.query ? "complete" : spec.delivery ?? "page";
     sources[alias] = page ? { delivery, returned: page.rows.length, status: "ready", total: page.total, version: page.version ?? spec.version,
-      page: page.n, complete: page.rows.length === page.total, offset: delivery === "page" ? (page.n - 1) * PAGE_SIZE : undefined } : { delivery, status: typeof result === "string" ? result : result ? "loading" : "unloaded" };
+      fingerprint: page.fingerprint, observedAt: page.observedAt, page: page.n, complete: page.rows.length === page.total, offset: delivery === "page" ? (page.n - 1) * PAGE_SIZE : undefined } : { delivery, status: typeof result === "string" ? result : result ? "loading" : "unloaded" };
     return <DataSource key={alias} ref={control => {
       if (control) controls.current.set(alias, control);
       else controls.current.delete(alias);
@@ -91,6 +92,27 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
         setPages(current => ({ ...current, [alias]: next }));
       }} />;
   });
+  const element = useRef<HTMLElement>(null);
+  const [savedPath, setSavedPath] = useState("");
+  const locator = item ? JSON.stringify([item.id, item.revision, block.offset, block.end]) : undefined;
+  const describe = () => ({
+    kind: block.app ? "dbfox-app" : "dbfox-ui", title: meta.title,
+    file: savedPath || workspace?.path, original_file: savedPath ? workspace?.path : undefined,
+    file_sha256: savedPath ? undefined : workspace?.sha256,
+    ...(item ? {run_id: item.run_id, message_id: item.id, offset: block.offset, end: block.end} : {}),
+    ...summarizeState(values),
+    sources: Object.entries(specs).slice(0, 12).map(([alias, spec]) => ({
+      alias: alias.slice(0, 96), file: spec.file, citation: spec.source, database: spec.query?.database,
+      fields: spec.fields?.map(f => f.slice(0, 96)), bindings: spec.query?.params.slice(0, 16).map(k => k.slice(0, 96)), ...sources[alias],
+    })),
+  });
+  const describeRef = useRef(describe);
+  useLayoutEffect(() => { describeRef.current = describe; });
+  useLayoutEffect(() => {
+    if (!element.current || !project || block.streaming) return;
+    return trackView(element.current, {session: item?.session_id, project, path: workspace?.path,
+      tab: dock ? "interactive:" + locator : undefined, read: () => describeRef.current()});
+  }, [project, item?.session_id, workspace?.path, block.streaming, dock, locator]);
   const [saved, setSaved] = useState("");
   const saving = useRef<AbortController | null>(null);
   useEffect(() => () => { saving.current?.abort(); }, []);
@@ -108,10 +130,11 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     }));
   }
   function ask(text: string) {
-    const workspace = useWorkspaceStore.getState();
-    if (!item || selectActiveConversationId(workspace) !== item.session_id) return;
-    const draft = selectActiveWorkbench(workspace).draftInput;
-    workspace.setDraftInput([draft, "关于「" + meta.title + "」：" + text].filter(Boolean).join("\n\n"));
+    const store = useWorkspaceStore.getState();
+    const session = selectActiveConversationId(store);
+    if (!session || (item && session !== item.session_id) || store.activeProjectId !== project) return;
+    const draft = selectActiveWorkbench(store).draftInput;
+    store.setDraftInput([draft, "关于「" + meta.title + "」：" + text].filter(Boolean).join("\n\n"));
   }
   function expand() {
     const workspace = useWorkspaceStore.getState();
@@ -143,12 +166,13 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     return standalone ? application() : [block.app ? "```dbfox-app" : "```dbfox-ui", spec, body, "```"].join("\n");
   }
   async function saveToProject() {
-    if (!project || !item || saving.current) return;
+    if (!project || (!item && !workspace) || saving.current) return;
     const controller = new AbortController();
     saving.current = controller;
     setSaved("正在保存…");
     try {
-      const path = await saveDocument(item.session_id, project, documentText(), standalone, controller.signal);
+      const path = await saveDocument(item?.session_id, project, documentText(), standalone, controller.signal, workspace?.generation);
+      setSavedPath(path);
       setSaved("已新建 " + path);
     } catch {
       setSaved("未能确认保存结果，请检查项目目录。");
@@ -161,9 +185,8 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     {(!block.app || Object.keys(meta.state).length > 0) && <Button size="sm" variant="ghost" onClick={() => update(meta.state)}>重置</Button>}
     <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource(!source)}>
       {source ? "返回界面" : "源码"}</Button>
-    {project && item && <Button size="sm" variant="ghost" onClick={saveToProject}>另存到项目</Button>}
-    {item && <Button size="sm" variant="ghost" onClick={() => ask("请继续修改此界面（消息 " + item.id +
-      "，位置 " + block.offset + "），当前参数 " + JSON.stringify(values))}>继续修改</Button>}
+    {project && (item || workspace) && <Button size="sm" variant="ghost" onClick={saveToProject}>另存到项目</Button>}
+    {(item || workspace) && <Button size="sm" variant="ghost" onClick={() => ask("请继续修改此界面" + (savedPath || workspace?.path ? "，项目文件 " + (savedPath || workspace?.path) : ""))}>继续修改</Button>}
     {saved && <span role="status">{saved}</span>}
     <Button size="sm" variant="ghost" onClick={() => {
       if (!downloadTextFile(standalone ? "app.html" : "view.md", documentText())) setSaved("无法下载，请复制源码。");
@@ -171,7 +194,7 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   </>;
   const app = activeApp && <LiveApp key={instance} body={body} title={meta.title} inline={embedded} height={meta.height}
     vega={!!meta.libraries?.includes("vega")} input={{ state: values, data, sources }}
-    patch={applyParameters} ask={item ? ask : undefined} read={(name, page) => controls.current.get(name)?.read(page)} />;
+    patch={applyParameters} ask={item || workspace ? ask : undefined} read={(name, page) => controls.current.get(name)?.read(page)} />;
 
   let content: ReactNode;
   if (source) content = <pre>{block.raw}</pre>;
@@ -186,7 +209,7 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   }
   const inline = embedded || (!dock && !block.app && meta.display !== "panel");
   const layout = dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui";
-  return <section className={layout + (activeApp && !embedded ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
+  return <section ref={element} className={layout + (activeApp && !embedded ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
     {inline ? !block.streaming && <details className="gui-actions">
       <summary aria-label={meta.title + "操作"}>•••</summary><div>{tools}</div>
     </details> : <header className="gui-bar"><strong>{meta.title}</strong>

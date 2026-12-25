@@ -1469,6 +1469,9 @@ tasks:
     review_refs: []
     merge_refs: []
   - id: UI-05
+    # 2026-12-25 接入参数化只读查询、当前视图上下文和项目文件另存。保留原任务验收状态。
+    # 见 verification/tests/system/test_application_query.py、desktop/src/features/generatedUi/__tests__/query.test.tsx
+    # 及 docs/architecture/interactive-documents.md 的 Electron 原生启动阻塞记录。
     # 2026-12-21 对话与工作区共用隔离应用、MessageChannel 和分用途数据供给。
     # 见 docs/architecture/interactive-documents.md、desktop/src/features/generatedUi/__tests__/appInput.test.tsx
     # 及 verification/tests/system/test_columnar_views.py。保留原任务验收状态。

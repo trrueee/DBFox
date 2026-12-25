@@ -154,7 +154,7 @@ class DataConnectionBoundary:
             self._active.pop(invocation_id, None)
             self._cancel_requested.discard(invocation_id)
 
-    def explain(self, handle: QuerySourceHandle, sql: str) -> DryRunResult:
+    def explain(self, handle: QuerySourceHandle, sql: str, parameters: Mapping[str, Any] | None = None) -> DryRunResult:
         if isinstance(handle, FileDatasetHandle):
             try:
                 validate_workbook_query(sql)
@@ -183,12 +183,13 @@ class DataConnectionBoundary:
             )
 
         try:
+            statement, values = render_dbapi_sql(sql, dialect, parameters)
             if dialect == "sqlite":
-                self._explain_sqlite(handle, sql)
+                self._explain_sqlite(handle, statement, values)
             elif dialect == "mysql":
-                self._explain_mysql(handle, sql)
+                self._explain_mysql(handle, statement, values)
             elif dialect == "postgresql":
-                self._explain_postgresql(handle, sql)
+                self._explain_postgresql(handle, statement, values)
             else:
                 return DryRunResult(
                     ok=False,
@@ -536,7 +537,7 @@ class DataConnectionBoundary:
                     cursor = connection.cursor(SSCursor)
                     # Closing the connection on an early limit avoids draining unread rows.
                 execute_started = time.perf_counter()
-                cursor.execute(sql, parameters)
+                cursor.execute(sql, parameters or None)
                 execute_ms = int((time.perf_counter() - execute_started) * 1_000)
                 try:
                     result = read_cursor(cursor, connect_ms, execute_ms)
@@ -597,7 +598,7 @@ class DataConnectionBoundary:
                 if stream:
                     cursor = cursors.enter_context(connection.cursor(name=invocation_id))
                 execute_started = time.perf_counter()
-                cursor.execute(sql, parameters)
+                cursor.execute(sql, parameters or None)
                 execute_ms = int((time.perf_counter() - execute_started) * 1_000)
                 result = read_cursor(cursor, connect_ms, execute_ms)
                 if self._is_cancelled(invocation_id, cancellation_probe):
@@ -614,7 +615,7 @@ class DataConnectionBoundary:
             except Exception:
                 pass
 
-    def _explain_sqlite(self, handle: DatabaseHandle, sql: str) -> None:
+    def _explain_sqlite(self, handle: DatabaseHandle, sql: str, values: Mapping[str, Any]) -> None:
         path = existing_regular_file(
             handle.database.database_name,
             label="SQLite",
@@ -622,7 +623,7 @@ class DataConnectionBoundary:
         uri = path.as_uri() + "?mode=ro"
         connection = sqlite3.connect(uri, timeout=5, uri=True)
         try:
-            connection.execute(f"EXPLAIN QUERY PLAN {sql}").fetchone()
+            connection.execute(f"EXPLAIN QUERY PLAN {sql}", values).fetchone()
         finally:
             connection.close()
 
@@ -642,7 +643,7 @@ class DataConnectionBoundary:
             raise RuntimeError("Network database profile is incomplete")
         return profile.host, profile.port, profile.username
 
-    def _explain_mysql(self, handle: DatabaseHandle, sql: str) -> None:
+    def _explain_mysql(self, handle: DatabaseHandle, sql: str, values: Mapping[str, Any]) -> None:
         host, port, username = self._require_network_fields(handle)
         params = network_driver_params(
             provider="mysql",
@@ -658,7 +659,7 @@ class DataConnectionBoundary:
         try:
             with connection.cursor() as cursor:
                 cursor.execute("START TRANSACTION READ ONLY")
-                cursor.execute(f"EXPLAIN {sql}")
+                cursor.execute(f"EXPLAIN {sql}", values or None)
                 cursor.fetchone()
         finally:
             try:
@@ -666,7 +667,7 @@ class DataConnectionBoundary:
             finally:
                 connection.close()
 
-    def _explain_postgresql(self, handle: DatabaseHandle, sql: str) -> None:
+    def _explain_postgresql(self, handle: DatabaseHandle, sql: str, values: Mapping[str, Any]) -> None:
         host, port, username = self._require_network_fields(handle)
         params = network_driver_params(
             provider="postgresql",
@@ -681,7 +682,7 @@ class DataConnectionBoundary:
         try:
             connection.set_session(readonly=True, autocommit=False)
             with connection.cursor() as cursor:
-                cursor.execute(f"EXPLAIN (FORMAT JSON) {sql}")
+                cursor.execute(f"EXPLAIN (FORMAT JSON) {sql}", values or None)
                 cursor.fetchone()
         finally:
             try:

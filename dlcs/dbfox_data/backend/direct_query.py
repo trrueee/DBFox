@@ -106,9 +106,9 @@ class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
                                          provider_payload={**facts, "rows": output["rows"],
                                                            "executed_sql": output["safe_sql"]})
 
-    def stream(self, ref, handle, sql, invocation, cancelled, approve, consume):
+    def stream(self, ref, handle, sql, invocation, cancelled, approve, consume, *, parameters=None):
         read = _Read(ref, handle, invocation, "agent_autonomous_read", cancelled, approve)
-        validation = self.validator.validate(SqlValidateInput(database_id=ref.id, sql=sql), read, streaming=True)
+        validation = self.validator.validate(SqlValidateInput(database_id=ref.id, sql=sql), read, streaming=True, parameters=parameters)
         request = read.bind(validation)
         artifact = read.artifact(request.validation_artifact_id)
         provenance = {

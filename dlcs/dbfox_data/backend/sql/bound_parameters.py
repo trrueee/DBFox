@@ -4,10 +4,10 @@ import hashlib
 import re
 from collections.abc import Mapping
 from typing import Any
+from uuid import uuid4
 
 import sqlglot
 from sqlglot import exp
-from sqlglot.dialects.mysql import MySQL
 from sqlglot.dialects.duckdb import DuckDB
 
 from dbfox_dlc_api import json_dumps
@@ -16,12 +16,6 @@ from .parser import normalize_dialect
 
 
 _INTERNAL_PARAMETER = re.compile(r"^dbfox_p\d+$")
-
-
-class _MySQLBoundGenerator(MySQL.Generator):
-    def placeholder_sql(self, expression: exp.Placeholder) -> str:
-        name = expression.name
-        return f"%({name})s" if name else "%s"
 
 
 class _DuckDBBoundGenerator(DuckDB.Generator):
@@ -58,8 +52,17 @@ def render_dbapi_sql(
         return sql, {}
 
     canonical = normalize_dialect(dialect)
-    if canonical == "mysql":
-        rendered = _MySQLBoundGenerator(dialect="mysql").generate(expression)
+    if canonical in {"mysql", "postgres"}:
+        # Both drivers use percent formatting. Escape literal percent signs
+        # (LIKE, modulo, date formats) before inserting driver markers.
+        marker = "dbfox_" + uuid4().hex + "_"
+        for node in list(expression.find_all(exp.Placeholder)):
+            if not node.name:
+                raise ValueError("Unnamed parameter")
+            node.replace(exp.Var(this=marker + node.name + "_end"))
+        rendered = expression.sql(dialect=canonical).replace("%", "%%")
+        for name in bound:
+            rendered = rendered.replace(marker + name + "_end", f"%({name})s")
     elif canonical == "duckdb":
         rendered = _DuckDBBoundGenerator(dialect="duckdb").generate(expression)
     else:

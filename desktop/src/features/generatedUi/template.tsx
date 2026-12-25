@@ -14,6 +14,11 @@ const expression = z.string().min(1).max(4096);
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).refine(s =>
   !(s in Object.prototype) && !["datum", "event", "item", "rows", "i", "PI", "E", "Infinity", "NaN"].includes(s));
 const binding = z.strictObject({
+  query: z.strictObject({
+    database: z.string().min(1).max(256),
+    sql: z.string().trim().min(1).max(50000),
+    params: z.array(name).max(64).default([]),
+  }).optional(),
   delivery: z.enum(["page", "complete", "sample"]).optional(),
   sampleSize: z.int().min(1).max(100000).optional(),
   source: z.int().positive().optional(),
@@ -42,6 +47,12 @@ export const header = z.strictObject({
   const names = [...Object.keys(h.state), ...Object.keys(h.computed ?? {}), ...Object.keys(h.sources ?? {})];
   if (new Set(names).size !== names.length) return false;
   return [h, ...Object.values(h.sources ?? {})].every(b => {
+    if (b.query) {
+      return !b.file && !b.source && !b.version && !b.filters && !b.sort && !b.measures && !b.sampleSize
+        && (!b.delivery || b.delivery === "complete") && b.fields?.length && new Set(b.fields).size === b.fields.length
+        && new Set(b.query.params).size === b.query.params.length
+        && b.query.params.every(k => scalar.safeParse(h.state[k]).success);
+    }
     if (!b.file && !b.source) return b === h && !b.fields && !b.version && !b.filters && !b.sort && !b.measures && !b.delivery && !b.sampleSize;
     const file = b.file && !b.file.endsWith(".json");
     if (file && b.file?.includes("/")) return false;
@@ -57,6 +68,14 @@ export const header = z.strictObject({
 export type Header = z.infer<typeof header>;
 export type State = Header["state"];
 export type Values = Record<string, z.infer<typeof scalar>>;
+export function queryValues(spec: DataSpec, state: State): Values {
+  return Object.fromEntries((spec.query?.params ?? []).map(k => [k, scalar.parse(state[k])]));
+}
+
+export function inputKey(spec: DataSpec, state: State) {
+  return JSON.stringify(spec.query ? queryValues(spec, state) : parameters(spec, state));
+}
+
 export function parameters(spec: DataSpec, state: State) {
   return (spec.filters ?? []).map(({field, operator, bind}) => ({field, operator, value: state[bind] as Values[string]}));
 }

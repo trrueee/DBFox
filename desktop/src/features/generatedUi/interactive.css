@@ -107,3 +107,6 @@
 .gui-live iframe { display: block; width: 100%; border: none; min-height: 0; flex: 1; }
 .gui-live .gui-bar { max-height: 40%; overflow: auto; }
 .gui-live .gui-bar span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gui-query { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.gui-query summary { cursor: pointer; }
+.gui-query pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; }

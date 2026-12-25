@@ -47,6 +47,7 @@ import {
   upsertArtifacts,
   upsertRun,
 } from "./conversationStoreReducer";
+import { currentWork } from "../features/generatedUi/workContext";
 import { useWorkspaceStore } from "./workspaceStore";
 import { conversationTitle } from "../features/conversation/conversationTitle";
 
@@ -322,6 +323,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => ({
       selected_artifact_ids: detail.selected_artifact_id ? [detail.selected_artifact_id] : [],
       ...llmPayload,
       workspace_context: {
+        current_work: currentWork(conversationId, detail.project_id),
         recent_agent_run_id: detail.runs.at(-1)?.id || null,
       },
     });
