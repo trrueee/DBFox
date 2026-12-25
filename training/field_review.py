@@ -32,7 +32,7 @@ def load(path):
     return json.loads(path.read_text(encoding="utf8"))
 
 
-def inspect_events(events):
+def inspect_events(events, provider="deepseek", model="deepseek-flash", outcome=None):
     requests = []
     turns = []
     ids = {}
@@ -44,6 +44,8 @@ def inspect_events(events):
     problems = []
     for e in events:
         if e["event"] == "request":
+            if e.get("model", model) != model:
+                problems.append("unexpected_request_model")
             requests.append(e)
         elif e["event"] == "execution_start":
             if e.get("parentToolCallId"):
@@ -64,7 +66,7 @@ def inspect_events(events):
             n = len(turns)
             if len(requests) != n + 1:
                 problems.append("ambiguous_request")
-            if e.get("provider") != "deepseek" or e.get("model") != "deepseek-flash":
+            if e.get("provider") != provider or e.get("model") != model:
                 problems.append("unexpected_model")
             turns.append(e)
             usage = e.get("usage") or {}
@@ -104,16 +106,39 @@ def inspect_events(events):
                 blocked.add(ids[key][0])
     if ids.keys() != responses.keys():
         problems.append("missing_reply")
+    terminal_id = None
+    if turns and outcome and outcome["status"] == "completed" and outcome.get("answer"):
+        calls = [p for p in turns[-1]["content"] if p["type"] == "toolCall"]
+        if len(calls) == 1 and calls[0]["name"] == "submit_answer" and len(turns) - 1 not in blocked:
+            call = calls[0]
+            parts = call["arguments"].get("parts", [])
+            rendered = "".join(
+                p.get("text", "") + "".join("{{cite:" + ref + "}}" for ref in p.get("citations", []))
+                for p in parts
+            )
+            if call["id"] in responses and rendered.strip() and rendered == outcome["answer"]:
+                terminal_id = call["id"]
     if not turns or len(turns) != len(requests):
         problems.append("incomplete")
-    elif turns[-1].get("stopReason") != "stop" or not any(
-        p["type"] == "text" and p["text"].strip() for p in turns[-1]["content"]
+    elif not terminal_id and (
+        turns[-1].get("stopReason") != "stop"
+        or any(p["type"] == "toolCall" for p in turns[-1]["content"])
+        or not any(p["type"] == "text" and p["text"].strip() for p in turns[-1]["content"])
     ):
         problems.append("missing_final")
+    elif (
+        outcome
+        and not terminal_id
+        and outcome.get("answer")
+        != "".join(p["text"] for p in turns[-1]["content"] if p["type"] == "text")
+    ):
+        problems.append("answer_mismatch")
     for req in requests:
         if not req.get("messages") or not isinstance(req.get("tools"), list):
             problems.append("missing_context")
     for call_id, (index, _) in ids.items():
+        if call_id == terminal_id:
+            continue
         if index + 1 >= len(requests) or not any(
             m.get("role") == "tool" and m.get("tool_call_id") == call_id
             for m in requests[index + 1].get("messages", [])
@@ -121,6 +146,7 @@ def inspect_events(events):
             problems.append("missing_next_context")
     stats = dict(
         requests=len(requests),
+        http_responses=sum(e["event"] == "http" for e in events),
         turns=len(turns),
         calls=len(ids),
         nested_calls=len(parents),
@@ -145,11 +171,27 @@ def review(root, export=None):
     if setup["history"]:
         paths.extend(["history/outcome.json", "history/events.jsonl"])
     hashes = {p: fingerprint(root / p) for p in paths}
+    if key == "mart":
+        for path in (root / "project").rglob("*"):
+            if path.is_file() and path.name not in setup["inputs"]:
+                require(
+                    not path.is_symlink()
+                    and path.resolve().is_relative_to((root / "project").resolve()),
+                    "Linked project file",
+                )
+                hashes[path.relative_to(root).as_posix()] = fingerprint(path)
     require(hashes["reference.json"] == setup["reference"], "Reference changed")
     outcome = load(raw / "outcome.json")
     require(outcome["case"] == key, "Wrong task")
-    events = [json.loads(line) for line in (raw / "events.jsonl").read_text(encoding="utf8").splitlines()]
-    stats, requests, turns = inspect_events(events)
+    events = [
+        json.loads(line) for line in (raw / "events.jsonl").read_text(encoding="utf8").splitlines()
+    ]
+    card = setup["profile"].get("route") == "card"
+    route = ("dbfox", "deepseek-v4-pro") if card else ("deepseek", "deepseek-flash")
+    stats, requests, turns = inspect_events(events, *route, outcome)
+    if card:
+        stats["pi_estimate_usd"] = None
+        require(setup["profile"]["id"] == route[1], "Unexpected gateway model")
     checks = load(root / "checks.json")
     record = dict(
         case=key,
@@ -162,7 +204,11 @@ def review(root, export=None):
     )
     if setup["history"]:
         prior_events = (root / "history/events.jsonl").read_text(encoding="utf8").splitlines()
-        record["history"] = inspect_events([json.loads(line) for line in prior_events])[0]
+        record["history"] = inspect_events(
+            [json.loads(line) for line in prior_events], *route, load(root / "history/outcome.json")
+        )[0]
+        if card:
+            record["history"]["pi_estimate_usd"] = None
         record["history"]["seconds"] = load(root / "history/outcome.json")["seconds"]
     if not export:
         print(json.dumps(record, ensure_ascii=False, indent=2))
@@ -177,6 +223,7 @@ def review(root, export=None):
                     billed_usd=None,
                     evidence="",
                     rights=False,
+                    rights_evidence="",
                     clean=False,
                     criterion=CRITERIA[key],
                     exclude=stats["exclude"],
@@ -188,6 +235,12 @@ def review(root, export=None):
             )
         return
     require(task.split == "train" and key != "office", "Held-out task")
+    if card:
+        require(
+            stats["http_responses"] == stats["requests"]
+            and all(r.get("model") == route[1] for r in requests),
+            "Missing gateway receipt",
+        )
     manifest = load(Path(__file__).with_name("field-manifest.json"))
     baseline = manifest["environments"][task.environment]
     require(
@@ -215,6 +268,7 @@ def review(root, export=None):
         and decision["reviewer"].strip()
         and decision["evidence"].strip()
         and decision["rights"] is True
+        and (not card or decision.get("rights_evidence", "").strip())
         and decision["clean"] is True
         and decision["dimensions"] == {d: "pass" for d in task.dimensions},
         "Unreviewed or changed evidence",
@@ -223,7 +277,13 @@ def review(root, export=None):
     require(len(turns) - 1 not in exclude, "Missing supervised final")
     if setup["history"]:
         prior = load(root / "history/outcome.json")
-        require(prior["status"] == "completed" and prior["session"] != outcome["session"], "Bad history")
+        require(
+            prior["case"] == "remember"
+            and prior["status"] == "completed"
+            and prior["session"] != outcome["session"]
+            and not record["history"]["problems"],
+            "Bad history",
+        )
     # One actual pre-call context per target. A masked failed action stays in later request history.
     data = []
     for n, (req, turn) in enumerate(zip(requests, turns, strict=True)):

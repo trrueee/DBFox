@@ -28,6 +28,8 @@ from training.field_check import (
 )
 
 MODEL = "deepseek-flash"
+CARD_URL = "https://card.nassaapi.xyz/v1"
+CARD_MODEL = "deepseek-v4-pro"
 
 
 def save(path, data):
@@ -101,7 +103,18 @@ def register(client, work, dbs):
 
 
 @contextmanager
-def login(client):
+def login(client, card_ref=None):
+    if card_ref:
+        from engine.security.credential_vault import CredentialKind, get_credential_vault
+
+        require(
+            get_credential_vault().get(card_ref, expected_kind=CredentialKind.LLM_API_KEY),
+            "Missing research card credential",
+        )
+        yield dict(
+            provider="openai-chat", api_base=CARD_URL, model_name=CARD_MODEL, llm_credential_id=card_ref
+        )
+        return
     require(sys.stdin.isatty(), "Use an interactive terminal")
     secret = getpass("DeepSeek API key (hidden, temporary Pi login): ").strip()
     require(secret and not secret.startswith("!"), "Invalid API key")
@@ -113,7 +126,7 @@ def login(client):
             sleep(0.2)
             state = client.get(url).raise_for_status().json()
         require(state["status"] == "done" and state["credential_id"], "Pi login failed")
-        yield state["credential_id"]
+        yield dict(pi_provider="deepseek", model_name=MODEL, llm_credential_id=state["credential_id"])
     finally:
         if state.get("credential_id"):
             client.delete("/api/v1/pi/credentials/" + state["credential_id"]).raise_for_status()
@@ -134,9 +147,7 @@ def session(client, project, refs, case, credential, trace, folder):
         client,
         path + "/inputs",
         content=c.question,
-        pi_provider="deepseek",
-        model_name=MODEL,
-        llm_credential_id=credential,
+        **credential,
         idempotency_key=token_hex(16),
     )["run_id"]
     decisions = []
@@ -153,7 +164,7 @@ def session(client, project, refs, case, credential, trace, folder):
             if state in {"completed", "failed", "cancelled"} or state.startswith("waiting"):
                 break
             sleep(0.3)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         client.post("/api/v1/" + path + "/runs/" + rid + "/cancel").raise_for_status()
         raise
     finally:
@@ -191,9 +202,15 @@ def run(args):
     dbs = materialize(c.environment, work)
     inputs = sources(work)
     expected = oracle(c.environment, work)
-    reference = sha256(json.dumps(expected, ensure_ascii=False, sort_keys=True).encode("utf8")).hexdigest()
+    reference = sha256(
+        json.dumps(expected, ensure_ascii=False, sort_keys=True).encode("utf8")
+    ).hexdigest()
     with TemporaryDirectory(dir=root, ignore_cleanup_errors=True) as private:
         probe, trace = setup(Path(private).resolve())
+        if args.card_ref:
+            save(trace.parent / "settings.json", {"retry": {"enabled": False}})
+            probe = {k: probe[k] for k in ("events", "skills")}
+            probe.update(id=CARD_MODEL, baseUrl=CARD_URL, api="openai-completions", route="card")
         from engine import main
         from engine.pi_host.compute_env import configure
 
@@ -217,7 +234,7 @@ def run(args):
                 write_reference(root / "reference.json", expected)
                 print("Registered offline", args.case, info["bindings"])
                 return
-            with login(client) as ref:
+            with login(client, args.card_ref) as ref:
                 if args.history:
                     state = session(client, project, refs, "remember", ref, trace, root / "history")
                     if state != "completed":
@@ -248,4 +265,7 @@ if __name__ == "__main__":
     p.add_argument("--files-only", action="store_true")
     p.add_argument("--live", action="store_true")
     p.add_argument("--allow-transfer", action="store_true")
+    p.add_argument(
+        "--card-ref", help="OS vault reference for the fixed research card endpoint, never a key"
+    )
     run(p.parse_args())

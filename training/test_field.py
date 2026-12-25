@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from training.field_cases import CASES, materialize
+from training.field_batch import summarize
 from training.field_check import (
     validate_splits,
     artifact_check,
@@ -19,10 +20,23 @@ from training.field_review import inspect_events, load, CRITERIA, review
 
 
 class FieldTest(unittest.TestCase):
+    def test_batch_counts_missing_receipts_and_rejects_duplicate_logs(self):
+        row = dict(events_sha256="digest", requests=2, http_responses=1, tokens=dict(totalTokens=7))
+        with patch("training.field_batch.observations", return_value=[row]):
+            report = summarize(["one"])
+            self.assertEqual(report["requests"], 2)
+            self.assertEqual(report["http_responses"], 1)
+            self.assertEqual(report["reported_tokens"], {"totalTokens": 7})
+            self.assertIsNone(report["billed_usd"])
+            with self.assertRaises(ValueError):
+                summarize(["one", "one"])
+
     def test_split(self):
         validate_splits()
         self.assertEqual(CASES.keys(), CRITERIA.keys())
-        with patch.dict(CASES, {"supply": CASES["supply"].__class__("test", 4, "market", "x", "x", ())}):
+        with patch.dict(
+            CASES, {"supply": CASES["supply"].__class__("test", 4, "market", "x", "x", ())}
+        ):
             with self.assertRaises(ValueError):
                 validate_splits()
 
@@ -103,3 +117,63 @@ class FieldTest(unittest.TestCase):
             ]
         )
         self.assertEqual(stats["exclude"], [0])
+
+    def test_card_submission_needs_a_matching_product_answer(self):
+        events = [
+            dict(event="request", messages=[dict(role="user", content="test")], tools=[]),
+            dict(
+                event="message",
+                role="assistant",
+                provider="dbfox",
+                model="deepseek-v4-pro",
+                stopReason="toolUse",
+                content=[
+                    dict(
+                        type="toolCall",
+                        name="submit_answer",
+                        id="final",
+                        arguments=dict(parts=[dict(text="test result")]),
+                    )
+                ],
+            ),
+            dict(
+                event="message",
+                role="toolResult",
+                toolName="submit_answer",
+                toolCallId="final",
+                isError=False,
+                content=[dict(type="text", text="ack")],
+            ),
+        ]
+        outcome = dict(status="completed", answer="test result")
+
+        def problems():
+            return inspect_events(events, "dbfox", "deepseek-v4-pro", outcome)[0]["problems"]
+
+        self.assertFalse(problems())
+        outcome["status"] = "failed"
+        self.assertIn("missing_final", problems())
+        outcome.update(status="completed", answer="other")
+        self.assertIn("missing_final", problems())
+        outcome["answer"] = "test result with extra claims"
+        self.assertIn("missing_final", problems())
+        events[1]["content"][0]["arguments"]["parts"][0]["citations"] = ["artifact_abc"]
+        outcome["answer"] = "test result{{cite:artifact_abc}}"
+        self.assertFalse(problems())
+        events[-1]["isError"] = True
+        self.assertIn("missing_final", problems())
+
+    def test_text_delivery_must_match_and_request_must_use_expected_model(self):
+        req = dict(
+            event="request", model="wrong", tools=[], messages=[dict(role="user", content="test")]
+        )
+        msg = dict(
+            event="message",
+            role="assistant",
+            provider="deepseek",
+            model="deepseek-flash",
+            content=[dict(type="text", text="one")],
+            stopReason="stop",
+        )
+        stats, _, _ = inspect_events([req, msg], outcome=dict(status="completed", answer="two"))
+        self.assertEqual(stats["problems"], ["answer_mismatch", "unexpected_request_model"])
