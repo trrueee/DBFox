@@ -53,6 +53,36 @@ class FieldTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 selected_turns(dict(decision, fragments=fragments), stats, turns)
 
+    def test_mechanism_data_and_splits(self):
+        with TemporaryDirectory() as tmp:
+            for key in ("returns", "power", "milk1", "milk2", "milk3", "leak", "monitor"):
+                case = CASES[key]
+                self.assertEqual(case.split, "train" if key in {"monitor", "leak"} else "test")
+                work = Path(tmp) / key
+                materialize(case.environment, work)
+                baseline = load(Path(__file__).with_name("field-manifest.json"))["environments"][
+                    case.environment
+                ]
+                self.assertEqual(sources(work), baseline["files"])
+                write_reference(Path(tmp) / "reference.json", oracle(case.environment, work))
+                self.assertEqual(
+                    fingerprint(Path(tmp) / "reference.json"), baseline["oracle_sha256"]
+                )
+
+    def test_training_rights_are_not_transitive(self):
+        from training.field_review import authorized
+
+        review = dict(clean=True, rights=True)
+        self.assertFalse(authorized(review, False, "leak"))
+        review.update(rights_evidence="account contract")
+        self.assertTrue(authorized(review, False, "leak"))
+        self.assertFalse(authorized(review, True, "leak"))
+        review.update(gateway_training_grant=True)
+        self.assertTrue(authorized(review, True, "leak"))
+        self.assertFalse(authorized(review, True, "edit"))
+        review.update(source_training_grant=True)
+        self.assertTrue(authorized(review, True, "edit"))
+
     def test_new_oracles(self):
         with TemporaryDirectory() as d:
             for env in ["carrier", "depot", "clearing"]:
@@ -72,7 +102,13 @@ class FieldTest(unittest.TestCase):
                     )
 
     def test_batch_counts_missing_receipts_and_rejects_duplicate_logs(self):
-        row = dict(events_sha256="digest", requests=2, http_responses=1, tokens=dict(totalTokens=7))
+        row = dict(
+            model="test",
+            events_sha256="digest",
+            requests=2,
+            http_responses=1,
+            tokens=dict(totalTokens=7),
+        )
         with patch("training.field_batch.observations", return_value=[row]):
             report = summarize(["one"])
             self.assertEqual(report["requests"], 2)
@@ -103,7 +139,9 @@ class FieldTest(unittest.TestCase):
                 self.assertEqual(before, sources(work))
                 target = work.parent / "ref.json"
                 write_reference(target, result)
-                self.assertEqual(fingerprint(target), manifest["environments"][env]["oracle_sha256"])
+                self.assertEqual(
+                    fingerprint(target), manifest["environments"][env]["oracle_sha256"]
+                )
                 path, header = (
                     ("contribution.csv", "platform,order_id,profit_fen")
                     if name == "mart"

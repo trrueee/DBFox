@@ -149,7 +149,12 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
     finally:
         harness.close()
 
-def test_pi_scheduled_wake_restores_session_without_project_commands(workbench):
+@pytest.mark.parametrize("summary,notify,notice", [
+    ("found an arrival", "important", "found an arrival"),
+    (None, "important", None),
+    (None, "always", "工作已完成"),
+])
+def test_pi_scheduled_wake_restores_session_without_project_commands(workbench, summary, notify, notice):
     from unittest.mock import Mock
     from engine.continuing import Scheduler
     from engine.models import ContinuingTask
@@ -160,10 +165,10 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench):
     harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
     steps = iter([
         ("proposal", {"action": "propose", "plan": {
-            "goal": "review arrivals", "folder": "", "repeat": "daily", "delay_minutes": 1,
+            "goal": "review arrivals", "folder": "", "repeat": "daily", "notify": notify, "delay_minutes": 1,
         }}),
         None,
-        ("notice", {"action": "finish", "summary": "found an arrival"}),
+        ("notice", {"action": "finish", **({"summary": summary} if summary else {})}),
         None,
     ])
 
@@ -208,7 +213,7 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench):
             service.tick(key, time.time() + 66)
             with sessions() as db:
                 task = db.get(ContinuingTask, key)
-                assert task.status == "completed" and task.notice == "found an arrival"
+                assert task.status == "completed" and task.notice == notice
             inputs = json.dumps(requests[2]["input"])
             assert "Watch arrivals" in inputs and "arrival.csv" in inputs
             names = {t["name"] for t in requests[2]["tools"]}

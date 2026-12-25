@@ -51,6 +51,12 @@ def test_projection_over_wide_live_table(tmp_path):
     source = Catalog(tmp_path, f"CREATE TABLE samples(ref TEXT PRIMARY KEY, {fields}, finalReading REAL)", "samples")
     focused = source.inspect(column_terms=["final_reading"])["inspections"][0]
     assert focused["column_scope"]["total"] == 352
+    assert focused["column_scope"]["omitted_by_filter"] == 351
+    keys_only = source.inspect(column_terms=[])["inspections"][0]
+    assert keys_only["column_scope"]["omitted_by_filter"] == 352
+    assert "Omit column_terms" in keys_only["column_scope"]["scope_note"]
+    with pytest.raises(ToolInputError, match="schema_list"):
+        source.call("schema_inspect", targets=["unknown_table"])
     assert [c["name"] for c in focused["details"]["columns"]] == ["finalReading"]
     assert focused["details"]["primary_key"] == ["ref"]
     page = source.inspect(column_terms=["measurement"])["inspections"][0]

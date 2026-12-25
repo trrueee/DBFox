@@ -86,6 +86,9 @@ def inspect(outcome, output):
             report["states"].append(
                 dict(
                     label=label,
+                    chart_marks=page.locator(".gui-chart svg .mark-rect.role-mark path").evaluate_all(
+                        "marks=>marks.map(m=>m.getAttribute('aria-label'))"
+                    ),
                     text=[f.locator("body").inner_text() for f in page.frames],
                     controls=[
                         f.locator("input,button,select").evaluate_all(

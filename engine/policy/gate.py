@@ -61,6 +61,10 @@ def _safe_input_contract_reason(
             for part in item.get("loc", ())[:8]
         ) or "root"
         issue_type = item.get("type", "invalid")
+        if issue_type == "plan_missing_artifact":
+            issues.append(f"{location} requires artifact_ids from observed DBFox results. "
+                          "For local work use evidence_required=false and record the result in note")
+            continue
         if issue_type not in _VALIDATION_ERROR_TYPES:
             issue_type = "invalid"
         issue = f"{location} ({issue_type})"

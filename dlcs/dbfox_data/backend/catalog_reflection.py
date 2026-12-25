@@ -152,7 +152,10 @@ class DataCatalogReflector:
             target,
         )
         if not inspector.has_table(table_name, schema=schema_name):
-            raise ToolInputError(f"Table not found: {target}")
+            raise ToolInputError(
+                f"Table not found: {target}. A database name does not identify a table. "
+                "Use schema_list or schema_search in this database to find a qualified table name."
+            )
         reflected_columns = inspector.get_columns(table_name, schema=schema_name)
         primary_key = inspector.get_pk_constraint(table_name, schema=schema_name)
         primary_key_columns = [

@@ -35,3 +35,24 @@ it("scopes SVG references and allows layout but no network or host positioning",
   expect(container.querySelector("[style]")?.getAttribute("style")).toBe("display: grid; grid-template-columns: 1fr 2fr;");
   expect(header.safeParse({state:{a:1},sources:{a:{file:"x.arrow",fields:["x"]}}}).success).toBe(false);
 });
+
+it("explains reserved result names and collection bindings without running a query", () => {
+  const view = render(documentView('{"computed":{"rows":[{"x":"value"}]}}\n<p/>'));
+  expect(screen.getByRole("alert").textContent).toContain("computed.series");
+  view.rerender(documentView('{"query":{"database":"db","sql":"select k from t"},"fields":["k"]}\n<div data-each="query"></div>'));
+  expect(screen.getByRole("alert").textContent).toContain('data-each="rows"');
+  view.rerender(documentView('{"state":{"price":3},"computed":{"series":"[{x:price}]"}}\n<p data-each="series" data-text="datum.x"></p>'));
+  expect(screen.getByText("3")).toBeTruthy();
+});
+
+it("supports quoted field names in derived records and rejects unsafe keys", () => {
+  const view = (field: string) => documentView(JSON.stringify({
+    state: { price: 3 }, computed: { series: `[{"${field}":price*2}]` },
+  }) + '\n<p data-each="series" data-text="datum[\'日贡献\']"></p>');
+  const doc = render(view("日贡献"));
+  expect(screen.getByText("6")).toBeTruthy();
+  for (const key of ["constructor", "__proto__", "prototype"]) {
+    doc.rerender(view(key));
+    expect(screen.getByRole("alert")).toBeTruthy();
+  }
+});

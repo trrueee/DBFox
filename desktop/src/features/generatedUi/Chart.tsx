@@ -106,6 +106,8 @@ export function Chart({ spec, data, label, onPick }: Props) {
   return <figure className="gui-chart" aria-label={label}>
     <div ref={root} role="img" aria-label={label} hidden={failed} />
     {!failed && ready !== spec && <figcaption role="status">正在绘图…</figcaption>}
-    {failed && <figcaption role="status">图表配置或数据不可用</figcaption>}
+    {failed && <figcaption role="status">图表配置或数据不可用。请检查 data-values 是否为记录数组。
+      data-chart 仅支持 mark、height 和 encoding。通道可用 field、type、字符串 title、aggregate、sort 和 timeUnit。
+      需要 tooltip、scale 或 legend 配置时可使用 dbfox-app。</figcaption>}
   </figure>;
 }

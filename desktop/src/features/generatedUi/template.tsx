@@ -128,7 +128,9 @@ function check(node: Ast): void {
       break;
     case "ObjectExpression":
       for (const p of node.properties) {
-        if (p.type !== "Property" || p.key.type !== "Identifier" || !safeKey.safeParse(p.key.name).success
+        if (p.type !== "Property" || p.computed) throw Error();
+        const key = p.key.type === "Identifier" ? p.key.name : p.key.type === "Literal" ? p.key.value : null;
+        if (!safeKey.safeParse(key).success
           || p.value.type === "AssignmentPattern" || p.value.type === "ArrayPattern" || p.value.type === "ObjectPattern"
           || p.value.type === "RestElement") throw Error();
         check(p.value);
@@ -155,6 +157,8 @@ const attrs = new Set(("x y x1 x2 y1 y2 dx dy r rx ry cx cy width height points 
 const classes = new Set(["row", "grid", "stack", "panel", "muted", "metric", "accent", "spread", "center"]);
 const camel = (key: string) => key === "viewbox" ? "viewBox" : key.startsWith("aria-") ? key :
   key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase()).replace("colspan", "colSpan").replace("rowspan", "rowSpan");
+
+export class CollectionBindingError extends Error {}
 
 export function compileTemplate(html: string) {
   const tree = parseFragment(html);
@@ -209,7 +213,7 @@ export function compileTemplate(html: string) {
       };
       if (a["data-each"] && !repeated) {
         const list = expr(a["data-each"]);
-        if (!Array.isArray(list)) throw Error();
+        if (!Array.isArray(list)) throw new CollectionBindingError();
         const ids = new Set<string>();
         return list.map((row, n) => {
           const field = a["data-key"];

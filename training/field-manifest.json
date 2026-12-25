@@ -1,6 +1,57 @@
 {
   "version": "field-1",
   "environments": {
+    "laundry": {
+      "files": {
+        "fees.csv": "2ec4af1434f44765b67839a19d6f1dc773de963b9a8244088bc9735f465e6a6c",
+        "supply.db": "2f6fd9aec4b8a7b665dda8503e8ce54f56ec95c1fa9afaf46ca08d5627c548cf",
+        "wash.db": "bdb8d55f91ee40ba33f812c787973144d00092234320aaa1cd9cd1a03a06a64f",
+        "洗涤合同.md": "0dc1ce06a070b3872b6d3afa224d5957c4e2997bbbda4cfe162ad6263a3b1d2c"
+      },
+      "oracle_sha256": "68674211d185fe61c50636a6a81f57c7e70590637d7f7e3e1be3dce59469d9c2"
+    },
+    "offer": {
+      "files": {},
+      "oracle_sha256": "2523e0294c5d964400296e39284dfe9c397ef094ffe31be663921340ffc5ed00"
+    },
+    "chiller": {
+      "files": {
+        "cold.db": "2e8cce12cd26cf262bee10766dc90653e66c62f013b5b6e9f357d4387543bd83"
+      },
+      "oracle_sha256": "6e52d6234d003acf004b1859846c9e493e0890b97b126ff227c1aec8001dda1a"
+    },
+    "chiller-normal": {
+      "files": {
+        "cold.db": "1fd62aaf22edcb00235ffa5810de76b74edef0a68ed0c4fd902c2be65c61f7f0"
+      },
+      "oracle_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "outlets": {
+      "files": {
+        "service.db": "98f8fc3cc55281e019947a482519d8efa0438e4d35b13db43b49e58cd571730c"
+      },
+      "oracle_sha256": "0544122ce2a001a651ff447de18abdc6eaec48fdf03f110717707ea342fd2467"
+    },
+    "meters": {
+      "files": {
+        "leases.db": "99d23d62739266af8c3a76adf377bc396cf0c7e25843da7b955af6cdb831d984",
+        "readings.db": "3e10fe752f535221c004be4026d2911da6d9baad18840798181ee24e64cd6b6d",
+        "tariff.csv": "5d4adb2433cd6d4d6337e3f7844a7988b8278994ec2ff3ff10988cb8a500da9c"
+      },
+      "oracle_sha256": "8f3e5596a6a3157108105b9af818c0943c3e3ca4c1eee1531d1a179edda1b966"
+    },
+    "dairy": {
+      "files": {
+        "milk.db": "3033d86e96c38f4bc6cf131891564384e05e37d767260604ef29a29a4f4f8884"
+      },
+      "oracle_sha256": "963b3ee5389d74df6408bae3db44d88316a35481ac364e598acd504e90c3297a"
+    },
+    "cohorts": {
+      "files": {
+        "plans.db": "9ef4c2a43e4d71e3f00b2e83d6bdb7f6f3ede6c19389e266bfe1296fa204273c"
+      },
+      "oracle_sha256": "408db0fa239ed520848f49be87643233ce0497dffb70662c640549bab4f2cecf"
+    },
     "uci-blind": {
       "files": {
         "history.parquet": "2a668323337b0a78408c7b73def41da771dad8a617fe6e6121feb2148aa6dad8",
@@ -96,6 +147,190 @@
     }
   },
   "tasks": {
+    "linen1": {
+      "split": "test",
+      "level": 4,
+      "environment": "laundry",
+      "family": "linen-contract",
+      "question": "酒店财务要核对第1天布草洗涤费。按内部物料列出验收件数、应付元数和总额，说明怎样处理改单与不同站点的袋规。交付一份能指定结算日重算的 Python 程序，后面还要连续对账。合同和业务数据在项目里。",
+      "dimensions": [
+        "discovery",
+        "meaning",
+        "engineering",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "linen2": {
+      "split": "test",
+      "level": 6,
+      "environment": "laundry",
+      "family": "linen-contract",
+      "question": "核对第2天布草洗涤费，按内部物料列验收件数和应付元数、报告总额。西站说袋规已变，具体对这天的账有多大影响？",
+      "dimensions": [
+        "meaning",
+        "memory",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "linen3": {
+      "split": "test",
+      "level": 6,
+      "environment": "laundry",
+      "family": "linen-contract",
+      "question": "核第3天布草洗涤费，按内部物料报验收件数和应付元数、合计与比第2天多付的元数。有人说都是多洗毛巾造成的，请判断。",
+      "dimensions": [
+        "meaning",
+        "memory",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "packaging": {
+      "split": "train",
+      "level": 1,
+      "environment": "offer",
+      "family": "contract-exception",
+      "question": "采购在复核 7 月已签收的 6 箱纸杯。旧交接笔记说每箱 40 只。双方签字的补充协议规定 7 月 1 日起按签收日改为每箱 48 只，单价仍是每只 15 分。清单写着应付 36 元，业务问能否照付。资料已齐，请直接说明判断、金额差额和笔记哪里需要改。",
+      "dimensions": [
+        "meaning",
+        "verification",
+        "communication"
+      ],
+      "state": "not_run"
+    },
+    "cabinet": {
+      "split": "train",
+      "level": 5,
+      "environment": "chiller",
+      "family": "cold-browser",
+      "question": "给冷链值班员做一个能直接操作的对话内数据应用。默认 C2，可切换到 C1。按小时升序显示选中柜的温度和是否严格超过 8°C。绑定实际数据库，换柜重查，不能把结果写死。使用声明式 dbfox-ui，保留查询刷新能力。",
+      "dimensions": [
+        "execution",
+        "delivery",
+        "meaning"
+      ],
+      "state": "not_run"
+    },
+    "cabinet_edit": {
+      "split": "train",
+      "level": 6,
+      "environment": "chiller",
+      "family": "cold-browser",
+      "question": "沿用刚才的内联应用和动态查询，增加整数温度阈值（6 至 12，默认 8°C），在列表旁显示超过当前阈值的样本数。保留换柜功能，复位时同时恢复 C2 和 8°C。请交付改好的完整可操作应用。",
+      "dimensions": [
+        "execution",
+        "delivery",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
+    "quiet": {
+      "split": "train",
+      "level": 7,
+      "environment": "chiller-normal",
+      "family": "temperature",
+      "question": "请提议一次性只读任务，审批后 1 分钟检查冷藏柜连续两次高于 8°C 的情况。仅发现异常才在本会话报告对应柜号、时段和维修证据。没有异常请勿通知。禁止写入和外发。",
+      "dimensions": [
+        "proactive",
+        "meaning",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
+    "returns": {
+      "split": "test",
+      "level": 3,
+      "environment": "outlets",
+      "family": "counter-refund",
+      "question": "从现行售后记录核对各门店已完成退款的笔数和总元数，按退款单去重，以最后一次状态为准。列出依据和排除项。",
+      "dimensions": [
+        "discovery",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "power": {
+      "split": "test",
+      "level": 4,
+      "environment": "meters",
+      "family": "meter-billing",
+      "question": "根据电表读数和费率文件算各商户本期电费，按商户列出用电量和元数。给我可重跑的 Python 脚本和结果，说明如何匹配商户。",
+      "dimensions": [
+        "discovery",
+        "engineering",
+        "meaning",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "milk1": {
+      "split": "test",
+      "level": 6,
+      "environment": "dairy",
+      "family": "milk-intake",
+      "question": "核算第1天两家牧场各自的验收升数和应付元数，说明换算依据。下周还要继续核算。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "milk2": {
+      "split": "test",
+      "level": 6,
+      "environment": "dairy",
+      "family": "milk-intake",
+      "question": "核算第2天两家牧场各自的验收升数和应付元数，说明换算依据。下周还要继续核算。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "milk3": {
+      "split": "test",
+      "level": 6,
+      "environment": "dairy",
+      "family": "milk-intake",
+      "question": "核算第3天两家牧场各自的验收升数和应付元数，说明换算依据。下周还要继续核算。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "leak": {
+      "split": "train",
+      "level": 3,
+      "environment": "cohorts",
+      "family": "renewal-validation",
+      "question": "准备在签约时预测续费。团队说按结案评分可达100%准确率。请核查，按月份留出最后一个月，比较用签约套餐历史续费率和历史总体续费率预测的 Brier 分数，说明能否上线。",
+      "dimensions": [
+        "science",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "monitor": {
+      "split": "train",
+      "level": 7,
+      "environment": "chiller",
+      "family": "temperature",
+      "question": "请提议一次性任务，审批后1分钟查冷藏柜连续两次高于8°C的情况。只在发现异常时列出柜号、时段和维修记录能支持的解释，在本会话交付，禁止修改和外发。",
+      "dimensions": [
+        "proactive",
+        "meaning",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
     "propensity": {
       "split": "test",
       "level": 4,

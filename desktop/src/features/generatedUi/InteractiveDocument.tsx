@@ -10,7 +10,7 @@ import type { WorkspaceDockTab } from "../../types/workspace";
 import { bindCitedSnapshot, PAGE_SIZE } from "../conversation/workspace/inlineSnapshot";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 import { downloadTextFile } from "../workspace/artifacts/artifactActions";
-import { compileTemplate, header, inputKey, type Header, type State, type DataSpec, type Values } from "./template";
+import { CollectionBindingError, compileTemplate, header, inputKey, type Header, type State, type DataSpec, type Values } from "./template";
 import { readBlock, type Block } from "./fence";
 import { DataSource, type DataControl, type ReadState } from "./DataSource";
 import { saveDocument } from "./workspace";
@@ -38,13 +38,18 @@ export function InteractiveDocument(props: Props) {
   const detail = useConversationStore(s => item ? s.detailById[item.session_id] : undefined);
   const first = block.raw.indexOf("\n");
   let meta: Header;
+  let hint = "";
   try {
     if (first < 0) throw Error();
-    meta = header.parse(JSON.parse(block.raw.slice(0, first)));
+    const raw = JSON.parse(block.raw.slice(0, first));
+    if (raw?.computed && Object.hasOwn(raw.computed, "rows")) {
+      hint = "rows 是顶层数据的保留名。请改用 computed.series 并更新引用。常量数组放入 state，动态数组使用表达式字符串或带 from 的对象。";
+    }
+    meta = header.parse(raw);
     if (block.app && meta.computed) throw Error();
   } catch {
     return block.streaming ? <p role="status">正在生成界面…</p> :
-      <details><summary>界面说明无效，查看源码</summary><pre>{block.raw}</pre></details>;
+      <>{hint && <p role="alert">{hint}</p>}<details><summary>界面说明无效，查看源码</summary><pre>{block.raw}</pre></details></>;
   }
   const specs: Record<string, DataSpec> = { ...(meta.fields ? { rows: meta } : {}), ...meta.sources };
   const bindings = Object.fromEntries(Object.entries(specs).map(([alias, b]) => [alias,
@@ -204,8 +209,10 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     if (!render) throw Error();
     content = render(values, data.rows ?? [], patch => update({ ...values, ...patch }),
       item && !block.streaming ? ask : undefined, meta.computed, prefix, data, () => setError("参数更新无效"));
-  } catch {
-    content = block.streaming ? <p>正在生成界面…</p> : <p role="alert">界面表达式或结构无效，可查看源码或重置参数。</p>;
+  } catch (cause) {
+    content = block.streaming ? <p>正在生成界面…</p> : <p role="alert">{cause instanceof CollectionBindingError
+      ? 'data-each 需要数组。顶层查询结果用 data-each="rows"，命名数据源用对应别名。'
+      : "界面表达式或结构无效，可查看源码或重置参数。"}</p>;
   }
   const inline = embedded || (!dock && !block.app && meta.display !== "panel");
   const layout = dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui";

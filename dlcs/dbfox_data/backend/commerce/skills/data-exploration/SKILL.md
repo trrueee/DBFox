@@ -24,6 +24,8 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 
 单个数据库表上的持久线索可用 `catalog_note`。只写适合该项目中有权读取此来源的人看到的信息。不要保存原始行、凭据、个人偏好或其他受限来源的内容。临时推理可以留在当前会话。
 
+值得保留的通常是跨任务仍能减少歧义的依据，例如标识符在哪个范围内唯一、换算关系何时生效。一次计算的结果可能很快过期，此时保留可重算的方法更有用。过滤列、抽样或单页里没看到某个字段，只支持描述本次可见范围。新数据与旧观察不符时，区分原观察错误、适用范围不同和口径随时间变化；可沿用仍成立的部分，并注明尚待业务确认的解释。
+
 - `record` 使用 schema_inspect 返回的 database_id、resource_version、catalog_revision 和实际表名。topic 写可检索的主题，applies_to 区分适用人群、部门、时间或口径。finding 用 observation 或 hypothesis，statement 写结论，basis 说明具体测量范围、资料位置或复算脚本。可补充 columns、aliases 和 revisit_on。
 - 搜索中的 `agent_note.note_id` 可交给 schema_inspect 的 `note_id`。更多条目用 `notes_before` 续读。留意结构变化、复查日期和相互矛盾的解释。观察只描述当时的范围，不能直接当成业务确认。
 - 同主题同范围修订时传当前 expected_revision。需要追溯时用 history，过时可 retire。范围不同的口径可以并存。复核后再更新旧目录上的结论。

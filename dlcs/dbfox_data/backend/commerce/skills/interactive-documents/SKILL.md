@@ -29,7 +29,9 @@ Start a dbfox-ui fence at column zero. First line is one JSON object ({} is vali
 
 ## Data
 
-Bind at the top level for rows, or use named sources together. Each has independent controls. Use the alias directly in computed, data-each or data-values. Choose delivery for each source.
+For a top-level query, file or snapshot, use `data-each="rows"` and `datum.field`. The query object describes SQL. Its result is always named `rows`. This name is reserved in state, computed and sources. For named sources use each alias directly in computed, data-each or data-values. Each has independent controls.
+
+Put literal arrays in state. To recalculate an array as parameters change, use a single expression string, e.g. `"computed":{"series":"[{x:price},{x:price*2}]"}` with numeric state.price and `data-values="series"`. Raw arrays in computed are invalid. For general JavaScript transformations use dbfox-app.
 
 - Default "delivery":"page" returns 20 rows per page for browsing. Never compute whole-source claims from a page.
 - "delivery":"complete" supplies the entire filtered or grouped result or fails visibly. Use for sequences and linked views. Keep inline results compact (4 MiB for columnar outputs and snapshots). For a single global metric on a columnar file use "fields":[] with measures.

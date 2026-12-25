@@ -7,6 +7,7 @@ from enum import StrEnum
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 
 
 class PlanStepStatus(StrEnum):
@@ -41,7 +42,7 @@ class PlanStep(BaseModel):
     @model_validator(mode="after")
     def validate_evidence(self) -> "PlanStep":
         if self.status is PlanStepStatus.COMPLETED and self.evidence_required and not self.artifact_ids:
-            raise ValueError("A completed evidence-required step must reference at least one Artifact")
+            raise PydanticCustomError("plan_missing_artifact", "A completed evidence-required step must reference at least one Artifact")
         return self
 
 

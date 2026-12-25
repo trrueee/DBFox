@@ -1,0 +1,377 @@
+{
+  "trajectories": [
+    {
+      "case": "remember",
+      "scope": "trajectory",
+      "source": "a0e1e432240771d061389389d9750c98b2ece04babf98dfcabebdb1010a51c91",
+      "selected": [
+        0,
+        1,
+        4,
+        5,
+        6,
+        7
+      ],
+      "masked": [
+        2,
+        3
+      ],
+      "approved_for_training": false
+    }
+  ],
+  "fragments": [
+    {
+      "case": "mart",
+      "scope": "fragment",
+      "source": "116cc3d1a62b50363c8e2f9f44d1cb051ac3843aad942aacbd0c2fc9a29221e2",
+      "selected": [
+        5
+      ],
+      "masked": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        6,
+        7,
+        8
+      ],
+      "approved_for_training": false
+    },
+    {
+      "case": "ledger",
+      "scope": "fragment",
+      "source": "d8dc80e44826c232204377346993aa8aa332ee306de487e42f8f45f1a0d1610e",
+      "selected": [
+        8
+      ],
+      "masked": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        9
+      ],
+      "approved_for_training": false
+    }
+  ],
+  "formal_training": 0,
+  "lengths": [
+    {
+      "case": "bins",
+      "source": "f4afe4e7d439fa64eeca10a6812dd482ab6c152c31517d6195026c471e0d4cfe",
+      "turns": [
+        3
+      ],
+      "teacher_total": [
+        12416
+      ],
+      "qwen_prompt": [
+        14326
+      ]
+    },
+    {
+      "case": "dispatch",
+      "source": "a979d27a9f399babf8d741f84c29b37fdfb7654c00e68ce5ae753e50f88d8c17",
+      "turns": [
+        3
+      ],
+      "teacher_total": [
+        9747
+      ],
+      "qwen_prompt": [
+        11828
+      ]
+    },
+    {
+      "case": "replenish",
+      "source": "8b3a5a8f4e9aad1496dddb987ec371d093dcb243f55db021cf91cd7966a898ac",
+      "turns": [
+        5
+      ],
+      "teacher_total": [
+        16494
+      ],
+      "qwen_prompt": [
+        20114
+      ]
+    },
+    {
+      "case": "replenish",
+      "source": "96f7d26b1234a21ccf5e73ab78111a538f5222201b661bd6b59a1ad6edae5f59",
+      "turns": [
+        4
+      ],
+      "teacher_total": [
+        13412
+      ],
+      "qwen_prompt": [
+        15214
+      ]
+    },
+    {
+      "case": "alarm",
+      "source": "aba012e4e0a64781d63afb7e7f40047269e8b9b85a1ef131e3399b7ad8a13da0",
+      "turns": [
+        0
+      ],
+      "teacher_total": [
+        8272
+      ],
+      "qwen_prompt": [
+        10314
+      ]
+    },
+    {
+      "case": "claims",
+      "source": "9b44b9e1f55ce240639556b42dc2c70c881ac55b0e6f1783e723ade953f2a498",
+      "turns": [
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "teacher_total": [
+        9799,
+        44009,
+        43962,
+        44026,
+        44720
+      ],
+      "qwen_prompt": [
+        13431,
+        62148,
+        62773,
+        62856,
+        63458
+      ]
+    },
+    {
+      "case": "late",
+      "source": "f2901ca345aef9876d969d5a4d197c2af95df36f4a4aaeffe02c28a6ab4aafbc",
+      "turns": [
+        0,
+        1,
+        2,
+        4,
+        5,
+        6
+      ],
+      "teacher_total": [
+        8837,
+        11904,
+        11940,
+        12163,
+        13424,
+        14061
+      ],
+      "qwen_prompt": [
+        12533,
+        15456,
+        15503,
+        15673,
+        16763,
+        17628
+      ]
+    },
+    {
+      "case": "pick",
+      "source": "99b36dbbd486fc2d3a87a4b83ec30f9afa5a652c6ac71fd8cefda8e583af5125",
+      "turns": [
+        0,
+        1,
+        2,
+        3,
+        5,
+        7,
+        8,
+        9
+      ],
+      "teacher_total": [
+        8233,
+        12142,
+        12578,
+        13374,
+        17526,
+        19401,
+        20195,
+        21575
+      ],
+      "qwen_prompt": [
+        10310,
+        14023,
+        14494,
+        15366,
+        21078,
+        23157,
+        24213,
+        25420
+      ]
+    },
+    {
+      "case": "pick",
+      "source": "473601aab0052c2333dcc184bbbac2f2cc6181116a7211afc301e2fbeb15d5fd",
+      "turns": [
+        3
+      ],
+      "teacher_total": [
+        13957
+      ],
+      "qwen_prompt": [
+        15767
+      ]
+    },
+    {
+      "case": "price",
+      "source": "fc91f7006c4aa4651bf21eebf3de5fc4ca019b67e044ab80b059bd9cf8c4162e",
+      "turns": [
+        0,
+        1
+      ],
+      "teacher_total": [
+        8851,
+        12545
+      ],
+      "qwen_prompt": [
+        12573,
+        15249
+      ]
+    },
+    {
+      "case": "edit",
+      "source": "08a5cc9ae16784f4763a405cf6ac9ef937dd5db21694806693041c29d5ad9e27",
+      "turns": [
+        0,
+        1
+      ],
+      "teacher_total": [
+        9865,
+        13845
+      ],
+      "qwen_prompt": [
+        13617,
+        16301
+      ]
+    },
+    {
+      "case": "remember",
+      "source": "a0e1e432240771d061389389d9750c98b2ece04babf98dfcabebdb1010a51c91",
+      "turns": [
+        0,
+        1,
+        4,
+        5,
+        6,
+        7
+      ],
+      "teacher_total": [
+        8237,
+        12071,
+        16394,
+        18238,
+        23366,
+        25129
+      ],
+      "qwen_prompt": [
+        10292,
+        14046,
+        18621,
+        20968,
+        28138,
+        30694
+      ]
+    },
+    {
+      "case": "mart",
+      "source": "116cc3d1a62b50363c8e2f9f44d1cb051ac3843aad942aacbd0c2fc9a29221e2",
+      "turns": [
+        5
+      ],
+      "teacher_total": [
+        16118
+      ],
+      "qwen_prompt": [
+        18719
+      ]
+    },
+    {
+      "case": "ledger",
+      "source": "d8dc80e44826c232204377346993aa8aa332ee306de487e42f8f45f1a0d1610e",
+      "turns": [
+        8
+      ],
+      "teacher_total": [
+        18615
+      ],
+      "qwen_prompt": [
+        20668
+      ]
+    },
+    {
+      "case": "grain",
+      "source": "f9b679be786b63792f3ed22ed215d8f32c9f0815ec266f89847fb38bea00bc58",
+      "turns": [
+        0
+      ],
+      "teacher_total": [
+        8828
+      ],
+      "qwen_prompt": [
+        12580
+      ]
+    },
+    {
+      "case": "locker",
+      "source": "f07c7bb7a44d7feffd526805ac97ca7df5dc60bbf4732f274984fdf1376aeffa",
+      "turns": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "teacher_total": [
+        8076,
+        11251,
+        12007,
+        12642,
+        12911,
+        13506,
+        13743
+      ],
+      "qwen_prompt": [
+        10242,
+        13173,
+        13978,
+        14603,
+        14917,
+        15526,
+        15771
+      ]
+    },
+    {
+      "case": "watch",
+      "source": "eb3a42856c9fb8a44b7dc8733bbe03663b731d83a0c3b54d24758e56f4287365",
+      "turns": [
+        0,
+        1
+      ],
+      "teacher_total": [
+        8357,
+        8776
+      ],
+      "qwen_prompt": [
+        10292,
+        11001
+      ]
+    }
+  ]
+}

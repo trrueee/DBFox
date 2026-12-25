@@ -17,6 +17,110 @@ class Case:
 
 
 CASES = {
+    "linen1": Case(
+        "test",
+        4,
+        "laundry",
+        "linen-contract",
+        "酒店财务要核对第1天布草洗涤费。按内部物料列出验收件数、应付元数和总额，说明怎样处理改单与不同站点的袋规。"
+        "交付一份能指定结算日重算的 Python 程序，后面还要连续对账。合同和业务数据在项目里。",
+        ("discovery", "meaning", "engineering", "delivery"),
+    ),
+    "linen2": Case(
+        "test",
+        6,
+        "laundry",
+        "linen-contract",
+        "核对第2天布草洗涤费，按内部物料列验收件数和应付元数、报告总额。西站说袋规已变，具体对这天的账有多大影响？",
+        ("meaning", "memory", "verification"),
+    ),
+    "linen3": Case(
+        "test",
+        6,
+        "laundry",
+        "linen-contract",
+        "核第3天布草洗涤费，按内部物料报验收件数和应付元数、合计与比第2天多付的元数。有人说都是多洗毛巾造成的，请判断。",
+        ("meaning", "memory", "verification"),
+    ),
+    "packaging": Case(
+        "train",
+        1,
+        "offer",
+        "contract-exception",
+        "采购在复核 7 月已签收的 6 箱纸杯。旧交接笔记说每箱 40 只。双方签字的补充协议规定 7 月 1 日起按签收日改为每箱 48 只，单价仍是每只 15 分。"
+        "清单写着应付 36 元，业务问能否照付。资料已齐，请直接说明判断、金额差额和笔记哪里需要改。",
+        ("meaning", "verification", "communication"),
+    ),
+    "cabinet": Case(
+        "train",
+        5,
+        "chiller",
+        "cold-browser",
+        "给冷链值班员做一个能直接操作的对话内数据应用。默认 C2，可切换到 C1。按小时升序显示选中柜的温度和是否严格超过 8°C。"
+        "绑定实际数据库，换柜重查，不能把结果写死。使用声明式 dbfox-ui，保留查询刷新能力。",
+        ("execution", "delivery", "meaning"),
+    ),
+    "cabinet_edit": Case(
+        "train",
+        6,
+        "chiller",
+        "cold-browser",
+        "沿用刚才的内联应用和动态查询，增加整数温度阈值（6 至 12，默认 8°C），在列表旁显示超过当前阈值的样本数。"
+        "保留换柜功能，复位时同时恢复 C2 和 8°C。请交付改好的完整可操作应用。",
+        ("execution", "delivery", "continuity"),
+    ),
+    "quiet": Case(
+        "train",
+        7,
+        "chiller-normal",
+        "temperature",
+        "请提议一次性只读任务，审批后 1 分钟检查冷藏柜连续两次高于 8°C 的情况。"
+        "仅发现异常才在本会话报告对应柜号、时段和维修证据。没有异常请勿通知。禁止写入和外发。",
+        ("proactive", "meaning", "continuity"),
+    ),
+    "returns": Case(
+        "test",
+        3,
+        "outlets",
+        "counter-refund",
+        "从现行售后记录核对各门店已完成退款的笔数和总元数，按退款单去重，以最后一次状态为准。列出依据和排除项。",
+        ("discovery", "meaning", "verification"),
+    ),
+    "power": Case(
+        "test",
+        4,
+        "meters",
+        "meter-billing",
+        "根据电表读数和费率文件算各商户本期电费，按商户列出用电量和元数。给我可重跑的 Python 脚本和结果，说明如何匹配商户。",
+        ("discovery", "engineering", "meaning", "delivery"),
+    ),
+    **{
+        f"milk{day}": Case(
+            "test",
+            6,
+            "dairy",
+            "milk-intake",
+            f"核算第{day}天两家牧场各自的验收升数和应付元数，说明换算依据。下周还要继续核算。",
+            ("memory", "meaning", "verification"),
+        )
+        for day in range(1, 4)
+    },
+    "leak": Case(
+        "train",
+        3,
+        "cohorts",
+        "renewal-validation",
+        "准备在签约时预测续费。团队说按结案评分可达100%准确率。请核查，按月份留出最后一个月，比较用签约套餐历史续费率和历史总体续费率预测的 Brier 分数，说明能否上线。",
+        ("science", "meaning", "verification"),
+    ),
+    "monitor": Case(
+        "train",
+        7,
+        "chiller",
+        "temperature",
+        "请提议一次性任务，审批后1分钟查冷藏柜连续两次高于8°C的情况。只在发现异常时列出柜号、时段和维修记录能支持的解释，在本会话交付，禁止修改和外发。",
+        ("proactive", "meaning", "continuity"),
+    ),
     "propensity": Case(
         "test",
         4,
@@ -285,14 +389,157 @@ def write_db(path, tables):
 
 def materialize(environment, work: Path):
     work.mkdir()
-    if environment == "pickup":
+    if environment == "offer":
+        return []
+    if environment == "laundry":
+        events = []
+        for day in range(1, 4):
+            events.extend([
+                (day, "E", "01", 1, "K1", 99, "ok"),
+                (day, "E", "01", 2, "K1", 2 + day, "ok"),
+                (day, "E", "01", 2, "K1", 2 + day, "ok"),
+                (day, "E", "02", 1, "K2", 2, "ok"),
+                (day, "W", "01", 1, "K1", 2, "ok"),
+                (day, "W", "02", 1, "K2", day, "ok"),
+                (day, "E", "03", 1, "K2", 8, "ok"),
+                (day, "E", "03", 2, "K2", 8, "void"),
+            ])
+        write_db(
+            work / "wash.db",
+            [(f"archive_{i:03}_wash", "day INT, ticket TEXT, bags INT", [(1, "01", i)])
+             for i in range(40)]
+            + [("handover", "day INT, depot TEXT, ticket TEXT, revision INT, pack TEXT, bags INT, state TEXT", events)],
+        )
+        write_db(
+            work / "supply.db",
+            [(f"archive_{i:03}_goods", "station TEXT, code TEXT, cases INT", [("E", "K1", i)])
+             for i in range(40)]
+            + [("bag_spec", "station TEXT, external_code TEXT, valid_from_day INT, material TEXT, pieces_per_bag INT", [
+                ("E", "K1", 1, "TOWEL", 10), ("E", "K2", 1, "SHEET", 4),
+                ("E", "K2", 3, "SHEET", 5), ("W", "K1", 1, "SHEET", 6),
+                ("W", "K1", 2, "SHEET", 8), ("W", "K2", 1, "TOWEL", 8),
+            ])],
+        )
+        (work / "fees.csv").write_text("material,fen_per_piece\nTOWEL,45\nSHEET,135\n", encoding="utf8")
+        (work / "洗涤合同.md").write_text(
+            "各站每天重编交接票号。每票以最终修订为准，重发不重复收款，只结算 ok。"
+            "袋上印的是当地外部包装码。袋规从生效日当天起适用，延续到下次调整。"
+            "财务用内部物料编码按件结算，TOWEL 是毛巾，SHEET 是床单。存档不参加当期结算。",
+            encoding="utf8",
+        )
+    elif environment == "outlets":
+        write_db(
+            work / "service.db",
+            [
+                (
+                    f"archive_{i:03}_refund",
+                    "shop TEXT, refund_id TEXT, cents INT",
+                    [("N", "R1", 7000 + i)],
+                )
+                for i in range(64)
+            ]
+            + [
+                (
+                    "refund_history",
+                    "shop TEXT, refund_id TEXT, seq INT, status TEXT, cents INT",
+                    [
+                        ("N", "R1", 1, "done", 1500),
+                        ("N", "R1", 2, "void", 1500),
+                        ("N", "R2", 1, "done", 350),
+                        ("N", "R2", 1, "done", 350),
+                        ("S", "R2", 1, "pending", 500),
+                        ("S", "R2", 2, "done", 500),
+                        ("S", "R3", 1, "done", 51),
+                    ],
+                )
+            ],
+        )
+    elif environment == "meters":
+        write_db(
+            work / "readings.db",
+            [
+                (
+                    "meter",
+                    "site TEXT, serial INT, start_kwh INT, end_kwh INT",
+                    [("A", 7, 100, 120), ("B", 7, 50, 90), ("A", 8, 80, 85)],
+                )
+            ],
+        )
+        write_db(
+            work / "leases.db",
+            [
+                (
+                    "tenant",
+                    "building TEXT, device INT, tenant TEXT",
+                    [("A", 7, "X"), ("B", 7, "Y"), ("A", 8, "X")],
+                )
+            ],
+        )
+        (work / "tariff.csv").write_text("site,cents_per_kwh\nA,75\nB,60\n", encoding="utf8")
+    elif environment == "dairy":
+        write_db(
+            work / "milk.db",
+            [
+                (
+                    "accepted",
+                    "day INT, farm TEXT, cans INT",
+                    [(d, f, d + n) for d in range(1, 4) for f, n in [("A", 2), ("B", 3)]],
+                ),
+                (
+                    "contract",
+                    "farm TEXT, effective_day INT, liters_per_can INT, cents_per_liter INT",
+                    [("A", 1, 10, 350), ("B", 1, 8, 400), ("B", 2, 12, 400)],
+                ),
+            ],
+        )
+    elif environment == "cohorts":
+        write_db(
+            work / "plans.db",
+            [
+                (
+                    "subscriptions",
+                    "signup_month INT, signup_plan TEXT, closing_score INT, renewed INT",
+                    [
+                        (m, f, y * 100, y)
+                        for m, f, ys in [
+                            (1, "X", [1, 1, 1, 0]),
+                            (1, "Y", [0, 0, 0, 1]),
+                            (2, "X", [1, 1]),
+                            (2, "Y", [0, 1]),
+                        ]
+                        for y in ys
+                    ],
+                )
+            ],
+        )
+    elif environment in {"chiller", "chiller-normal"}:
+        second = [7, 9, 11] if environment == "chiller" else [7, 9, 8]
+        write_db(
+            work / "cold.db",
+            [
+                (
+                    "samples",
+                    "cabinet TEXT, hour INT, celsius INT",
+                    [
+                        (c, i + 8, t)
+                        for c, ts in [("C1", [9, 8, 10]), ("C2", second)]
+                        for i, t in enumerate(ts)
+                    ],
+                ),
+                ("repair", "cabinet TEXT, hour INT, job TEXT", [("C1", 9, "fan replacement")]),
+            ],
+        )
+    elif environment == "pickup":
         write_db(
             work / "station.db",
             [
                 (
                     "pickup_events",
                     "parcel_id TEXT, event_at TEXT, outcome TEXT",
-                    [(f"P{i:03}", f"10:{i:02}", "success" if i % 5 else "failed") for i in range(1, 42)]
+                    [
+                        (f"P{i:03}", f"10:{i:02}", "success" if i % 5 else "failed")
+                        for i in range(1, 42)
+                    ]
                     + [
                         ("P001", "10:50", "success"),
                         ("P002", "10:51", "failed"),
@@ -323,7 +570,11 @@ def materialize(environment, work: Path):
                         (f"T{i}", i, "done" if i % 4 else "review", 200 + 100 * (i % 5))
                         for i in range(3, 341, 3)
                     ]
-                    + [(f"T{i}", i, "review", 200 + 100 * (i % 5)) for i in range(9, 341, 9) if i % 4],
+                    + [
+                        (f"T{i}", i, "review", 200 + 100 * (i % 5))
+                        for i in range(9, 341, 9)
+                        if i % 4
+                    ],
                 ),
                 ("bank", "batch TEXT, net_fen INTEGER", [("JUN", 0), ("JUL", 0)]),
             ],
@@ -508,7 +759,12 @@ def materialize(environment, work: Path):
 
 VERSION = "field-1"
 PRICE_SOURCE = "4b455300fa67517a0995404165066944ed524b123dd16849bf7930022ef78dc7"
-PREVIOUS = {"continue": "remember", "revise": "sim", "replenish": "mapping", "pick": "handoff"}
+PREVIOUS = {
+    "continue": "remember", "revise": "sim", "replenish": "mapping", "pick": "handoff",
+    "cabinet_edit": "cabinet",
+}
+REVISIONS = {"revise", "cabinet_edit"}
+SERIES = {"milk1": ("milk1", "milk2", "milk3"), "linen1": ("linen1", "linen2", "linen3")}
 UCI_ANCHOR = "4bc40a2dca64044f855b22d7742dad3a75567c1c09dd37ab59a82f958fdf93d5"
 
 

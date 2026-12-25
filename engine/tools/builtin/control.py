@@ -75,7 +75,8 @@ class UpdatePlanCommand(ControlCommand[UpdatePlanInput, UpdatePlanOutput]):
     description = (
         "Create or materially update the visible plan for a genuinely multi-part "
         "analysis. Keep step IDs stable, allow at most one in-progress step, and "
-        "attach exact Artifact IDs to completed evidence-required steps. Every call "
+        "use evidence_required only for steps yielding DBFox Artifact IDs. Local files and shell output "
+        "belong in note, never artifact_ids. Settle the plan before answering. Every call "
         "must send the complete current objective and complete steps array; never "
         "call this function with empty arguments or a partial patch."
     )

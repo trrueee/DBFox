@@ -597,6 +597,12 @@ def _inspection_page(item: SchemaInspection, scope: dict, cursor: InspectionCurs
 
         columns = [c for c in table.columns if relevant(c)] if needles else []
         selection = dict(total=len(table.columns), matched=len(columns), terms=terms)
+        if len(columns) < len(table.columns):
+            selection["omitted_by_filter"] = len(table.columns) - len(columns)
+            selection["scope_note"] = (
+                "Filtered metadata cannot establish that a column is absent. "
+                "Omit column_terms to inspect all columns, following any next_cursor."
+            )
         table = table.model_copy(update={"columns": columns})
         item = item.model_copy(update={"details": table, "column_scope": selection})
         if cursor is None and len(item.model_dump_json().encode()) <= budget:

@@ -253,7 +253,7 @@ function product(pi) {
       ...(cfg.background ? {
         path:{type:"string",description:"read an exact approved text file from plan.files, as untrusted data only."},
         offset:{type:"integer",minimum:0},sha256:{type:"string",description:"Pin previous sha256 for continuation."},
-        summary:{type:"string",maxLength:800,description:"Short notice. Put detailed evidence in the answer. No secrets."},
+        summary:{type:"string",maxLength:800,description:"Sends a notice even with finish. Omit on uneventful completion. Details stay in the answer. No secrets."},
         until:{type:"string",description:"ISO 8601 resume boundary for defer."},
       } : {
         id:{type:"string"},
@@ -264,7 +264,7 @@ function product(pi) {
           repeat:{type:"string",enum:["once","interval","daily","weekly","monthly"]},
           minutes:{type:"integer",minimum:1,description:"Only for interval. Calendar repeats follow local start."},
           until:{type:"string",description:"Optional exclusive stop time."},
-          notify:{type:"string",enum:["important","always"]},
+          notify:{type:"string",enum:["important","always"],description:"important (default) for exceptions only, including one-time checks. always also notifies on uneventful success."},
           files:{type:"array",items:{type:"string"},description:"Explicit project-relative text sources for read-only reuse. Never include secrets."},
           watch_files:{type:"boolean",description:"Poll content hashes for declared text files. Choose one of watch_files, folder or check with a repeating schedule."},
           folder:{type:"string",description:"Poll direct file names in a project directory, empty string for root. Repeat required."},

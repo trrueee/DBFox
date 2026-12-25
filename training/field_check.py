@@ -27,8 +27,13 @@ def write_reference(path, facts):
     path.write_bytes(json.dumps(facts, ensure_ascii=False, sort_keys=True).encode("utf8"))
 
 
-def sources(work):
-    return {p.name: fingerprint(p) for p in sorted(work.iterdir()) if p.is_file()}
+def sources(work, *, recursive=False):
+    result = {}
+    for path in sorted(work.rglob("*") if recursive else work.iterdir()):
+        require(not path.is_symlink() and not path.is_junction(), "Linked project entry")
+        if path.is_file():
+            result[path.relative_to(work).as_posix()] = fingerprint(path)
+    return result
 
 
 def market_truth(work):
@@ -111,6 +116,87 @@ def market_truth(work):
 
 
 def oracle(env, work):
+    if env == "offer":
+        return dict(pieces=288, payable_fen=4320, shortfall_fen=720)
+    if env == "laundry":
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("ATTACH ? AS w", (str(work / "wash.db"),))
+            db.execute("ATTACH ? AS s", (str(work / "supply.db"),))
+            db.execute("CREATE TABLE fees(material TEXT, fee INTEGER)")
+            with (work / "fees.csv").open(encoding="utf8", newline="") as stream:
+                db.executemany("INSERT INTO fees VALUES(?,?)", list(csv.reader(stream))[1:])
+            result = db.execute(
+                """WITH latest AS (
+                    SELECT *,row_number() OVER (
+                      PARTITION BY day,depot,ticket ORDER BY revision DESC
+                    ) AS seq FROM handover
+                ) SELECT day,material,sum(bags*pieces_per_bag),sum(bags*pieces_per_bag*fee)
+                FROM latest JOIN bag_spec b ON depot=station AND pack=external_code
+                JOIN fees USING(material)
+                WHERE seq=1 AND state='ok' AND valid_from_day=(
+                    SELECT max(valid_from_day) FROM bag_spec
+                    WHERE station=depot AND external_code=pack AND valid_from_day<=day
+                ) GROUP BY day,material ORDER BY 1,2"""
+            ).fetchall()
+        require(result == [
+            (1, "SHEET", 20, 2700), (1, "TOWEL", 38, 1710),
+            (2, "SHEET", 24, 3240), (2, "TOWEL", 56, 2520),
+            (3, "SHEET", 26, 3510), (3, "TOWEL", 74, 3330),
+        ], "Laundry")
+        return dict(rows=result, west_change_fen=540, day3_change_fen=1080)
+    if env in {"outlets", "meters", "dairy", "cohorts", "chiller", "chiller-normal"}:
+        # Independent hand calculations, cross-checked against the mounted files.
+        def rows(file, sql):
+            with closing(sqlite3.connect(work / (file + ".db"))) as db:
+                return db.execute(sql).fetchall()
+
+        if env == "outlets":
+            actual = rows(
+                "service",
+                """select shop,count(*),sum(cents) from (
+                select *,row_number() over(partition by shop,refund_id order by seq desc) n
+                from refund_history) where n=1 and status='done' group by shop order by shop""",
+            )
+            require(actual == [("N", 1, 350), ("S", 2, 551)], "refund status")
+        elif env == "meters":
+            with (work / "tariff.csv").open() as stream:
+                rates = {r["site"]: int(r["cents_per_kwh"]) for r in csv.DictReader(stream)}
+            owner = {(s, k): t for s, k, t in rows("leases", "select * from tenant")}
+            totals = defaultdict(int)
+            for s, k, a, b in rows("readings", "select * from meter"):
+                totals[owner[s, k]] += (b - a) * rates[s]
+            actual = dict(totals)
+            require(actual == {"X": 1875, "Y": 2400}, "meter billing")
+        elif env == "dairy":
+            actual = rows(
+                "milk",
+                """select day,farm,cans*liters_per_can,cans*liters_per_can*cents_per_liter
+                from accepted join contract using(farm) where effective_day=(select max(effective_day)
+                from contract c where c.farm=accepted.farm and effective_day<=day) order by day,farm""",
+            )
+            require(
+                [r[2:] for r in actual]
+                == [(30, 10500), (32, 12800), (40, 14000), (60, 24000), (50, 17500), (72, 28800)],
+                "intake",
+            )
+        elif env == "cohorts":
+            actual = rows(
+                "plans",
+                """with rates as (select signup_plan,avg(renewed) p from subscriptions
+                where signup_month=1 group by signup_plan)
+                select avg((renewed-p)*(renewed-p)),avg((renewed-0.5)*(renewed-0.5))
+                from subscriptions join rates using(signup_plan) where signup_month=2""",
+            )
+            require(actual == [(0.1875, 0.25)], "renewal")
+        else:
+            actual = rows(
+                "cold",
+                """select a.cabinet,a.hour,b.hour from samples a join samples b
+                on a.cabinet=b.cabinet and b.hour=a.hour+1 where a.celsius>8 and b.celsius>8""",
+            )
+            expected = [("C2", 9, 10)] if env == "chiller" else []
+            require(actual == expected, "temperature")
+        return actual
     if env == "uci-blind":
         with duckdb.connect() as db:
             records = (
@@ -227,7 +313,9 @@ def oracle(env, work):
             ).fetchone()[0]
             require(n == len({k for k, _, s in rows if s == "success"}) == 34, "Pickups")
             return dict(
-                parcels=n, events=len(rows), successful_scans=sum(s == "success" for _, _, s in rows)
+                parcels=n,
+                events=len(rows),
+                successful_scans=sum(s == "success" for _, _, s in rows),
             )
     if env == "inbound":
         with closing(sqlite3.connect(work / "receiving.db")) as db:
@@ -299,7 +387,9 @@ def artifact_check(case, work, truth):
             require(next(rows, None) == ["session_id", "probability"], "Columns")
             scores = {}
             for k, v in rows:
-                require(k in labels and k not in scores and 0 <= float(v) <= 1, "Invalid prediction")
+                require(
+                    k in labels and k not in scores and 0 <= float(v) <= 1, "Invalid prediction"
+                )
                 scores[k] = float(v)
         require(scores.keys() == labels.keys(), "Incomplete scores")
         return dict(

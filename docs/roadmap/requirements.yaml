@@ -93,7 +93,7 @@ requirements:
       - id: LAB-002-A1
         result: passed
         criterion: "构造分层业务任务，隔离训练与评估，独立验算，核对原生 Pi 采集扩展与等数据对照环境。"
-        evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json"]
+        evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json","training/field-mechanisms.md","training/field-mechanisms-card.json"]
       - id: LAB-002-A2
         result: pending
         criterion: "获得授权后检验真实 DeepSeek 工作、收费和回执，完成人工复核及语料筛选。"
@@ -1844,7 +1844,7 @@ tasks:
     completion_evidence: "离线准备证据与后续独立的强模型实测记录"
     test_refs: ["training/test_field.py"]
     history: ["planned","ready","in_progress","implemented"]
-    evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json"]
+    evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json","training/field-mechanisms.md","training/field-mechanisms-card.json"]
     review_refs: []
     merge_refs: []
   - id: LAB-01
