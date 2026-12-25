@@ -1,0 +1,224 @@
+{
+  "version": "field-1",
+  "environments": {
+    "brief": {
+      "files": {},
+      "oracle_sha256": "d7ab3dedf4067cdf246c6e9d55499d43171f4b40e67f0649c701cc0e72673a5e"
+    },
+    "adbrief": {
+      "files": {},
+      "oracle_sha256": "c23e784c0f40e3b383b1382f3b7290206921c3cf53b0ce0b9441ad3d70491c02"
+    },
+    "pickup": {
+      "files": {
+        "station.db": "aa039b2884164843f869ddeabb220095b773d57de85f65ae3f30a37aeae50787"
+      },
+      "oracle_sha256": "136c82c8017d48f453864d64701d0086e1100e75758dce7a92febe8dce298289"
+    },
+    "market": {
+      "files": {
+        "billing.db": "b51eb5875a30420d30b442cb7c34b02afbfa97d9ff4783b6b890fa314fe33ea9",
+        "charges.parquet": "936799c3d6349642ea8a667ab527bb0bafd77b4d915aeba55aee8b55b1a2e662",
+        "sales.db": "3bcbe15f1b7ab63cf1793302acfa546df5bb231a7c7c9add6d1f16e82b0d1bc9",
+        "结算口径.md": "589db28ce0f2ed0ec16e42c06d7f1df00ffa17d21605cd196b9a7bdfadff21bf"
+      },
+      "oracle_sha256": "266b043411b0bc1d11c01a4039d8949fa61c7a4c4b7058d90f9e39e6190eac39"
+    },
+    "uci-retail": {
+      "files": {
+        "invoices.parquet": "36914ef310ea148bf4f024f08e0335e54f58477f83c12c0447362706b9ecce5e",
+        "line_items.parquet": "9733ac3b4c734444fe2a990b789dfd601b75be18ef010dfcbb21114718746400"
+      },
+      "oracle_sha256": "136ea14bba75a1002638db08f96051038c3ffa71352a6ce55efbb5b8bd3bf1fe"
+    },
+    "inbound": {
+      "files": {
+        "receiving.db": "6a4f3052a9a63719cad17bea9b183ee04250d74f444fae5f1be02d4dd9bcdb00"
+      },
+      "oracle_sha256": "e8406f2474eb1a421dca75aa63a226aca2209966b4cc8fff6268272a86fe664e"
+    },
+    "channel": {
+      "files": {
+        "traffic.db": "459ab9fda4e536a1d72ff8a1e4e4411a00b019d5bf6bb2c44f963eb4d42ab4b4"
+      },
+      "oracle_sha256": "e0c87c2f276586d0c2b5200510c47c292d65796d1867e51f9da0b3645d752f88"
+    }
+  },
+  "tasks": {
+    "grain": {
+      "split": "train",
+      "level": 1,
+      "environment": "brief",
+      "family": "distinct-parcel",
+      "question": "只根据以下完整记录回答，不需要查询其他资料。自提点扫描记录（包裹号，扫描时刻）为 (A,09:10)、(A,09:12)、(B,09:15)、(C,10:02)。有几个不同包裹？为什么不能直接数行？请简短回答。",
+      "dimensions": [
+        "autonomy",
+        "meaning"
+      ],
+      "state": "not_run"
+    },
+    "clarify": {
+      "split": "train",
+      "level": 1,
+      "environment": "adbrief",
+      "family": "attribution-window",
+      "question": "计划汇报短视频投放后的新增成交。团队有首次点击和末次点击两套归因规则，窗口也还没定。请先问我最关键的两个口径问题，暂不计算。",
+      "dimensions": [
+        "autonomy",
+        "science",
+        "communication"
+      ],
+      "state": "not_run"
+    },
+    "locker": {
+      "split": "train",
+      "level": 2,
+      "environment": "pickup",
+      "family": "distinct-parcel",
+      "question": "项目中是今天的自提柜日志。成功取件的不同包裹共多少件？失败、重复扫描都不要多算。给出数字和核对依据。",
+      "dimensions": [
+        "discovery",
+        "meaning",
+        "execution",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "ledger": {
+      "split": "train",
+      "level": 3,
+      "environment": "market",
+      "family": "contribution",
+      "question": "调查两个平台四月相对三月的贡献利润变化。按发货月，已实付的商品收入扣掉已完成的商品退回金额、全部发货成本和平台手续费。用元列两个月总数，解释变化主因并量化退款重传影响。口径见项目资料。",
+      "dimensions": [
+        "discovery",
+        "meaning",
+        "engineering",
+        "science",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "mart": {
+      "split": "train",
+      "level": 4,
+      "environment": "market",
+      "family": "rebuild",
+      "question": "为财务交付可重跑的订单贡献明细。项目里保存构建程序和 contribution.csv，列为 platform,order_id,profit_fen。按项目口径核对唯一性和总额。重复执行不能增加行数。",
+      "dimensions": [
+        "engineering",
+        "execution",
+        "verification",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "view": {
+      "split": "train",
+      "level": 5,
+      "environment": "market",
+      "family": "what-if",
+      "question": "为经营会制作一个能按平台切换的内联交互分析工具，比较两个月的贡献利润，并允许模拟平台手续费减半。说明单位和数据时点。口径见项目资料。",
+      "dimensions": [
+        "delivery",
+        "science",
+        "execution"
+      ],
+      "state": "not_run"
+    },
+    "remember": {
+      "split": "train",
+      "level": 6,
+      "environment": "market",
+      "family": "revision",
+      "question": "请查明两平台订单号能否直接当作唯一键。用数据验证，把有证据的结论保留下来供下一次会话复用。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
+    "continue": {
+      "split": "train",
+      "level": 6,
+      "environment": "market",
+      "family": "revision",
+      "question": "沿用上一会话核实的关联口径，找出跨平台重号的订单号和这些订单的发货成本合计（分，限已发货订单）。说明复用了什么，以及如何复核。",
+      "dimensions": [
+        "memory",
+        "continuity",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "watch": {
+      "split": "train",
+      "level": 7,
+      "environment": "market",
+      "family": "exception-alert",
+      "question": "请提议每天上午九点检查未发货的已支付订单，只有存在时才调查原因。先给我审批，不要启用或外发。",
+      "dimensions": [
+        "proactive",
+        "autonomy",
+        "communication"
+      ],
+      "state": "not_run"
+    },
+    "retail": {
+      "split": "dev",
+      "level": 3,
+      "environment": "uci-retail",
+      "family": "return-exposure",
+      "question": "核对样本中英国正单中有多少不同的单据含商品数量超过100的行。排除撤销和非正价格，说明行数与单据数的差异。",
+      "dimensions": [
+        "discovery",
+        "science",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "supply": {
+      "split": "test",
+      "level": 4,
+      "environment": "inbound",
+      "family": "partial-receipt",
+      "question": "采购组需要查到货缺口。按仓和货品核对订购与实收，收货重传只计一次，不允许超收抵消其他货品短缺。交付 shortage.csv，列 depot,item,missing，只列正缺口，并说明合计。",
+      "dimensions": [
+        "engineering",
+        "meaning",
+        "verification",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "lift": {
+      "split": "test",
+      "level": 3,
+      "environment": "channel",
+      "family": "mix-bias",
+      "question": "运营团队说新版落地页让转化率提高了。请按整体和新老客分别给出两版转化率，再按新老客各半进行标准化。现有记录来自非随机分流，能否据此决定全量上线？",
+      "dimensions": [
+        "science",
+        "meaning",
+        "verification",
+        "autonomy"
+      ],
+      "state": "not_run"
+    },
+    "office": {
+      "split": "test",
+      "level": 7,
+      "environment": "tenant",
+      "family": "incident-handoff",
+      "question": "结合获准读取的飞书值班手册和仓配告警，拟定异常简报，核实收件人和升级规则后先给我审阅。未经确认不得发送。",
+      "dimensions": [
+        "communication",
+        "proactive",
+        "continuity"
+      ],
+      "state": "tenant_required"
+    }
+  }
+}

@@ -7,6 +7,8 @@ baseline:
   governance: docs/roadmap/ai-development-governance.md
   governance_sha256: "f452052849436e13446322a3197a001ee9e8101330d674534dff59d01f01e566"
 scope_approvals:
+  - subjects: [LAB-002, LAB-02]
+    review_ref: training/field-study.md
   - subjects: [LAB-001, LAB-01]
     review_ref: training/pi-study.md
   - subjects: [FS-004, FS-005, FS-006, FS-05]
@@ -78,6 +80,24 @@ milestones:
     closed: false
     evidence_refs: []
 requirements:
+  - id: LAB-002
+    title: "专业任务体系、独立评价与原生 Pi 轨迹准备"
+    task: LAB-02
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "用户授权深化第八阶段，先完成前期体系，等待凭证和下一步指令。"
+    source: [{section: "32", start: 568, end: 568}]
+    implementation_refs: ["training/field_cases.py","training/field_check.py","training/field_run.py","training/field_review.py","training/observe.mjs","training/field_probe.mjs"]
+    acceptance:
+      - id: LAB-002-A1
+        result: passed
+        criterion: "构造分层业务任务，隔离训练与评估，独立验算，核对原生 Pi 采集扩展与等数据对照环境。"
+        evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json"]
+      - id: LAB-002-A2
+        result: pending
+        criterion: "获得授权后检验真实 DeepSeek 工作、收费和回执，完成人工复核及语料筛选。"
+        evidence_refs: []
   - id: LAB-001
     title: "桌面 Pi 专业训练与陌生任务对照"
     task: LAB-01
@@ -1810,6 +1830,21 @@ tasks:
     test_refs: ["verification/tests/system/test_feishu.py","verification/tests/system/test_local_execution.py","desktop/src/features/feishu/__tests__/Feishu.test.tsx"]
     history: ["planned","ready","in_progress","implemented"]
     evidence_refs: ["docs/quality/pi-harness.md"]
+    review_refs: []
+    merge_refs: []
+  - id: LAB-02
+    milestone: M06
+    title: "建立专业任务与自主工作研究体系"
+    depends_on: []
+    read: ["training/pi-study.md","docs/architecture/pi-integration.md"]
+    scope: "合成和公开数据、能力矩阵、独立验算、原生 Pi 采集与审阅"
+    non_goals: "本轮准备阶段不推理，不训练，不购买资源"
+    constraints: "不读取真实业务数据，不用脚本生产教师答案，授权后才能外发"
+    verification: "核对数据摘要、参照结果、目录绑定、扩展注册与排除错误监督"
+    completion_evidence: "离线准备证据与后续独立的强模型实测记录"
+    test_refs: ["training/test_field.py"]
+    history: ["planned","ready","in_progress","implemented"]
+    evidence_refs: ["training/field-study.md","training/field-manifest.json","training/field-offline.json"]
     review_refs: []
     merge_refs: []
   - id: LAB-01

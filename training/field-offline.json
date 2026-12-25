@@ -1,0 +1,60 @@
+{
+  "version": "field-1",
+  "case": "ledger",
+  "live": false,
+  "profile": {
+    "events": [
+      "session_start",
+      "tool_execution_start",
+      "tool_execution_end",
+      "before_provider_request",
+      "message_end",
+      "after_provider_response"
+    ],
+    "skills": 8,
+    "id": "deepseek-flash",
+    "api": "openai-completions",
+    "contextWindow": 1000000,
+    "maxTokens": 384000,
+    "reasoning": true,
+    "baseUrl": "https://api.deepseek.com"
+  },
+  "compute": {
+    "commands_on_path": [
+      "python",
+      "python3",
+      "uv",
+      "node"
+    ],
+    "compute_python": true,
+    "installed_in_compute": {
+      "duckdb": "1.5.6",
+      "matplotlib": "3.11.2",
+      "numpy": "2.5.5",
+      "openpyxl": "3.1.5",
+      "pandas": "3.1.2",
+      "polars": "1.44.2",
+      "pyarrow": "26.0.1",
+      "scipy": "1.18.1"
+    },
+    "dbfox_cli": true,
+    "setup": null
+  },
+  "bindings": {
+    "catalog": [
+      "dbfox.workspace.root",
+      "dbfox.data.database",
+      "dbfox.data.database"
+    ],
+    "files": [
+      "dbfox.workspace.root"
+    ]
+  },
+  "shared_inputs": {
+    "billing.db": "b51eb5875a30420d30b442cb7c34b02afbfa97d9ff4783b6b890fa314fe33ea9",
+    "charges.parquet": "936799c3d6349642ea8a667ab527bb0bafd77b4d915aeba55aee8b55b1a2e662",
+    "sales.db": "3bcbe15f1b7ab63cf1793302acfa546df5bb231a7c7c9add6d1f16e82b0d1bc9",
+    "结算口径.md": "589db28ce0f2ed0ec16e42c06d7f1df00ffa17d21605cd196b9a7bdfadff21bf"
+  },
+  "reference": "266b043411b0bc1d11c01a4039d8949fa61c7a4c4b7058d90f9e39e6190eac39"
+}
