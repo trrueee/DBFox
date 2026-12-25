@@ -149,6 +149,75 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
     finally:
         harness.close()
 
+def test_pi_scheduled_wake_restores_session_without_project_commands(workbench):
+    from unittest.mock import Mock
+    from engine.continuing import Scheduler
+    from engine.models import ContinuingTask
+    from verification.testkit.pi_provider import pi_provider
+
+    sessions, snapshot, _, project, scope, _ = workbench
+    service = Scheduler(sessions, Mock(), snapshot)
+    harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
+    steps = iter([
+        ("proposal", {"action": "propose", "plan": {
+            "goal": "review arrivals", "folder": "", "repeat": "daily", "delay_minutes": 1,
+        }}),
+        None,
+        ("notice", {"action": "finish", "summary": "found an arrival"}),
+        None,
+    ])
+
+    class Boundary:
+        def stream(self, *, messages, tools):
+            step = next(steps)
+            if step:
+                yield from tool_turn(step[0], "continuing_work", step[1])
+            else:
+                yield from final_turn("Recorded.")
+
+    def execute(run_id):
+        with sessions.begin() as db:
+            repo = SessionRepository(db)
+            lease = repo.claim(session_id="s", owner="pi", ttl_seconds=120)
+            repo.promote_next_input(lease=lease)
+        harness.execute(lease=lease, run_id=run_id)
+        with sessions.begin() as db:
+            assert db.get(AgentRun, run_id).status == "completed"
+            SessionRepository(db).release(lease=lease)
+
+    try:
+        with pi_provider(Boundary()) as requests:
+            with sessions.begin() as db:
+                first = SessionRepository(db).admit(
+                    session_id="s", resource_refs=(scope.workspace,), content="Watch arrivals",
+                    idempotency_key="watch", llm_credential_id="fixture", api_base=None,
+                    model_name="scripted", request_payload={},
+                )
+            execute(first.run_id)
+            with sessions() as db:
+                task = db.query(ContinuingTask).one()
+                key = task.id
+                service.decide(key, task.revision, "start")
+            service.tick(key, time.time())
+            service.coordinator.wake.assert_not_called()
+            (project / "arrival.csv").write_text("arrived")
+            service.tick(key, time.time() + 65)
+            service.coordinator.wake.assert_called_once_with("s")
+            with sessions() as db:
+                execute(db.get(ContinuingTask, key).run_id)
+            service.tick(key, time.time() + 66)
+            with sessions() as db:
+                task = db.get(ContinuingTask, key)
+                assert task.status == "completed" and task.notice == "found an arrival"
+            inputs = json.dumps(requests[2]["input"])
+            assert "Watch arrivals" in inputs and "arrival.csv" in inputs
+            names = {t["name"] for t in requests[2]["tools"]}
+            assert "continuing_work" in names
+            assert names.isdisjoint({"powershell", "bash", "edit", "write", "ls", "find", "grep"})
+    finally:
+        harness.close()
+
+
 def test_execution_history_preserves_utf8_and_revokes_access(workbench):
     sessions, _, history, _, scope, binding = workbench
     now = time.time_ns() // 1_000_000

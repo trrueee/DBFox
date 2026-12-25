@@ -6,9 +6,10 @@ from threading import RLock, Thread, Timer
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, SecretStr
 
+from engine.continuing import Plan
 from engine.llm.config import LlmConfigurationError
 from engine.pi_host import interaction
 from engine.pi_host.auth import auth_process, providers, revoke, save
@@ -202,4 +203,57 @@ def pi_confirmation(run_id: str) -> interaction.PiConfirmation | None:
 def pi_decide(run_id: str, prompt_id: str, body: PiDecision) -> bool:
     if not interaction.respond(run_id, prompt_id, body.accepted):
         raise HTTPException(409, "Pi confirmation expired")
+    return True
+
+
+class TaskDecision(BaseModel):
+    revision: int
+    action: Literal["start", "pause", "cancel", "ack"]
+
+
+class ContinuingTaskView(BaseModel):
+    id: str
+    session: str
+    project: str
+    project_name: str
+    origin_status: str | None
+    model: str | None
+    revision: int
+    status: Literal["proposed", "scheduled", "running", "blocked", "paused", "completed"]
+    plan: Plan
+    resources: list[list[str]]
+    due: float | None
+    updated: float
+    notice: str | None
+    review: str | None
+    notified_run: str | None
+    run: str | None
+    last: str | None
+    summary: str | None
+    waiting: str | None
+
+
+@router.get("/tasks", operation_id="pi_tasks")
+def pi_tasks(request: Request) -> list[ContinuingTaskView]:
+    from sqlalchemy import select
+    from engine.continuing import describe
+    from engine.models import AgentRun, AgentSession, ContinuingTask
+
+    with request.app.state.continuing.factory() as db:
+        rows = db.execute(
+            select(ContinuingTask, AgentRun.status)
+            .join(AgentSession, AgentSession.id == ContinuingTask.session_id)
+            .outerjoin(AgentRun, AgentRun.id == ContinuingTask.origin)
+            .where(AgentSession.deleted_at.is_(None), ContinuingTask.status != "cancelled")
+            .order_by(ContinuingTask.notice.is_(None), ContinuingTask.updated.desc())
+        )
+        return [ContinuingTaskView(**describe(task), origin_status=status) for task, status in rows]
+
+
+@router.post("/tasks/{task_id}", operation_id="pi_task_decision")
+def pi_task_decision(task_id: str, body: TaskDecision, request: Request) -> bool:
+    try:
+        request.app.state.continuing.decide(task_id, body.revision, body.action)
+    except ValueError:
+        raise HTTPException(409, "任务已变化、原请求未完成或授权已过期，请刷新或重新安排。") from None
     return True

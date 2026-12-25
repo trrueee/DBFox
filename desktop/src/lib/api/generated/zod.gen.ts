@@ -260,6 +260,14 @@ export const zBrowserState = z.object({
 });
 
 /**
+ * Check
+ */
+export const zCheck = z.object({
+    database: z.string().min(1).max(256),
+    sql: z.string().min(1).max(50000)
+});
+
+/**
  * CompletionDisposition
  */
 export const zCompletionDisposition = z.enum(['complete', 'bounded_partial']);
@@ -802,6 +810,61 @@ export const zPiCatalog = z.object({
     api_key: z.array(z.string()),
     models: z.array(zPiModel),
     oauth: z.array(z.string())
+});
+
+/**
+ * Plan
+ */
+export const zPlan = z.object({
+    check: zCheck.nullish(),
+    delay_minutes: z.int().gte(1).lte(5256000).nullish(),
+    files: z.array(z.string()).max(32).optional(),
+    folder: z.string().max(512).nullish(),
+    goal: z.string().min(1).max(4000),
+    minutes: z.int().gte(1).lte(5256000).nullish(),
+    notify: z.enum(['important', 'always']).optional().default('important'),
+    repeat: z.enum([
+        'once',
+        'interval',
+        'daily',
+        'weekly',
+        'monthly'
+    ]).optional().default('once'),
+    start: z.iso.datetime().nullish(),
+    until: z.iso.datetime().nullish(),
+    watch_files: z.boolean().optional().default(false)
+});
+
+/**
+ * ContinuingTaskView
+ */
+export const zContinuingTaskView = z.object({
+    due: z.number().nullable(),
+    id: z.string(),
+    last: z.string().nullable(),
+    model: z.string().nullable(),
+    notice: z.string().nullable(),
+    notified_run: z.string().nullable(),
+    origin_status: z.string().nullable(),
+    plan: zPlan,
+    project: z.string(),
+    project_name: z.string(),
+    resources: z.array(z.array(z.string())),
+    review: z.string().nullable(),
+    revision: z.int(),
+    run: z.string().nullable(),
+    session: z.string(),
+    status: z.enum([
+        'proposed',
+        'scheduled',
+        'running',
+        'blocked',
+        'paused',
+        'completed'
+    ]),
+    summary: z.string().nullable(),
+    updated: z.number(),
+    waiting: z.string().nullable()
 });
 
 /**
@@ -1485,6 +1548,19 @@ export const zComputerGrant = z.object({
 export const zTargetOption = z.object({
     inventory_id: z.string(),
     target: zTargetIdentity
+});
+
+/**
+ * TaskDecision
+ */
+export const zTaskDecision = z.object({
+    action: z.enum([
+        'start',
+        'pause',
+        'cancel',
+        'ack'
+    ]),
+    revision: z.int()
 });
 
 /**
@@ -2307,6 +2383,26 @@ export const zRespondApiV1PiLoginLoginIdPostPath = z.object({
  * Successful Response
  */
 export const zRespondApiV1PiLoginLoginIdPostResponse = zLoginState;
+
+/**
+ * Response Pi Tasks
+ *
+ * Successful Response
+ */
+export const zPiTasksResponse = z.array(zContinuingTaskView);
+
+export const zPiTaskDecisionBody = zTaskDecision;
+
+export const zPiTaskDecisionPath = z.object({
+    task_id: z.string()
+});
+
+/**
+ * Response Pi Task Decision
+ *
+ * Successful Response
+ */
+export const zPiTaskDecisionResponse = z.boolean();
 
 /**
  * Response Api List Projects Api V1 Projects Get

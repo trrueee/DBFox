@@ -124,6 +124,7 @@ ALLOWED_DESKTOP_ORIGINS = {
 async def lifespan(application: FastAPI) -> Any:
     """Initialize durable runtime services and stop them in dependency order."""
     agent_coordinator: SessionCoordinator | None = None
+    tasks = None
     base_snapshot = None
     local_execution = None
     computer = None
@@ -196,11 +197,17 @@ async def lifespan(application: FastAPI) -> Any:
         from engine.agent.artifact import freeze_artifact_payload_contracts
         freeze_artifact_payload_contracts()
 
+        from engine.continuing import Scheduler
+        tasks = Scheduler(SessionLocal, agent_coordinator, runtime_snapshot)
+        application.state.continuing = tasks
+        tasks.thread.start()
         _emit_startup_stage("ready")
 
     except Exception as exc:
         logger.exception("Engine startup failed during stage=%s", startup_stage)
         _emit_startup_fatal(startup_stage, exc)
+        if tasks and tasks.thread.is_alive():
+            tasks.stop()
         if agent_coordinator is not None:
             agent_coordinator.stop()
         if computer is not None:
@@ -222,6 +229,7 @@ async def lifespan(application: FastAPI) -> Any:
         yield
     finally:
         from engine.api.pi import shutdown as shutdown_pi_logins
+        tasks.stop()
         shutdown_pi_logins()
         agent_coordinator.stop()
         if computer is not None:

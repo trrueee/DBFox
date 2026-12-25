@@ -10,6 +10,14 @@
 
 [正式入口](../../engine/main.py) 固定创建 [PiHarness](../../engine/pi_host/bridge.py)。[Pi SDK 1.10.0](../../engine/pi_host/host.mjs) 在独立 Node 进程内执行。桌面保留项目授权、SQL 校验与只读执行、审批、证据和 SQLite 投影。Pi 原生工具在授权项目中使用 [Workspace operations](../../engine/pi_host/workspace.mjs)。原生能力、剩余限制与隔离选项见[桌面 Pi 接入](../architecture/pi-integration.md)。旧 Python 循环只供历史回归测试使用。
 
+## 持续任务验证
+
+2026-12-25 在 Windows 使用可写的隔离临时目录完成以下检查。
+
+- 仓库根运行 `python -m pytest verification/tests/system/test_continuing_work.py verification/tests/system/test_local_execution.py::test_pi_scheduled_wake_restores_session_without_project_commands -q`，6 项通过。覆盖迁移、错过周期合并、恢复去重、月末、条件查询与审批、撤销、文件变化、手动重试和工作区重新绑定。真实 Pi SDK 配合脚本化 Responses 服务完成提议、目录变化、原分支恢复和通知，检查后台未提供项目命令及写工具。
+- desktop 下运行 `npm test -- --maxWorkers=1 src/features/continuing`，1 项通过。验证审批展示和版本提交。定向 ESLint、设计令牌检查和 TypeScript 构建检查通过。
+- 未验证真实模型自主制定计划的质量。Electron 原生启动仍有已知阻塞，未做桌面端到端验收。使用说明见[本地持续任务](../architecture/pi-integration.md#本地持续任务)。
+
 ## 上游与桌面职责
 
 | 机制 | 实现与复核要点 |

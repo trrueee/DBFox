@@ -607,6 +607,20 @@ export type BrowserTab = {
 };
 
 /**
+ * Check
+ */
+export type Check = {
+    /**
+     * Database
+     */
+    database: string;
+    /**
+     * Sql
+     */
+    sql: string;
+};
+
+/**
  * CompletionDisposition
  */
 export type CompletionDisposition = 'complete' | 'bounded_partial';
@@ -643,6 +657,85 @@ export type ComputerGrant = {
      * Version
      */
     version: string;
+};
+
+/**
+ * ContinuingTaskView
+ */
+export type ContinuingTaskView = {
+    /**
+     * Due
+     */
+    due: number | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Last
+     */
+    last: string | null;
+    /**
+     * Model
+     */
+    model: string | null;
+    /**
+     * Notice
+     */
+    notice: string | null;
+    /**
+     * Notified Run
+     */
+    notified_run: string | null;
+    /**
+     * Origin Status
+     */
+    origin_status: string | null;
+    plan: Plan;
+    /**
+     * Project
+     */
+    project: string;
+    /**
+     * Project Name
+     */
+    project_name: string;
+    /**
+     * Resources
+     */
+    resources: Array<Array<string>>;
+    /**
+     * Review
+     */
+    review: string | null;
+    /**
+     * Revision
+     */
+    revision: number;
+    /**
+     * Run
+     */
+    run: string | null;
+    /**
+     * Session
+     */
+    session: string;
+    /**
+     * Status
+     */
+    status: 'proposed' | 'scheduled' | 'running' | 'blocked' | 'paused' | 'completed';
+    /**
+     * Summary
+     */
+    summary: string | null;
+    /**
+     * Updated
+     */
+    updated: number;
+    /**
+     * Waiting
+     */
+    waiting: string | null;
 };
 
 /**
@@ -2265,6 +2358,53 @@ export type PiModel = {
 };
 
 /**
+ * Plan
+ */
+export type Plan = {
+    check?: Check | null;
+    /**
+     * Delay Minutes
+     */
+    delay_minutes?: number | null;
+    /**
+     * Files
+     */
+    files?: Array<string>;
+    /**
+     * Folder
+     */
+    folder?: string | null;
+    /**
+     * Goal
+     */
+    goal: string;
+    /**
+     * Minutes
+     */
+    minutes?: number | null;
+    /**
+     * Notify
+     */
+    notify?: 'important' | 'always';
+    /**
+     * Repeat
+     */
+    repeat?: 'once' | 'interval' | 'daily' | 'weekly' | 'monthly';
+    /**
+     * Start
+     */
+    start?: string | null;
+    /**
+     * Until
+     */
+    until?: string | null;
+    /**
+     * Watch Files
+     */
+    watch_files?: boolean;
+};
+
+/**
  * PlanItem
  */
 export type PlanItem = {
@@ -3054,6 +3194,20 @@ export type TargetOption = {
      */
     inventory_id: string;
     target: TargetIdentity;
+};
+
+/**
+ * TaskDecision
+ */
+export type TaskDecision = {
+    /**
+     * Action
+     */
+    action: 'start' | 'pause' | 'cancel' | 'ack';
+    /**
+     * Revision
+     */
+    revision: number;
 };
 
 /**
@@ -7231,6 +7385,121 @@ export type RespondApiV1PiLoginLoginIdPostResponses = {
 };
 
 export type RespondApiV1PiLoginLoginIdPostResponse = RespondApiV1PiLoginLoginIdPostResponses[keyof RespondApiV1PiLoginLoginIdPostResponses];
+
+export type PiTasksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/pi/tasks';
+};
+
+export type PiTasksErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type PiTasksError = PiTasksErrors[keyof PiTasksErrors];
+
+export type PiTasksResponses = {
+    /**
+     * Response Pi Tasks
+     *
+     * Successful Response
+     */
+    200: Array<ContinuingTaskView>;
+};
+
+export type PiTasksResponse = PiTasksResponses[keyof PiTasksResponses];
+
+export type PiTaskDecisionData = {
+    body: TaskDecision;
+    path: {
+        /**
+         * Task Id
+         */
+        task_id: string;
+    };
+    query?: never;
+    url: '/api/v1/pi/tasks/{task_id}';
+};
+
+export type PiTaskDecisionErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type PiTaskDecisionError = PiTaskDecisionErrors[keyof PiTaskDecisionErrors];
+
+export type PiTaskDecisionResponses = {
+    /**
+     * Response Pi Task Decision
+     *
+     * Successful Response
+     */
+    200: boolean;
+};
+
+export type PiTaskDecisionResponse = PiTaskDecisionResponses[keyof PiTaskDecisionResponses];
 
 export type ApiListProjectsApiV1ProjectsGetData = {
     body?: never;

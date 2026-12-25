@@ -41,6 +41,7 @@ _FILE_READ_LIMIT = 12_000
 
 
 class PathInput(Contract):
+    binding_generation: str | None = Field(default=None, min_length=1, max_length=64)
     path: str = Field(default="", max_length=1024, description=_DIRECTORY_PATH)
 
 

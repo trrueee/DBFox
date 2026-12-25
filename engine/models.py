@@ -695,3 +695,21 @@ class SessionDockSurface(Base):  # type: ignore[misc,valid-type]
     updated_at = Column(DateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
     session = relationship("AgentSession", back_populates="dock_surfaces")
+
+
+class ContinuingTask(Base):
+    __tablename__ = "continuing_tasks"
+    __table_args__ = (Index("ix_continuing_due", "status", "due"),)
+
+    id = Column(String, primary_key=True)
+    session_id = Column(String, ForeignKey("agent_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    origin = Column(String, nullable=False)
+    definition = Column(Text, nullable=False)
+    scope = Column(Text, nullable=False)
+    status = Column(String, nullable=False)
+    due = Column(Float)
+    run_id = Column(String)
+    revision = Column(Integer, nullable=False)
+    progress = Column(Text, nullable=False)
+    notice = Column(Text)
+    updated = Column(Float, nullable=False)

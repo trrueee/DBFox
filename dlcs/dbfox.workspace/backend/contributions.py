@@ -275,7 +275,7 @@ def _register_operations(host: BackendExtensionHost, store: WorkspaceBindingStor
 
     def list_files(input: PathInput, context: DlcOperationContext) -> FileListOutput:
         try:
-            directory = project_workspace(context).list_directory(input.path)
+            directory = project_workspace(context, input.binding_generation).list_directory(input.path)
         except WorkspaceError as exc:
             raise _operation_error(str(exc)) from exc
         return FileListOutput(

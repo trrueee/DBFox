@@ -10,6 +10,18 @@
 
 本次取舍依据 [Pi 的设计和入口](https://github.com/earendil-works/pi/tree/main/packages/coding-agent)、[扩展机制](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md)、[SSH 示例](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/examples/extensions/ssh.ts)及本地锁定包。可在安装后从 `engine/pi_host/node_modules/@earendil-works/pi-coding-agent/` 核对以下实现。上游 main 可能已变化。
 
+## 本地持续任务
+
+在项目对话中说明目标、时间和何时通知。Pi 通过 `continuing_work` 提议计划。原请求成功后，从标题栏「持续任务」核对模型、项目资源、文本路径、时间及条件，再启用。调整会把任务标识带回原对话，替换计划需要再次确认。暂停会请求取消当前运行，停止会撤销调度。查看对话可处理追问、审批、证据和内联应用。
+
+[Sidecar 调度器](../../engine/continuing.py) 把任务与原会话绑定。支持指定时间、延迟、分钟间隔和本机日、周、月历。月末短月取最后一天，之后恢复原始日号。参考 [APScheduler 的漏触发合并](https://apscheduler.readthedocs.io/en/3.x/userguide.html#missed-job-executions-and-coalescing)，错过多期只补一次。同会话忙时等待。条件检查在写事务外进行，随后用 [SQLite 写事务](https://www.sqlite.org/lang_transaction.html) 核对版本，将 `SessionRepository.admit` 和运行标识一起提交。重启后按原运行结算，中断时提示人工重试。只读探测可能重做。截止时间限制新触发，已经启动的运行可单独暂停。
+
+目录监听比较直接子文件名称，文本监听比较指定文件哈希。首次成功检查只建基线，轮询之间的瞬时变化可能遗漏。SQL 通过数据 DLC 的 `query.application` 校验并只读执行，返回单行单列 `ready`，值为 1 时启动 Pi，0 时继续等待。持续为真会每期触发。敏感检查单独展示校验后的语句，确认仅覆盖该计划、资源版本及固定查询，暂停清除该授权。
+
+后台沿用原模型与会话历史，可能产生费用。每次启动和工具调用核对项目、会话资源选择和可发现资源版本。只开放指定的数据读取工具、澄清、随产品提供的 Skills 和计划列出的项目文本。Pi 可报告发现、推迟后续检查、暂停或完成。Shell、通用 Python、项目写入、修改 Catalog Notes 和外发需回到人工监督对话。当前没有部署 [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) 等操作系统隔离。
+
+切换对话或项目不影响调度。最后一个 Electron 窗口关闭会退出应用并停止 Sidecar。休眠、关机或退出期间无执行和通知。客户端轮询任务状态，每项保留最近通知与原会话入口，完整结果在对话中。没有独立系统服务、实时数据库订阅或外部推送。
+
 ## 正式运行路径
 
 1. [Sidecar](../../engine/pi_host/transport.py) 启动私有 Node 进程。临时 HOME、PATH 和 cwd 供 Pi 宿主使用。此前把这些临时目录当作唯一环境，排除了七个内置工具，又将 read 限于 Skill。直接去掉排除项既不能获得正确的项目目录、解释器和 PATH，也会绕开项目权限。

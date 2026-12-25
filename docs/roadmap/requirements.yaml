@@ -7,6 +7,8 @@ baseline:
   governance: docs/roadmap/ai-development-governance.md
   governance_sha256: "f452052849436e13446322a3197a001ee9e8101330d674534dff59d01f01e566"
 scope_approvals:
+  - subjects: [CONT-001, CONT-01]
+    review_ref: docs/architecture/pi-integration.md
   - subjects: [INT-01]
     review_ref: docs/roadmap/evidence/int-01.md
   - subjects: [GOV-02, INT-001, INT-002, INT-003, INT-004, INT-02, INT-03, QA-02]
@@ -72,6 +74,24 @@ milestones:
     closed: false
     evidence_refs: []
 requirements:
+  - id: CONT-001
+    title: "桌面 Pi 主动智能与本地持续任务"
+    task: CONT-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "2026-12-25 用户明确授权第六阶段，在既有项目工作区增加本地持续工作与协作。"
+    source: [{section: "22", start: 405, end: 409}]
+    implementation_refs: ["engine/continuing.py","engine/pi_host/bridge.py","desktop/src/features/continuing/ContinuingWork.tsx"]
+    acceptance:
+      - id: CONT-001-A1
+        result: passed
+        criterion: "用户确认后按时间、文件或只读 SQL 条件恢复 Pi，能撤权、避免重复入队、交付客户端通知。"
+        evidence_refs: ["docs/quality/pi-harness.md"]
+      - id: CONT-001-A2
+        result: blocked
+        criterion: "原生桌面使用真实模型完成从提议到交付及反馈的验收。"
+        evidence_refs: ["docs/quality/pi-harness.md"]
   - id: GOV-001
     title: "定义专业 AI Data Workspace 的六个目标、维持需求驱动"
     task: GOV-01
@@ -1180,6 +1200,21 @@ requirements:
         criterion: "记录隔离实验的输入版本、运行命令、指标、允许的数据和重复结果；必要 CI、签名与校验产物和旧数据升级录入同一验收记录。"
         evidence_refs: []
 tasks:
+  - id: CONT-01
+    milestone: M04
+    title: "项目对话中的持续工作"
+    depends_on: []
+    read: ["docs/architecture/pi-integration.md","docs/quality/pi-harness.md"]
+    scope: "本地持久计划、条件检查、Pi 恢复、客户端授权和通知"
+    non_goals: "不增加独立服务、外部事件平台或无人值守宿主 Shell"
+    constraints: "沿用 Pi 会话树、工具授权及既有只读查询链"
+    verification: "运行持续任务后端、Pi SDK 与客户端审批测试"
+    completion_evidence: "任务恢复及权限测试和原生桌面验收记录"
+    test_refs: ["verification/tests/system/test_continuing_work.py","verification/tests/system/test_local_execution.py","desktop/src/features/continuing/__tests__/ContinuingWork.test.tsx"]
+    history: ["planned","ready","in_progress","implemented"]
+    evidence_refs: ["docs/quality/pi-harness.md"]
+    review_refs: []
+    merge_refs: []
   - id: GOV-01
     milestone: M00
     title: "审计全文并建立执行台账"

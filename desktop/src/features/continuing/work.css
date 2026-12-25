@@ -1,0 +1,9 @@
+.work-trigger { align-self: center; margin-inline: var(--space-2); }
+.work-trigger strong { color: var(--color-primary); }
+.work-list { max-height: 62vh; overflow: auto; overflow-wrap: anywhere; }
+.work-list article { padding-block: var(--space-3); border-top: 1px solid var(--line-subtle); }
+.work-list h3 { font-size: var(--ui-font-control); margin-block: var(--space-2); white-space: pre-wrap; }
+.work-list small, .work-list details { display: block; font-size: var(--ui-font-caption); color: var(--color-text-secondary); }
+.work-list summary { cursor: pointer; }
+.work-list pre { white-space: pre-wrap; max-height: 12rem; overflow: auto; }
+.work-list article > div { display: flex; gap: var(--space-1); flex-wrap: wrap; margin-top: var(--space-2); }
