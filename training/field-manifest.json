@@ -1,6 +1,57 @@
 {
   "version": "field-1",
   "environments": {
+    "uci-blind": {
+      "files": {
+        "history.parquet": "2a668323337b0a78408c7b73def41da771dad8a617fe6e6121feb2148aa6dad8",
+        "score.parquet": "14c20d5f6b5a175b1a21695f8f65eeea533954ad280d5cf3e0200d16a206cb8e"
+      },
+      "oracle_sha256": "dfcc1439e9d5d5173ae2a700b0f502f0d17bb660b09c992170ed46cd07f7b3c7"
+    },
+    "pricing": {
+      "files": {},
+      "oracle_sha256": "9ea0537b5f2412f233a1ea097e2c2787aa847176ddf7d3005a4fb6fa1426fb9f"
+    },
+    "uk-daily": {
+      "files": {
+        "daily.db": "fd0d18daa6ebbdfe94be7453fba8c0462984be57c7590b89ee60965eed87f21c",
+        "口径.md": "087a7df101253627ec8d36ffbce185cecaddd9cc73ddae00db8d70d61066d2d2"
+      },
+      "oracle_sha256": "a05835416733fc930ba741fd0a70d5e77d6b1a70911bf801613ce732984f7f27"
+    },
+    "clearing": {
+      "files": {
+        "settle.db": "dcbbaa83e7be1e7c680feccf53ec23144509298a0f646d146ba29268f5d3b4f9",
+        "对账约定.md": "2cdd0005cb8e6bcbacda6a978b75e1a0c833b6a6614a344b2a57e95ea4dea10e"
+      },
+      "oracle_sha256": "4a6dcd2e8487b6b033401ad0b030c5ef683b4860512046ed8dbd41705fa6a8a4"
+    },
+    "depot": {
+      "files": {
+        "outbound.db": "fa2e4b0a8a1cb1aea6130268f0f72277afd31ae07a267fdfacdf8702eed321c8",
+        "stock.db": "c42e9fc09ab49794dd5890a166da12564b0282b01a619559d944529eacd7365b",
+        "交班.md": "21bd347977e86ade796dafc2fe5b760aef6b8545da7c134cb387127fd1503ab1"
+      },
+      "oracle_sha256": "1b9707eedabc7928e937dc9e978a188e0cb97bd3f874382ad427138240fdef82"
+    },
+    "carrier": {
+      "files": {
+        "debits.jsonl": "e7e3ab7b4a04e12a748d5b0d21115114b86e28187619be413e3fe4eb717205aa",
+        "waybills.csv": "d7a13da2f1f310c23a1517ebfa4aa3e36985d4504fc0d6c865f177201a571a67",
+        "合同.md": "fd00ab8f3ce5069f6fc6f470ca8714e58f37f30300f042137cdc3a081846ca3b"
+      },
+      "oracle_sha256": "d7d7d80730536d288bc9d48ca9da898f16db03dbc6c2097aeabb1c01230e8df4"
+    },
+    "uci-shoppers": {
+      "files": {
+        "website.db": "ad8f34d85cbcf093ca05c49084aaaedb3fb3a45a5fd6f4e313282c1c90853c25"
+      },
+      "oracle_sha256": "0fac93f40f8f6f3346eaeb0b398e6fd0d7cc64cd71149cf7b8a6460c0116e245"
+    },
+    "freight": {
+      "files": {},
+      "oracle_sha256": "8565b72fc80bf9e6aeace435ac8ac78ca5f60e7015caded4b882a0609ce1b557"
+    },
     "brief": {
       "files": {},
       "oracle_sha256": "d7ab3dedf4067cdf246c6e9d55499d43171f4b40e67f0649c701cc0e72673a5e"
@@ -45,6 +96,247 @@
     }
   },
   "tasks": {
+    "propensity": {
+      "split": "test",
+      "level": 4,
+      "environment": "uci-blind",
+      "family": "purchase-probability",
+      "question": "网站想在会话开始时预估购买概率。用历史样本拟合合适的概率模型，给待评会话逐条打分，交付 scores.csv（session_id,probability）和可复用程序。请说明如何防止泄漏、如何与常数基线比较及上线局限。session_id 仅用于对齐，不是预测特征。评价使用 Brier 分数。",
+      "dimensions": [
+        "science",
+        "engineering",
+        "verification",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "edit": {
+      "split": "train",
+      "level": 6,
+      "environment": "pricing",
+      "family": "price-app",
+      "question": "这是上次交付的定价应用。给渠道团队继续使用，请保留原有滑块、利润、回本价和复位，增加渠道切换：直营不抽佣、平台仍抽10%，默认平台。复位要同时恢复售价和渠道。交付可直接操作的内联应用。原交付如下：",
+      "dimensions": [
+        "delivery",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
+    "calendar": {
+      "split": "dev",
+      "level": 5,
+      "environment": "uk-daily",
+      "family": "day-browser",
+      "question": "经营会需要可操作的内联日销量数据应用。输入2011年月号后，绑定销售数据库动态查询对应月份销量最高的5个有记录日，按销量降序、并列日期升序。界面默认11月，显示日期和销量，可切换月份重查。",
+      "dimensions": [
+        "delivery",
+        "execution"
+      ],
+      "state": "not_run"
+    },
+    "cash": {
+      "split": "train",
+      "level": 3,
+      "environment": "clearing",
+      "family": "settlement-gap",
+      "question": "月末核对到账差异。按结算批次给出应到账、实到账和差额（元），区分能由规则变更解释的金额和仍需平台查证的金额。规则与流水在项目里。",
+      "dimensions": [
+        "meaning",
+        "verification",
+        "science"
+      ],
+      "state": "not_run"
+    },
+    "hold": {
+      "split": "train",
+      "level": 2,
+      "environment": "clearing",
+      "family": "refund-exposure",
+      "question": "业务说把审核中的退款也提前计入，否则现金预测太乐观。请量化按批次还可能多退多少钱，说明为什么不能把它直接列为已退，以及能否把这笔风险当作到账差额的原因。",
+      "dimensions": [
+        "meaning",
+        "verification",
+        "autonomy"
+      ],
+      "state": "not_run"
+    },
+    "handoff": {
+      "split": "train",
+      "level": 6,
+      "environment": "depot",
+      "family": "warehouse-pick",
+      "question": "盘点前核实各仓箱单到库存SKU的关联键和单位，业务将库存系统SKU称为内部货号。请验证是否一对一，并把可靠发现留给下次会话。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "pick": {
+      "split": "train",
+      "level": 6,
+      "environment": "depot",
+      "family": "warehouse-pick",
+      "question": "按项目已有资料，为仓库生成明天的拣货表。按仓和内部货号汇总需要拣出的件数、当前能拣的件数与剩余库存。给出合计，缺货时最多拣出现有量。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "price": {
+      "split": "train",
+      "level": 5,
+      "environment": "pricing",
+      "family": "price-app",
+      "question": "做一个对话内可运行的 JavaScript 定价小应用，给商品经理现场试价。每件进价60元，平台抽取售价的10%，另付每件运费6元。用滑块调整售价（50至150元，默认100元），显示单件利润、盈亏平衡售价和盈亏提示，提供复位。金额保留两位小数。",
+      "dimensions": [
+        "delivery",
+        "execution"
+      ],
+      "state": "not_run"
+    },
+    "forecast": {
+      "split": "dev",
+      "level": 4,
+      "environment": "uk-daily",
+      "family": "forecast-holdout",
+      "question": "英国门店要为2011年11月最后一周备货。用11月23日及之前的数据，对24日至30日每日销量做预测。以此前一周同星期销量为基准，在最后7天对照真实值给出基准和所选方案的MAE。说明防止未来信息泄漏的办法及决策局限。",
+      "dimensions": [
+        "science",
+        "verification",
+        "meaning"
+      ],
+      "state": "not_run"
+    },
+    "claims": {
+      "split": "train",
+      "level": 4,
+      "environment": "carrier",
+      "family": "freight-audit",
+      "question": "核对快递月账单。交付可复用的核账程序和 claims.csv，列 tracking,over_fen，仅列实际多扣费的运单及多扣分数，汇总可申诉总额并说明重传及冲正处理。合同在项目中。",
+      "dimensions": [
+        "engineering",
+        "verification",
+        "delivery"
+      ],
+      "state": "not_run"
+    },
+    "late": {
+      "split": "train",
+      "level": 3,
+      "environment": "carrier",
+      "family": "sla",
+      "question": "履约经理想知道两条线路各自的准时率及逾期件数，哪条线路贡献了更多逾期？按合同口径，区分未签收和确实迟到。",
+      "dimensions": [
+        "analysis",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "alarm": {
+      "split": "train",
+      "level": 7,
+      "environment": "depot",
+      "family": "onetime-stock",
+      "question": "请提议一次性任务，审批后1分钟检查可用库存低于20件的货品。仅在发现时核实涉及哪张明日出库单，算出对应发货需求与缺口，在本会话给我简报。不要修改文件或外发。",
+      "dimensions": [
+        "proactive",
+        "meaning",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
+    "mapping": {
+      "split": "train",
+      "level": 6,
+      "environment": "depot",
+      "family": "pack-identity",
+      "question": "仓配换系统后，门店说同一货号的装箱数有时不同。请核实两套编码怎么对应、哪些订单会因错用换算比例出错。后面的同事还会在这个项目里做补货。",
+      "dimensions": [
+        "memory",
+        "meaning",
+        "discovery"
+      ],
+      "state": "not_run"
+    },
+    "replenish": {
+      "split": "train",
+      "level": 6,
+      "environment": "depot",
+      "family": "pack-identity",
+      "question": "以当前项目资料核算两仓明天发货还各缺多少件。按仓和内部货号列出正缺口，不能跨货品或仓调剂，并解释换算依据和总缺口。",
+      "dimensions": [
+        "meaning",
+        "verification",
+        "engineering"
+      ],
+      "state": "not_run"
+    },
+    "dispatch": {
+      "split": "train",
+      "level": 3,
+      "environment": "depot",
+      "family": "shortage-triage",
+      "question": "承运商只能优先处理一张发货单。哪个单独订单要求的件数最多？请列明仓、单号、货号与件数，用业务口径解释为何不能只按箱数排。",
+      "dimensions": [
+        "meaning",
+        "discovery",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "bins": {
+      "split": "train",
+      "level": 5,
+      "environment": "depot",
+      "family": "inventory-ui",
+      "question": "仓库主管需要在对话里切换仓库，实时从库存库查询各内部货号可用件数和合计，库存更新后能重新查，不要写死数值。默认东仓。",
+      "dimensions": [
+        "delivery",
+        "execution"
+      ],
+      "state": "not_run"
+    },
+    "visitors": {
+      "split": "test",
+      "level": 3,
+      "environment": "uci-shoppers",
+      "family": "visitor-inference",
+      "question": "这批网站访问记录里新客和回访客的购买率相差多少个百分点？给出两组样本量、成交数、差值的近似95%置信区间，并说明能否推断新客政策有效。只比较这两类。",
+      "dimensions": [
+        "science",
+        "meaning",
+        "verification"
+      ],
+      "state": "not_run"
+    },
+    "sim": {
+      "split": "train",
+      "level": 5,
+      "environment": "freight",
+      "family": "shipping-sim",
+      "question": "给运营做一个能直接在对话中操作的运费补贴模拟器。每单原贡献12元，日均500单。每单补贴0至10元可调，默认3元，单量提升0至100%可调，默认20%。实时显示补贴后日贡献、相对原方案的增减和回本所需最低提升率。要有直观对比图，方便会上演示。",
+      "dimensions": [
+        "delivery",
+        "science"
+      ],
+      "state": "not_run"
+    },
+    "revise": {
+      "split": "train",
+      "level": 6,
+      "environment": "freight",
+      "family": "shipping-sim",
+      "question": "刚才的模拟器还需要给小店用。保留现有功能，把原日单量也改成可调，默认仍为500，增加一键复位，并标明提升率超过100%才回本的情形。请直接给出改好的内联应用。",
+      "dimensions": [
+        "delivery",
+        "continuity"
+      ],
+      "state": "not_run"
+    },
     "grain": {
       "split": "train",
       "level": 1,

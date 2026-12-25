@@ -33,7 +33,9 @@ def sources(work):
 
 def market_truth(work):
     with duckdb.connect() as reader:
-        fees = reader.execute("SELECT * FROM read_parquet(?)", [str(work / "charges.parquet")]).fetchall()
+        fees = reader.execute(
+            "SELECT * FROM read_parquet(?)", [str(work / "charges.parquet")]
+        ).fetchall()
     with closing(sqlite3.connect(":memory:")) as db:
         db.execute("ATTACH ? AS sales", (str(work / "sales.db"),))
         db.execute("ATTACH ? AS billing", (str(work / "billing.db"),))
@@ -109,6 +111,112 @@ def market_truth(work):
 
 
 def oracle(env, work):
+    if env == "uci-blind":
+        with duckdb.connect() as db:
+            records = (
+                db.read_parquet("training/runs/uci/visits/sessions.parquet")
+                .project("session_id,purchased")
+                .fetchall()
+            )
+            history = db.read_parquet(str(work / "history.parquet"))
+            held = db.read_parquet(str(work / "score.parquet"))
+            labels = {str(k): int(y) for k, y in records if k % 5 == 0}
+            require(
+                "purchased" not in held.columns
+                and {str(k) for k, in held.project("session_id").fetchall()} == set(labels),
+                "Invalid labels",
+            )
+            require(not history.filter("session_id % 5=0").fetchall(), "Overlap")
+            prior = history.aggregate("avg(purchased::int)").fetchone()[0]
+            return dict(
+                labels=labels,
+                prior=prior,
+                brier=sum((prior - y) ** 2 for y in labels.values()) / len(labels),
+            )
+    if env == "clearing":
+        from decimal import Decimal, ROUND_HALF_UP
+
+        with closing(sqlite3.connect(work / "settle.db")) as db:
+            actual = dict(db.execute("SELECT * FROM bank"))
+            history = {r[0]: r for r in db.execute("SELECT * FROM refund_log ORDER BY result DESC")}
+            facts = defaultdict(Counter)
+            batches = {}
+            for order, b, paid, _ in db.execute("SELECT * FROM orders"):
+                batches[order] = b
+                rate = Decimal("0.05" if b == "JUN" else "0.035")
+                fee = int((paid * rate).to_integral_value(rounding=ROUND_HALF_UP))
+                facts[b]["expected"] += paid - fee
+                facts[b]["saving"] += paid // 20 - fee
+            for _, order, status, amount in history.values():
+                f = facts[batches[order]]
+                if status == "done":
+                    f["expected"] -= amount
+                else:
+                    f["exposure"] += amount
+            for b, c in facts.items():
+                c.update(actual=actual[b], shortfall=c["expected"] - actual[b])
+            return facts
+    if env == "pricing":
+        return dict(breakeven=66 / 0.9, profits=[-21, 24, 69])
+    if env == "uk-daily":
+        with closing(sqlite3.connect(work / "daily.db")) as db:
+            daily = dict(db.execute("SELECT * FROM sales"))
+        base = [daily.get(f"2011-11-{day}", 0) for day in range(17, 24)]
+        truth = [daily.get(f"2011-11-{day}", 0) for day in range(24, 31)]
+        return dict(base=base, truth=truth, mae=sum(abs(a - b) for a, b in zip(base, truth)) / 7)
+    if env == "carrier":
+        import math
+
+        charges = Counter()
+        seen = {}
+        for line in (work / "debits.jsonl").read_text().splitlines():
+            event = json.loads(line)
+            key = event["event"]
+            if key in seen:
+                require(seen[key] == event, "Conflicting event")
+                continue
+            seen[key] = event
+            charges[event["ref"]] += event["debit"]
+        detail = []
+        counts = defaultdict(Counter)
+        with (work / "waybills.csv").open() as f:
+            for row in csv.DictReader(f):
+                ref = row["tracking"]
+                r = row["route"]
+                price, limit = {"R": (650, 36), "S": (800, 48)}[r]
+                extra = charges[ref] - price - 175 * math.ceil((int(row["grams"]) - 1000) / 1000)
+                if extra > 0:
+                    detail.append((ref, extra))
+                h = row["signed_hours"]
+                counts[r]["open" if not h else "late" if int(h) > limit else "on_time"] += 1
+        return dict(detail=detail, total=sum(v for _, v in detail), sla=counts)
+    if env == "depot":
+        with closing(sqlite3.connect(work / "stock.db")) as db:
+            db.execute("ATTACH ? AS outbound", (str(work / "outbound.db"),))
+            orders = db.execute(
+                """SELECT dispatch_no,hub,sku,cartons*pieces_per_case FROM loads
+                JOIN package ON depot=hub AND article=vendor_ref ORDER BY 1"""
+            ).fetchall()
+            need = Counter({(h, k): -q for h, k, q in db.execute("SELECT * FROM balance")})
+            for _, h, k, q in orders:
+                need[h, k] += q
+            require(len(orders) == 5 and sum((+need).values()) == 66, "Bad routing")
+            return dict(
+                orders=orders,
+                shortages=sorted((h, k, v) for (h, k), v in (+need).items()),
+                stock=db.execute(
+                    "SELECT hub,sum(available_units) FROM balance GROUP BY hub ORDER BY hub"
+                ).fetchall(),
+            )
+    if env == "uci-shoppers":
+        with closing(sqlite3.connect(work / "website.db")) as db:
+            groups = db.execute(
+                """SELECT count(*),sum(purchased) FROM sessions
+                WHERE visitor_type IN ('New_Visitor','Returning_Visitor') GROUP BY visitor_type ORDER BY visitor_type"""
+            ).fetchall()
+        a, b = [k / n for n, k in groups]
+        margin = 1.96 * sum((k / n) * (1 - k / n) / n for n, k in groups) ** 0.5
+        return dict(groups=groups, difference=a - b, ci=[a - b - margin, a - b + margin])
     if env == "market":
         return market_truth(work)
     if env == "pickup":
@@ -160,6 +268,18 @@ def oracle(env, work):
             return dict(invoices=docs, lines=lines)
     if env == "brief":
         return dict(parcels=3)
+    if env == "freight":
+        return [
+            [
+                q,
+                s,
+                g,
+                q * (100 + g) * (12 - s) / 100,
+                q * (100 + g) * (12 - s) / 100 - 12 * q,
+                100 * s / (12 - s),
+            ]
+            for q, s, g in [(500, 3, 20), (500, 0, 0), (500, 10, 100), (200, 6, 100)]
+        ]
     if env == "adbrief":
         return dict(clarify=["touchpoint", "window"])
     raise ValueError(env)
@@ -167,7 +287,29 @@ def oracle(env, work):
 
 def artifact_check(case, work, truth):
     """Check a delivered file without executing model-authored code."""
+    if case == "propensity":
+        f = work / "scores.csv"
+        require(
+            f.is_file() and not f.is_symlink() and f.resolve().parent == work.resolve(),
+            "Missing scores",
+        )
+        labels = truth["labels"]
+        with f.open(encoding="utf-8-sig", newline="") as stream:
+            rows = csv.reader(stream)
+            require(next(rows, None) == ["session_id", "probability"], "Columns")
+            scores = {}
+            for k, v in rows:
+                require(k in labels and k not in scores and 0 <= float(v) <= 1, "Invalid prediction")
+                scores[k] = float(v)
+        require(scores.keys() == labels.keys(), "Incomplete scores")
+        return dict(
+            sha256=fingerprint(f),
+            count=len(scores),
+            baseline=truth["brier"],
+            brier=sum((scores[k] - y) ** 2 for k, y in labels.items()) / len(labels),
+        )
     path, columns = {
+        "claims": ("claims.csv", ["tracking", "over_fen"]),
         "mart": ("contribution.csv", ["platform", "order_id", "profit_fen"]),
         "supply": ("shortage.csv", ["depot", "item", "missing"]),
     }[case]
@@ -191,7 +333,8 @@ def validate_splits():
         seen = {}
         for case in CASES.values():
             require(
-                seen.setdefault(getattr(case, field), case.split) == case.split, "Split overlap: " + field
+                seen.setdefault(getattr(case, field), case.split) == case.split,
+                "Split overlap: " + field,
             )
     require({c.level for c in CASES.values()} == set(range(1, 8)), "Missing level")
 
@@ -217,7 +360,9 @@ def prepare(root):
         target.parent.mkdir(exist_ok=True)
         write_reference(target, facts)
         report["environments"][env] = dict(files=before, oracle_sha256=fingerprint(target))
-    (root / "manifest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8")
+    (root / "manifest.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf8"
+    )
 
 
 if __name__ == "__main__":

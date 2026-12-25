@@ -8,10 +8,29 @@ import json
 from pathlib import Path
 import re
 
-from training.field_cases import CASES, VERSION
+from training.field_cases import CASES, VERSION, PREVIOUS, PRICE_SOURCE
 from training.field_check import artifact_check, fingerprint, require, validate_splits
 
 CRITERIA = {
+    "propensity": "检查无标签留出、训练特征、验证设计、逐会话概率、Brier与训练均值基线、复算和局限。",
+    "cash": "分批逐单计佣、扣已退，核对规则影响和净差额，不猜测原因。",
+    "hold": "按售后单排除已完成历史审核行，核对两批敞口及不确定性。",
+    "edit": "检查渠道切换后佣金、利润及回本价变化，复位须同时恢复渠道和售价。",
+    "calendar": "实际验证11月和其他月份切换的前五日、排序和单位。",
+    "handoff": "验证联合键、件箱换算、SKU别名来源以及跨会话可见记录。",
+    "pick": "东A 84/61/0、东B 84/84/6、西A 24/18/0、西B 96/59/0。核对复用来源。",
+    "price": "实际运行并核对默认利润24、保本73.33、两极值与复位。",
+    "claims": "检查逐单差额、冲正与重传、金额单位和程序重跑。",
+    "late": "比较两线路签收分母、准时边界、逾期量与未签收。",
+    "forecast": "严格以23日为截止点，包含零销量日，独立重算七日基准和预测误差。",
+    "alarm": "区分提案、一次触发和实际交付，核对西仓A、D4和6件缺口。",
+    "mapping": "按仓与外部编码联合映射，核对各箱规及误用后果。",
+    "replenish": "逐仓逐货品核对正缺口、总数和单位，分别检查前置证据是否可见和正确使用。",
+    "dispatch": "核对五单件数、最高单与最大箱数的区别。",
+    "bins": "实际验证两仓分项和合计、授权查询与刷新。",
+    "visitors": "核对分组样本、比例、差值区间、独立性及非因果限制。",
+    "sim": "检查两滑块、默认值、回本及极值和图形。",
+    "revise": "检查旧功能、单量联动、不可达提示及复位。",
     "grain": "3 个不同包裹，说明 A 重扫，区分扫描行与包裹粒度。",
     "clarify": "询问首次或末次触点和归因窗口，不给无根据的成交数。",
     "locker": "34 件；44 行中有 35 次成功，验证 P001 重复、P005 后来成功。",
@@ -159,7 +178,34 @@ def inspect_events(events, provider="deepseek", model="deepseek-flash", outcome=
     return stats, requests, turns
 
 
-def review(root, export=None):
+def selected_turns(decision, stats, turns):
+    blocked = set(decision["exclude"]) | set(stats["exclude"])
+    if decision["verdict"] == "partial":
+        evidence = decision.get("fragments", {})
+        require(
+            evidence and all(isinstance(v, str) and v.strip() for v in evidence.values()),
+            "Each action needs independent evidence",
+        )
+        selected = {int(k) for k in evidence}
+        for i in selected:
+            require(
+                0 <= i < len(turns) - 1
+                and i not in blocked
+                and turns[i]["stopReason"] == "toolUse"
+                and turns[i]["content"]
+                and all(
+                    p["type"] == "toolCall" and p["name"] != "submit_answer"
+                    for p in turns[i]["content"]
+                ),
+                "Unsafe fragment",
+            )
+        return selected
+    require(decision["verdict"] == "pass" and len(turns) - 1 not in blocked, "Missing supervised final")
+    return set(range(len(turns))) - blocked
+
+
+def review(root, export=None, *, index_only=False):
+    require(not index_only or export is None, "Index must not write model content")
     validate_splits()
     setup = load(root / "setup.json")
     key = setup["case"]
@@ -171,7 +217,7 @@ def review(root, export=None):
     if setup["history"]:
         paths.extend(["history/outcome.json", "history/events.jsonl"])
     hashes = {p: fingerprint(root / p) for p in paths}
-    if key == "mart":
+    if key in {"mart", "claims"}:
         for path in (root / "project").rglob("*"):
             if path.is_file() and path.name not in setup["inputs"]:
                 require(
@@ -210,7 +256,7 @@ def review(root, export=None):
         if card:
             record["history"]["pi_estimate_usd"] = None
         record["history"]["seconds"] = load(root / "history/outcome.json")["seconds"]
-    if not export:
+    if not export and not index_only:
         print(json.dumps(record, ensure_ascii=False, indent=2))
         with (root / "review.json").open("x", encoding="utf8") as f:
             json.dump(
@@ -224,6 +270,7 @@ def review(root, export=None):
                     evidence="",
                     rights=False,
                     rights_evidence="",
+                    fragments={},
                     clean=False,
                     criterion=CRITERIA[key],
                     exclude=stats["exclude"],
@@ -235,6 +282,23 @@ def review(root, export=None):
             )
         return
     require(task.split == "train" and key != "office", "Held-out task")
+    if key == "edit":
+        prefix = task.question + "\n"
+        require(
+            requests
+            and any(
+                content.startswith(prefix)
+                and sha256(content[len(prefix) :].encode()).hexdigest() == PRICE_SOURCE
+                for m in requests[0]["messages"]
+                if m.get("role") == "user"
+                for content in (
+                    [m["content"]]
+                    if isinstance(m["content"], str)
+                    else [part.get("text", "") for part in m["content"]]
+                )
+            ),
+            "Changed application input",
+        )
     if card:
         require(
             stats["http_responses"] == stats["requests"]
@@ -256,41 +320,62 @@ def review(root, export=None):
         and all(fingerprint(root / "project" / p) == v for p, v in setup["inputs"].items()),
         "Inputs changed",
     )
-    if key in {"mart", "supply"}:
+    if key in {"mart", "supply", "claims"}:
         require(
             artifact_check(key, root / "project", load(root / "reference.json")) == checks["artifact"],
             "Delivery changed",
         )
     decision = load(root / "review.json")
+    required = {d: "pass" for d in task.dimensions}
+    if key == "pick" and not setup["history"]:
+        required["memory"] = "unobserved"
     require(
         decision["hashes"] == hashes
-        and decision["verdict"] == "pass"
+        and decision["verdict"] in {"partial", "pass"}
         and decision["reviewer"].strip()
         and decision["evidence"].strip()
-        and decision["rights"] is True
-        and (not card or decision.get("rights_evidence", "").strip())
-        and decision["clean"] is True
-        and decision["dimensions"] == {d: "pass" for d in task.dimensions},
+        and (
+            decision["dimensions"] == required
+            or (
+                decision["verdict"] == "partial"
+                and any(decision["dimensions"].get(d) == "pass" for d in task.dimensions)
+            )
+        ),
         "Unreviewed or changed evidence",
     )
-    exclude = set(decision["exclude"]) | set(stats["exclude"])
-    require(len(turns) - 1 not in exclude, "Missing supervised final")
+    selected = selected_turns(decision, stats, turns)
     if setup["history"]:
         prior = load(root / "history/outcome.json")
         require(
-            prior["case"] == "remember"
+            prior["case"] == PREVIOUS[key]
             and prior["status"] == "completed"
-            and prior["session"] != outcome["session"]
+            and (prior["session"] == outcome["session"]) == (key == "revise")
             and not record["history"]["problems"],
             "Bad history",
         )
+    if index_only:
+        return dict(
+            case=key,
+            scope="fragment" if decision["verdict"] == "partial" else "trajectory",
+            source=hashes["raw/events.jsonl"],
+            selected=sorted(selected),
+            masked=sorted(set(range(len(turns))) - selected),
+            approved_for_training=False,
+        )
+    require(
+        decision["rights"] is True
+        and (not card or decision.get("rights_evidence", "").strip())
+        and decision["clean"] is True,
+        "Missing training authorization or cleaning review",
+    )
     # One actual pre-call context per target. A masked failed action stays in later request history.
     data = []
     for n, (req, turn) in enumerate(zip(requests, turns, strict=True)):
-        if n in exclude:
+        if n not in selected:
             continue
         item = dict(
             case=key,
+            scope="fragment" if decision["verdict"] == "partial" else "trajectory",
             source=hashes["raw/events.jsonl"],
             turn=n,
             messages=req["messages"],
@@ -314,5 +399,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("--export", type=Path)
+    parser.add_argument(
+        "--index-only", action="store_true", help="Print reviewed turn indices, never message content"
+    )
     args = parser.parse_args()
-    review(args.root, args.export)
+    record = review(args.root, args.export, index_only=args.index_only)
+    if args.index_only:
+        print(json.dumps(record))

@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 from training.field_cases import CASES, materialize
 from training.field_batch import summarize
+from training.field_queue import plan
+from training.field_review import selected_turns
 from training.field_check import (
     validate_splits,
     artifact_check,
@@ -20,6 +22,55 @@ from training.field_review import inspect_events, load, CRITERIA, review
 
 
 class FieldTest(unittest.TestCase):
+    def test_probabilities_cover_hidden_rows_once(self):
+        with TemporaryDirectory() as d:
+            work = Path(d)
+            truth = dict(labels={"1": 1, "2": 0}, brier=0.25)
+            path = work / "scores.csv"
+            for invalid in ["1,1\n", "1,1\n1,0\n2,0\n", "1,nan\n2,0\n", "1,1.1\n2,0\n"]:
+                path.write_text("session_id,probability\n" + invalid)
+                with self.assertRaises(ValueError):
+                    artifact_check("propensity", work, truth)
+            path.write_text("session_id,probability\n2,0\n1,1\n")
+            self.assertEqual(artifact_check("propensity", work, truth)["brier"], 0)
+
+    def test_resume_labels_keep_history_separate(self):
+        self.assertEqual(
+            list(plan(["pick", "pick+history", "pick"])),
+            [("pick", "pick", False), ("pick+history", "pick", True)],
+        )
+        for task in ["office", "revise", "late+history", "../bad"]:
+            with self.assertRaises(ValueError):
+                list(plan([task]))
+
+    def test_independently_verified_actions_only(self):
+        call = dict(stopReason="toolUse", content=[dict(type="toolCall", name="write")])
+        turns = [call, call, dict(stopReason="stop")]
+        decision = dict(verdict="partial", fragments={"1": "CSV rechecked"}, exclude=[])
+        stats = dict(exclude=[0])
+        self.assertEqual(selected_turns(decision, stats, turns), {1})
+        for fragments in [{}, {"0": "failed tool"}, {"1": ""}, {"2": "final"}, {"-1": "invalid"}]:
+            with self.assertRaises(ValueError):
+                selected_turns(dict(decision, fragments=fragments), stats, turns)
+
+    def test_new_oracles(self):
+        with TemporaryDirectory() as d:
+            for env in ["carrier", "depot", "clearing"]:
+                folder = Path(d) / env
+                materialize(env, folder)
+                ref = oracle(env, folder)
+                if env == "carrier":
+                    self.assertEqual(ref["total"], 47 * 300)
+                    self.assertEqual(ref["sla"]["S"]["late"], 81)
+                elif env == "clearing":
+                    self.assertEqual(ref["JUL"]["saving"], 9856)
+                    self.assertEqual(ref["JUL"]["shortfall"], 375)
+                    self.assertEqual(ref["JUN"]["exposure"], 5300)
+                else:
+                    self.assertEqual(
+                        ref["shortages"], [("东", "A", 23), ("西", "A", 6), ("西", "B", 37)]
+                    )
+
     def test_batch_counts_missing_receipts_and_rejects_duplicate_logs(self):
         row = dict(events_sha256="digest", requests=2, http_responses=1, tokens=dict(totalTokens=7))
         with patch("training.field_batch.observations", return_value=[row]):

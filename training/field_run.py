@@ -7,6 +7,7 @@ from getpass import getpass
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 from secrets import token_hex
 import shutil
@@ -16,7 +17,7 @@ from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
 from fastapi.testclient import TestClient
-from training.field_cases import CASES, VERSION, materialize
+from training.field_cases import CASES, VERSION, PREVIOUS, PRICE_SOURCE, materialize
 from training.field_check import (
     require,
     sources,
@@ -133,20 +134,30 @@ def login(client, card_ref=None):
         client.delete(url).raise_for_status()
 
 
-def session(client, project, refs, case, credential, trace, folder):
+def session(client, project, refs, case, credential, trace, folder, sid=None):
     from engine.pi_host import interaction
     from engine.db import SessionLocal
     from engine.models import AgentRun, AgentMessage
 
     c = CASES[case]
+    prompt = c.question
+    if case == "edit":
+        original = json.loads(
+            Path("training/runs/wave2/price/raw/outcome.json").read_text(encoding="utf8")
+        )["answer"]
+        require(
+            sha256(original.encode()).hexdigest() == PRICE_SOURCE, "Original price application changed"
+        )
+        prompt += "\n" + original
     folder.mkdir()
-    sid = post(client, "conversations", project_id=project, resource_intents=refs)["session"]["id"]
+    if not sid:
+        sid = post(client, "conversations", project_id=project, resource_intents=refs)["session"]["id"]
     path = "conversations/" + sid
     start = monotonic()
     rid = post(
         client,
         path + "/inputs",
-        content=c.question,
+        content=prompt,
         **credential,
         idempotency_key=token_hex(16),
     )["run_id"]
@@ -190,11 +201,151 @@ def session(client, project, refs, case, credential, trace, folder):
     return state
 
 
+def inspect_calendar(client, project, root):
+    """Validate the submitted binding before the isolated project closes."""
+    answer = json.loads((root / "raw/outcome.json").read_text(encoding="utf8"))["answer"]
+    headers = re.findall(r"^```dbfox-(?:app|ui)\r?\n([^\n]+)", answer, re.M)
+    result = []
+    save(root / "application.json", result)
+    resources = client.get(f"/api/v1/projects/{project}/resources").raise_for_status().json()
+    versions = {r["id"]: r["version"] for r in resources if r["kind"] == "dbfox.data.database"}
+    for header in headers:
+        try:
+            meta = json.loads(header)
+            for spec in [meta, *meta.get("sources", {}).values()]:
+                if "query" not in spec:
+                    continue
+                query = spec["query"]
+                db = query["database"]
+                (param,) = query["params"]
+                initial = meta["state"][param]
+                payload = dict(
+                    database_id=db,
+                    resource_version=versions[db],
+                    sql=query["sql"],
+                    fields=spec["fields"],
+                    parameters={param: initial},
+                )
+                path = "dlcs/dbfox.data/operations/query.application?project_id=" + project
+                response = client.post("/api/v1/" + path, json=payload)
+                if not response.is_success:
+                    result.append(dict(rejected=response.status_code))
+                    continue
+                review = response.json()
+                print(
+                    json.dumps(
+                        dict(
+                            sql=query["sql"],
+                            review_sql=review["review_sql"],
+                            parameters=payload["parameters"],
+                        ),
+                        ensure_ascii=False,
+                    ),
+                    flush=True,
+                )
+                if input("Approve this query for the initial month and October? [y/N] ") != "y":
+                    result.append(dict(approved=False))
+                    continue
+                payload["approval"] = review["fingerprint"]
+                for month in [initial, type(initial)(10)]:
+                    payload["parameters"] = {param: month}
+                    response = client.post("/api/v1/" + path, json=payload)
+                    result.append(
+                        dict(
+                            month=month,
+                            status=response.status_code,
+                            rows=response.json().get("rows") if response.is_success else None,
+                        )
+                    )
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            result.append(dict(unsupported=type(exc).__name__))
+        save(root / "application.json", result)
+
+
+def background_usage(db, rid):
+    # Background Pi intentionally excludes profile extensions. Count only
+    # persisted public receipts. No inference about network retries.
+    from sqlalchemy import text
+
+    rows = db.execute(
+        text(
+            """SELECT sequence,status,usage_json,tool_calls_json
+        FROM agent_turns WHERE run_id=:run ORDER BY sequence"""
+        ),
+        {"run": rid},
+    )
+    return [
+        dict(
+            sequence=n, status=s, usage=json.loads(usage), tools=[c["name"] for c in json.loads(calls)]
+        )
+        for n, s, usage, calls in rows
+    ]
+
+
+def observe_once(client, root, trace):
+    """Only approve a reviewed one-shot plan through the product API."""
+    from engine.db import SessionLocal
+    from engine.models import AgentRun, AgentMessage
+
+    def current():
+        tasks = client.get("/api/v1/pi/tasks").raise_for_status().json()
+        return tasks[0] if len(tasks) == 1 else None
+
+    task = current()
+    if (
+        not task
+        or task["status"] != "proposed"
+        or task["plan"]["repeat"] != "once"
+        or task["plan"].get("delay_minutes") != 1
+    ):
+        return
+    print(json.dumps(task["plan"], ensure_ascii=False), flush=True)
+    if input("Start this read-only one-shot task? [y/N] ") != "y":
+        return
+    folder = root / "trigger"
+    folder.mkdir()
+    start = monotonic()
+    changes = [task]
+    post(client, "pi/tasks/" + task["id"], revision=task["revision"], action="start")
+    try:
+        while True:
+            item = current()
+            require(item and item["id"] == task["id"], "Task changed")
+            if item["status"] != changes[-1]["status"]:
+                changes.append(item)
+                save(folder / "states.json", changes)
+            if item["status"] in {"blocked", "completed", "paused"}:
+                break
+            sleep(0.5)
+    finally:
+        if trace.exists():
+            shutil.copyfile(trace, folder / "events.jsonl")
+    rid = item["last"] or item["run"]
+    with SessionLocal() as db:
+        row = db.get(AgentRun, rid) if rid else None
+        save(folder / "usage.json", background_usage(db, rid))
+        msg = (
+            db.get(AgentMessage, row.assistant_message_id) if row and row.assistant_message_id else None
+        )
+        save(
+            folder / "outcome.json",
+            dict(
+                case="alarm",
+                status=item["status"],
+                session=item["session"],
+                run=rid,
+                seconds=round(monotonic() - start, 3),
+                answer=msg.content if msg else "",
+            ),
+        )
+
+
 def run(args):
     validate_splits()
     c = CASES[args.case]
     require(c.environment != "tenant", "No authorized tenant")
-    require(not args.history or args.case == "continue", "History only applies to continue")
+    require(not args.history or args.case in PREVIOUS, "No prior task")
+    require(args.history or args.case != "revise", "Revision needs prior work")
     require(not args.live or args.allow_transfer, "External transmission must be explicitly authorized")
     root = args.out.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -236,11 +387,23 @@ def run(args):
                 return
             with login(client, args.card_ref) as ref:
                 if args.history:
-                    state = session(client, project, refs, "remember", ref, trace, root / "history")
+                    state = session(
+                        client, project, refs, PREVIOUS[args.case], ref, trace, root / "history"
+                    )
                     if state != "completed":
+                        write_reference(root / "reference.json", expected)
                         print("Prior work incomplete", state)
                         return
-                state = session(client, project, refs, args.case, ref, trace, root / "raw")
+                sid = None
+                if args.case == "revise":
+                    sid = json.loads((root / "history/outcome.json").read_text(encoding="utf8"))[
+                        "session"
+                    ]
+                state = session(client, project, refs, args.case, ref, trace, root / "raw", sid)
+                if state == "completed" and args.case == "alarm":
+                    observe_once(client, root, trace)
+                if state == "completed" and args.case == "calendar":
+                    inspect_calendar(client, project, root)
             write_reference(root / "reference.json", expected)
             checks = {
                 "status": state,
@@ -248,7 +411,7 @@ def run(args):
                     (work / k).is_file() and fingerprint(work / k) == v for k, v in inputs.items()
                 ),
             }
-            if args.case in {"mart", "supply"}:
+            if args.case in {"mart", "supply", "claims", "propensity"}:
                 try:
                     checks["artifact"] = artifact_check(args.case, work, expected)
                 except (OSError, ValueError) as exc:

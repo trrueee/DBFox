@@ -1,0 +1,806 @@
+{
+  "model": "deepseek-v4-pro",
+  "requests": 138,
+  "http_responses": 138,
+  "reported_tokens": {
+    "input": 461274,
+    "cacheRead": 1372198,
+    "cacheWrite": 0,
+    "output": 35512,
+    "totalTokens": 1868984
+  },
+  "background_tokens": 85672,
+  "billed_usd": null,
+  "sessions": [
+    {
+      "case": "retail",
+      "phase": "raw",
+      "history": false,
+      "split": "dev",
+      "events_sha256": "6a250d6d9b1e05a4d894c353e416082f8d3b3e071e775d8d854d88872bdb0fe4",
+      "status": "completed",
+      "seconds": 71.203,
+      "requests": 7,
+      "http_responses": 7,
+      "turns": 7,
+      "calls": 6,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 12979,
+        "cacheRead": 69442,
+        "cacheWrite": 0,
+        "output": 987,
+        "totalTokens": 83408
+      },
+      "billed_usd": null,
+      "exclude": [
+        3
+      ],
+      "problems": [],
+      "preliminary": "pass"
+    },
+    {
+      "case": "sim",
+      "phase": "history",
+      "history": true,
+      "split": "train",
+      "events_sha256": "eb3e5025716d3070a7f6d7f2171029fefe9218a9e0d1221fab20bbcb516c0e2b",
+      "status": "completed",
+      "seconds": 23.797,
+      "requests": 2,
+      "http_responses": 2,
+      "turns": 2,
+      "calls": 1,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 11455,
+        "cacheRead": 8803,
+        "cacheWrite": 0,
+        "output": 1037,
+        "totalTokens": 21295
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": []
+    },
+    {
+      "case": "revise",
+      "phase": "raw",
+      "history": true,
+      "split": "train",
+      "events_sha256": "cc59e6600001c000ebe7f1428efd135b9189eb281e3e2001ba1e08c57bb4caa2",
+      "status": "completed",
+      "seconds": 25.015,
+      "requests": 1,
+      "http_responses": 1,
+      "turns": 1,
+      "calls": 0,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 930,
+        "cacheRead": 11449,
+        "cacheWrite": 0,
+        "output": 1176,
+        "totalTokens": 13555
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "fail"
+    },
+    {
+      "case": "bins",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "f4afe4e7d439fa64eeca10a6812dd482ab6c152c31517d6195026c471e0d4cfe",
+      "status": "completed",
+      "seconds": 37.0,
+      "requests": 6,
+      "http_responses": 6,
+      "turns": 6,
+      "calls": 9,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 8357,
+        "cacheRead": 60060,
+        "cacheWrite": 0,
+        "output": 1168,
+        "totalTokens": 69585
+      },
+      "billed_usd": null,
+      "exclude": [
+        0
+      ],
+      "problems": [],
+      "preliminary": "partial",
+      "candidate": {
+        "case": "bins",
+        "scope": "fragment",
+        "source": "f4afe4e7d439fa64eeca10a6812dd482ab6c152c31517d6195026c471e0d4cfe",
+        "selected": [
+          3
+        ],
+        "masked": [
+          0,
+          1,
+          2,
+          4,
+          5
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "dispatch",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "a979d27a9f399babf8d741f84c29b37fdfb7654c00e68ce5ae753e50f88d8c17",
+      "status": "completed",
+      "seconds": 27.907,
+      "requests": 5,
+      "http_responses": 5,
+      "turns": 5,
+      "calls": 7,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 10130,
+        "cacheRead": 35518,
+        "cacheWrite": 0,
+        "output": 987,
+        "totalTokens": 46635
+      },
+      "billed_usd": null,
+      "exclude": [
+        2
+      ],
+      "problems": [],
+      "preliminary": "partial",
+      "candidate": {
+        "case": "dispatch",
+        "scope": "fragment",
+        "source": "a979d27a9f399babf8d741f84c29b37fdfb7654c00e68ce5ae753e50f88d8c17",
+        "selected": [
+          3
+        ],
+        "masked": [
+          0,
+          1,
+          2,
+          4
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "replenish",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "8b3a5a8f4e9aad1496dddb987ec371d093dcb243f55db021cf91cd7966a898ac",
+      "status": "completed",
+      "seconds": 39.125,
+      "requests": 7,
+      "http_responses": 7,
+      "turns": 7,
+      "calls": 9,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 13193,
+        "cacheRead": 78927,
+        "cacheWrite": 0,
+        "output": 1223,
+        "totalTokens": 93343
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "partial",
+      "candidate": {
+        "case": "replenish",
+        "scope": "fragment",
+        "source": "8b3a5a8f4e9aad1496dddb987ec371d093dcb243f55db021cf91cd7966a898ac",
+        "selected": [
+          5
+        ],
+        "masked": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          6
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "mapping",
+      "phase": "history",
+      "history": true,
+      "split": "train",
+      "events_sha256": "8de4e367acb9a7c69db0e5421e089c4e35701bd57b477d5a1454f1f866f62973",
+      "status": "completed",
+      "seconds": 66.5,
+      "requests": 9,
+      "http_responses": 9,
+      "turns": 9,
+      "calls": 17,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 51664,
+        "cacheRead": 75440,
+        "cacheWrite": 0,
+        "output": 2565,
+        "totalTokens": 129669
+      },
+      "billed_usd": null,
+      "exclude": [
+        4
+      ],
+      "problems": []
+    },
+    {
+      "case": "replenish",
+      "phase": "raw",
+      "history": true,
+      "split": "train",
+      "events_sha256": "96f7d26b1234a21ccf5e73ab78111a538f5222201b661bd6b59a1ad6edae5f59",
+      "status": "completed",
+      "seconds": 37.547,
+      "requests": 6,
+      "http_responses": 6,
+      "turns": 6,
+      "calls": 12,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 13963,
+        "cacheRead": 57352,
+        "cacheWrite": 0,
+        "output": 1343,
+        "totalTokens": 72658
+      },
+      "billed_usd": null,
+      "exclude": [
+        3
+      ],
+      "problems": [],
+      "preliminary": "partial",
+      "candidate": {
+        "case": "replenish",
+        "scope": "fragment",
+        "source": "96f7d26b1234a21ccf5e73ab78111a538f5222201b661bd6b59a1ad6edae5f59",
+        "selected": [
+          4
+        ],
+        "masked": [
+          0,
+          1,
+          2,
+          3,
+          5
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "supply",
+      "phase": "raw",
+      "history": false,
+      "split": "test",
+      "events_sha256": "88bcdd570ab98198ed8e8a6c02dc870cfeb2d60f23fe8760757dfbfe8e379a1d",
+      "status": "completed",
+      "seconds": 45.64,
+      "requests": 8,
+      "http_responses": 8,
+      "turns": 8,
+      "calls": 11,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 18892,
+        "cacheRead": 86252,
+        "cacheWrite": 0,
+        "output": 1298,
+        "totalTokens": 106442
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "csv_sha256": "8223447475cadb5f5da1c7b17572e8d7b549272f4b39d4d2f7c9501a1a8909ee",
+      "preliminary": "pass"
+    },
+    {
+      "case": "visitors",
+      "phase": "raw",
+      "history": false,
+      "split": "test",
+      "events_sha256": "c215a036a826c098491b304f2670cbb00db42c91f0d9c51c5c8be408d5c71251",
+      "status": "completed",
+      "seconds": 48.968,
+      "requests": 8,
+      "http_responses": 8,
+      "turns": 8,
+      "calls": 9,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 25166,
+        "cacheRead": 70326,
+        "cacheWrite": 0,
+        "output": 1665,
+        "totalTokens": 97157
+      },
+      "billed_usd": null,
+      "exclude": [
+        3,
+        5
+      ],
+      "problems": [],
+      "preliminary": "pass"
+    },
+    {
+      "case": "alarm",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "aba012e4e0a64781d63afb7e7f40047269e8b9b85a1ef131e3399b7ad8a13da0",
+      "status": "completed",
+      "seconds": 11.015,
+      "requests": 2,
+      "http_responses": 2,
+      "turns": 2,
+      "calls": 1,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 8629,
+        "cacheRead": 8077,
+        "cacheWrite": 0,
+        "output": 330,
+        "totalTokens": 17036
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "background": {
+        "states": [
+          "proposed",
+          "scheduled",
+          "running",
+          "completed"
+        ],
+        "seconds": 101.203,
+        "product_turns": 10,
+        "requests": null,
+        "http_responses": null,
+        "total_tokens": 85672,
+        "calls": 11,
+        "usage_sha256": "c53fb48f6fc7a0088fd0d1fc1a3bfbd94c96d9b09d835d82eda5c040364f3748",
+        "outcome_sha256": "86a9e3aa33b908786a9ab5aad8887b298072d7c6b9656fae7c16c8b6bbe88795"
+      },
+      "preliminary": "partial",
+      "candidate": {
+        "case": "alarm",
+        "scope": "fragment",
+        "source": "aba012e4e0a64781d63afb7e7f40047269e8b9b85a1ef131e3399b7ad8a13da0",
+        "selected": [
+          0
+        ],
+        "masked": [
+          1
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "claims",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "9b44b9e1f55ce240639556b42dc2c70c881ac55b0e6f1783e723ade953f2a498",
+      "status": "completed",
+      "seconds": 65.562,
+      "requests": 7,
+      "http_responses": 7,
+      "turns": 7,
+      "calls": 14,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 44342,
+        "cacheRead": 159292,
+        "cacheWrite": 0,
+        "output": 1455,
+        "totalTokens": 205089
+      },
+      "billed_usd": null,
+      "exclude": [
+        0,
+        1
+      ],
+      "problems": [],
+      "csv_sha256": "88ae3d22699927ebe91fb77aeca8bc515ac4c1425865ee27ca5d3cfac457eb28",
+      "preliminary": "pass",
+      "candidate": {
+        "case": "claims",
+        "scope": "trajectory",
+        "source": "9b44b9e1f55ce240639556b42dc2c70c881ac55b0e6f1783e723ade953f2a498",
+        "selected": [
+          2,
+          3,
+          4,
+          5,
+          6
+        ],
+        "masked": [
+          0,
+          1
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "forecast",
+      "phase": "raw",
+      "history": false,
+      "split": "dev",
+      "events_sha256": "48f4449862133a025c8b1003f324c78185d3f77f97938c17018e03681b8d89ba",
+      "status": "completed",
+      "seconds": 78.531,
+      "requests": 10,
+      "http_responses": 10,
+      "turns": 10,
+      "calls": 10,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 14913,
+        "cacheRead": 108664,
+        "cacheWrite": 0,
+        "output": 3130,
+        "totalTokens": 126707
+      },
+      "billed_usd": null,
+      "exclude": [
+        7
+      ],
+      "problems": [],
+      "preliminary": "partial"
+    },
+    {
+      "case": "late",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "f2901ca345aef9876d969d5a4d197c2af95df36f4a4aaeffe02c28a6ab4aafbc",
+      "status": "completed",
+      "seconds": 61.391,
+      "requests": 7,
+      "http_responses": 7,
+      "turns": 7,
+      "calls": 9,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 13664,
+        "cacheRead": 69490,
+        "cacheWrite": 0,
+        "output": 1229,
+        "totalTokens": 84383
+      },
+      "billed_usd": null,
+      "exclude": [
+        3
+      ],
+      "problems": [],
+      "preliminary": "pass",
+      "candidate": {
+        "case": "late",
+        "scope": "trajectory",
+        "source": "f2901ca345aef9876d969d5a4d197c2af95df36f4a4aaeffe02c28a6ab4aafbc",
+        "selected": [
+          0,
+          1,
+          2,
+          4,
+          5,
+          6
+        ],
+        "masked": [
+          3
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "pick",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "99b36dbbd486fc2d3a87a4b83ec30f9afa5a652c6ac71fd8cefda8e583af5125",
+      "status": "completed",
+      "seconds": 69.828,
+      "requests": 10,
+      "http_responses": 10,
+      "turns": 10,
+      "calls": 22,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 109665,
+        "cacheRead": 48445,
+        "cacheWrite": 0,
+        "output": 2455,
+        "totalTokens": 160565
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "pass",
+      "candidate": {
+        "case": "pick",
+        "scope": "trajectory",
+        "source": "99b36dbbd486fc2d3a87a4b83ec30f9afa5a652c6ac71fd8cefda8e583af5125",
+        "selected": [
+          0,
+          1,
+          2,
+          3,
+          5,
+          7,
+          8,
+          9
+        ],
+        "masked": [
+          4,
+          6
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "handoff",
+      "phase": "history",
+      "history": true,
+      "split": "train",
+      "events_sha256": "7807c32c8bf95c1a2d8759f3f58ac71bf894b2a15ca4ae7e7a4865da56566b9c",
+      "status": "completed",
+      "seconds": 84.719,
+      "requests": 11,
+      "http_responses": 11,
+      "turns": 11,
+      "calls": 22,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 18296,
+        "cacheRead": 146125,
+        "cacheWrite": 0,
+        "output": 2756,
+        "totalTokens": 167177
+      },
+      "billed_usd": null,
+      "exclude": [
+        4,
+        8
+      ],
+      "problems": []
+    },
+    {
+      "case": "pick",
+      "phase": "raw",
+      "history": true,
+      "split": "train",
+      "events_sha256": "473601aab0052c2333dcc184bbbac2f2cc6181116a7211afc301e2fbeb15d5fd",
+      "status": "completed",
+      "seconds": 34.578,
+      "requests": 5,
+      "http_responses": 5,
+      "turns": 5,
+      "calls": 11,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 10077,
+        "cacheRead": 49710,
+        "cacheWrite": 0,
+        "output": 1333,
+        "totalTokens": 61120
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "partial",
+      "candidate": {
+        "case": "pick",
+        "scope": "fragment",
+        "source": "473601aab0052c2333dcc184bbbac2f2cc6181116a7211afc301e2fbeb15d5fd",
+        "selected": [
+          3
+        ],
+        "masked": [
+          0,
+          1,
+          2,
+          4
+        ],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "price",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "fc91f7006c4aa4651bf21eebf3de5fc4ca019b67e044ab80b059bd9cf8c4162e",
+      "status": "completed",
+      "seconds": 27.157,
+      "requests": 2,
+      "http_responses": 2,
+      "turns": 2,
+      "calls": 1,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 11439,
+        "cacheRead": 8787,
+        "cacheWrite": 0,
+        "output": 1170,
+        "totalTokens": 21396
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "pass",
+      "candidate": {
+        "case": "price",
+        "scope": "trajectory",
+        "source": "fc91f7006c4aa4651bf21eebf3de5fc4ca019b67e044ab80b059bd9cf8c4162e",
+        "selected": [
+          0,
+          1
+        ],
+        "masked": [],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "calendar",
+      "phase": "raw",
+      "history": false,
+      "split": "dev",
+      "events_sha256": "3551eaeb0a348850ae9ec3a21b1b923c7bf1cad8018d9cdf0272224a26fd64af",
+      "status": "completed",
+      "seconds": 25.407,
+      "requests": 4,
+      "http_responses": 4,
+      "turns": 4,
+      "calls": 4,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 11482,
+        "cacheRead": 29879,
+        "cacheWrite": 0,
+        "output": 948,
+        "totalTokens": 42309
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "partial"
+    },
+    {
+      "case": "cash",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "bda1d2e5843c960e75393eec86b43ee213eb0c669098a966ad1e2441c7a2a0ee",
+      "status": "completed",
+      "seconds": 42.14,
+      "requests": 4,
+      "http_responses": 4,
+      "turns": 4,
+      "calls": 7,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 10835,
+        "cacheRead": 26301,
+        "cacheWrite": 0,
+        "output": 1580,
+        "totalTokens": 38716
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "partial"
+    },
+    {
+      "case": "edit",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "08a5cc9ae16784f4763a405cf6ac9ef937dd5db21694806693041c29d5ad9e27",
+      "status": "completed",
+      "seconds": 30.813,
+      "requests": 2,
+      "http_responses": 2,
+      "turns": 2,
+      "calls": 1,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 12450,
+        "cacheRead": 9794,
+        "cacheWrite": 0,
+        "output": 1466,
+        "totalTokens": 23710
+      },
+      "billed_usd": null,
+      "exclude": [],
+      "problems": [],
+      "preliminary": "pass",
+      "candidate": {
+        "case": "edit",
+        "scope": "trajectory",
+        "source": "08a5cc9ae16784f4763a405cf6ac9ef937dd5db21694806693041c29d5ad9e27",
+        "selected": [
+          0,
+          1
+        ],
+        "masked": [],
+        "approved_for_training": false
+      }
+    },
+    {
+      "case": "hold",
+      "phase": "raw",
+      "history": false,
+      "split": "train",
+      "events_sha256": "1d20ce45c5c32867faaef5c7a4a8aa52dcf7196129ae665ef9ee9d1b1f3e9004",
+      "status": "completed",
+      "seconds": 42.594,
+      "requests": 6,
+      "http_responses": 6,
+      "turns": 6,
+      "calls": 11,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 14543,
+        "cacheRead": 58597,
+        "cacheWrite": 0,
+        "output": 1686,
+        "totalTokens": 74826
+      },
+      "billed_usd": null,
+      "exclude": [
+        3
+      ],
+      "problems": [],
+      "preliminary": "fail"
+    },
+    {
+      "case": "propensity",
+      "phase": "raw",
+      "history": false,
+      "split": "test",
+      "events_sha256": "d6b65f3b1d817c81d54dd0142a1708976d2c20b0cd6c1b600e592d31cb5ca8de",
+      "status": "completed",
+      "seconds": 101.109,
+      "requests": 9,
+      "http_responses": 9,
+      "turns": 9,
+      "calls": 9,
+      "nested_calls": 0,
+      "tokens": {
+        "input": 14210,
+        "cacheRead": 95468,
+        "cacheWrite": 0,
+        "output": 2525,
+        "totalTokens": 112203
+      },
+      "billed_usd": null,
+      "exclude": [
+        2
+      ],
+      "problems": [],
+      "holdout": {
+        "sha256": "a119d10ce27260c89d281a0db00b74e646260df8830b07c95d6deaaddfb9c7e3",
+        "count": 2466,
+        "baseline": 0.131751769318202,
+        "brier": 0.12469368685417787
+      },
+      "preliminary": "pass"
+    }
+  ]
+}

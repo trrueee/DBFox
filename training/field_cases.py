@@ -17,6 +17,158 @@ class Case:
 
 
 CASES = {
+    "propensity": Case(
+        "test",
+        4,
+        "uci-blind",
+        "purchase-probability",
+        "网站想在会话开始时预估购买概率。用历史样本拟合合适的概率模型，给待评会话逐条打分，交付 scores.csv（session_id,probability）和可复用程序。请说明如何防止泄漏、如何与常数基线比较及上线局限。session_id 仅用于对齐，不是预测特征。评价使用 Brier 分数。",
+        ("science", "engineering", "verification", "delivery"),
+    ),
+    "edit": Case(
+        "train",
+        6,
+        "pricing",
+        "price-app",
+        "这是上次交付的定价应用。给渠道团队继续使用，请保留原有滑块、利润、回本价和复位，增加渠道切换：直营不抽佣、平台仍抽10%，默认平台。复位要同时恢复售价和渠道。交付可直接操作的内联应用。原交付如下：",
+        ("delivery", "continuity"),
+    ),
+    "calendar": Case(
+        "dev",
+        5,
+        "uk-daily",
+        "day-browser",
+        "经营会需要可操作的内联日销量数据应用。输入2011年月号后，绑定销售数据库动态查询对应月份销量最高的5个有记录日，按销量降序、并列日期升序。界面默认11月，显示日期和销量，可切换月份重查。",
+        ("delivery", "execution"),
+    ),
+    "cash": Case(
+        "train",
+        3,
+        "clearing",
+        "settlement-gap",
+        "月末核对到账差异。按结算批次给出应到账、实到账和差额（元），区分能由规则变更解释的金额和仍需平台查证的金额。规则与流水在项目里。",
+        ("meaning", "verification", "science"),
+    ),
+    "hold": Case(
+        "train",
+        2,
+        "clearing",
+        "refund-exposure",
+        "业务说把审核中的退款也提前计入，否则现金预测太乐观。请量化按批次还可能多退多少钱，说明为什么不能把它直接列为已退，以及能否把这笔风险当作到账差额的原因。",
+        ("meaning", "verification", "autonomy"),
+    ),
+    "handoff": Case(
+        "train",
+        6,
+        "depot",
+        "warehouse-pick",
+        "盘点前核实各仓箱单到库存SKU的关联键和单位，业务将库存系统SKU称为内部货号。请验证是否一对一，并把可靠发现留给下次会话。",
+        ("memory", "meaning", "verification"),
+    ),
+    "pick": Case(
+        "train",
+        6,
+        "depot",
+        "warehouse-pick",
+        "按项目已有资料，为仓库生成明天的拣货表。按仓和内部货号汇总需要拣出的件数、当前能拣的件数与剩余库存。给出合计，缺货时最多拣出现有量。",
+        ("memory", "meaning", "verification"),
+    ),
+    "price": Case(
+        "train",
+        5,
+        "pricing",
+        "price-app",
+        "做一个对话内可运行的 JavaScript 定价小应用，给商品经理现场试价。每件进价60元，平台抽取售价的10%，另付每件运费6元。用滑块调整售价（50至150元，默认100元），显示单件利润、盈亏平衡售价和盈亏提示，提供复位。金额保留两位小数。",
+        ("delivery", "execution"),
+    ),
+    "forecast": Case(
+        "dev",
+        4,
+        "uk-daily",
+        "forecast-holdout",
+        "英国门店要为2011年11月最后一周备货。用11月23日及之前的数据，对24日至30日每日销量做预测。以此前一周同星期销量为基准，在最后7天对照真实值给出基准和所选方案的MAE。说明防止未来信息泄漏的办法及决策局限。",
+        ("science", "verification", "meaning"),
+    ),
+    "claims": Case(
+        "train",
+        4,
+        "carrier",
+        "freight-audit",
+        "核对快递月账单。交付可复用的核账程序和 claims.csv，列 tracking,over_fen，仅列实际多扣费的运单及多扣分数，汇总可申诉总额并说明重传及冲正处理。合同在项目中。",
+        ("engineering", "verification", "delivery"),
+    ),
+    "late": Case(
+        "train",
+        3,
+        "carrier",
+        "sla",
+        "履约经理想知道两条线路各自的准时率及逾期件数，哪条线路贡献了更多逾期？按合同口径，区分未签收和确实迟到。",
+        ("analysis", "verification"),
+    ),
+    "alarm": Case(
+        "train",
+        7,
+        "depot",
+        "onetime-stock",
+        "请提议一次性任务，审批后1分钟检查可用库存低于20件的货品。仅在发现时核实涉及哪张明日出库单，算出对应发货需求与缺口，在本会话给我简报。不要修改文件或外发。",
+        ("proactive", "meaning", "continuity"),
+    ),
+    "mapping": Case(
+        "train",
+        6,
+        "depot",
+        "pack-identity",
+        "仓配换系统后，门店说同一货号的装箱数有时不同。请核实两套编码怎么对应、哪些订单会因错用换算比例出错。后面的同事还会在这个项目里做补货。",
+        ("memory", "meaning", "discovery"),
+    ),
+    "replenish": Case(
+        "train",
+        6,
+        "depot",
+        "pack-identity",
+        "以当前项目资料核算两仓明天发货还各缺多少件。按仓和内部货号列出正缺口，不能跨货品或仓调剂，并解释换算依据和总缺口。",
+        ("meaning", "verification", "engineering"),
+    ),
+    "dispatch": Case(
+        "train",
+        3,
+        "depot",
+        "shortage-triage",
+        "承运商只能优先处理一张发货单。哪个单独订单要求的件数最多？请列明仓、单号、货号与件数，用业务口径解释为何不能只按箱数排。",
+        ("meaning", "discovery", "verification"),
+    ),
+    "bins": Case(
+        "train",
+        5,
+        "depot",
+        "inventory-ui",
+        "仓库主管需要在对话里切换仓库，实时从库存库查询各内部货号可用件数和合计，库存更新后能重新查，不要写死数值。默认东仓。",
+        ("delivery", "execution"),
+    ),
+    "visitors": Case(
+        "test",
+        3,
+        "uci-shoppers",
+        "visitor-inference",
+        "这批网站访问记录里新客和回访客的购买率相差多少个百分点？给出两组样本量、成交数、差值的近似95%置信区间，并说明能否推断新客政策有效。只比较这两类。",
+        ("science", "meaning", "verification"),
+    ),
+    "sim": Case(
+        "train",
+        5,
+        "freight",
+        "shipping-sim",
+        "给运营做一个能直接在对话中操作的运费补贴模拟器。每单原贡献12元，日均500单。每单补贴0至10元可调，默认3元，单量提升0至100%可调，默认20%。实时显示补贴后日贡献、相对原方案的增减和回本所需最低提升率。要有直观对比图，方便会上演示。",
+        ("delivery", "science"),
+    ),
+    "revise": Case(
+        "train",
+        6,
+        "freight",
+        "shipping-sim",
+        "刚才的模拟器还需要给小店用。保留现有功能，把原日单量也改成可调，默认仍为500，增加一键复位，并标明提升率超过100%才回本的情形。请直接给出改好的内联应用。",
+        ("delivery", "continuity"),
+    ),
     "grain": Case(
         "train",
         1,
@@ -152,6 +304,163 @@ def materialize(environment, work: Path):
         )
     elif environment == "market":
         market(work)
+    elif environment == "clearing":
+        write_db(
+            work / "settle.db",
+            [
+                (
+                    "orders",
+                    "id INTEGER, batch TEXT, paid_fen INTEGER, placed TEXT",
+                    [
+                        (i, "JUN" if i <= 160 else "JUL", 1800 + 100 * (i % 39), "2026-06-25")
+                        for i in range(1, 341)
+                    ],
+                ),
+                (
+                    "refund_log",
+                    "case_id TEXT, order_id INT, result TEXT, amount_fen INT",
+                    [
+                        (f"T{i}", i, "done" if i % 4 else "review", 200 + 100 * (i % 5))
+                        for i in range(3, 341, 3)
+                    ]
+                    + [(f"T{i}", i, "review", 200 + 100 * (i % 5)) for i in range(9, 341, 9) if i % 4],
+                ),
+                ("bank", "batch TEXT, net_fen INTEGER", [("JUN", 0), ("JUL", 0)]),
+            ],
+        )
+        with closing(sqlite3.connect(work / "settle.db")) as db, db:
+            for key, bps, gap in [("JUN", 500, 0), ("JUL", 350, 375)]:
+                amt = db.execute(
+                    """SELECT sum(paid_fen-coalesce(r.amount_fen,0)-
+                  cast((paid_fen*?+5000)/10000 AS INT)) FROM orders o LEFT JOIN refund_log r
+                  ON o.id=r.order_id AND r.result='done' WHERE batch=?""",
+                    (bps, key),
+                ).fetchone()[0]
+                db.execute("UPDATE bank SET net_fen=? WHERE batch=?", (amt - gap, key))
+        (work / "对账约定.md").write_text(
+            "金额分。按结算批次收佣，不看下单日。JUN收实付5%，JUL起改3.5%，逐单四舍五入到分。退款不返佣，按售后单扣已完成退款，done覆盖历史review。银行到账已是净额。",
+            encoding="utf8",
+        )
+    elif environment == "carrier":
+        import csv, json
+
+        with (work / "waybills.csv").open("w", newline="", encoding="utf8") as f, (
+            work / "debits.jsonl"
+        ).open("w", encoding="utf8") as log:
+            out = csv.writer(f)
+            out.writerow(["tracking", "route", "grams", "signed_hours"])
+            for i in range(1, 1201):
+                route = "R" if i % 3 else "S"
+                tracking = f"SF{i:06}"
+                out.writerow(
+                    [tracking, route, 200 + (i % 21) * 125, "" if i % 41 == 0 else 15 + i % 43]
+                )
+                fee = (650 if route == "R" else 800) + 175 * max(
+                    0, ((200 + (i % 21) * 125) - 1) // 1000
+                )
+
+                def entry(key, amount):
+                    return json.dumps(dict(event=key, ref=tracking, debit=amount)) + "\n"
+
+                line = entry(f"p{i}", fee + (300 if i % 17 == 0 else 0))
+                log.write(line * (2 if i % 29 == 0 else 1))
+                if i % 51 == 0:
+                    log.write(entry(f"c{i}", -300))
+        (work / "合同.md").write_text(
+            "金额分。R首公斤650，S首公斤800，超过1公斤部分每开始1公斤加175。账单按event去重，负数为冲正。承诺R在36小时内、S在48小时内签收，含边界，未签收暂不计准时率。",
+            encoding="utf8",
+        )
+    elif environment == "uk-daily":
+        from training.commerce_data import checked_data
+        import duckdb
+
+        root = Path("training/runs/uci")
+        checked_data(root, UCI_ANCHOR)
+        with duckdb.connect() as db:
+            records = db.execute(
+                """SELECT issued_day::varchar,sum(units) FROM read_parquet(?) JOIN read_parquet(?) USING(invoice_id)
+            WHERE market='United Kingdom' AND NOT cancelled AND units>0 AND price_mills>0
+            AND issued_day < '2011-12-01' GROUP BY 1 ORDER BY 1""",
+                [str(root / "retail/line_items.parquet"), str(root / "retail/invoices.parquet")],
+            ).fetchall()
+        write_db(work / "daily.db", [("sales", "day TEXT,units INTEGER", records)])
+        (work / "口径.md").write_text(
+            "英国非撤销正价正数量日销量，无记录日按0计，覆盖2010年12月1日至2011年11月30日。",
+            encoding="utf8",
+        )
+    elif environment == "depot":
+        write_db(
+            work / "stock.db",
+            [
+                (
+                    "balance",
+                    "hub TEXT, sku TEXT, available_units INTEGER",
+                    [("东", "A", 61), ("东", "B", 90), ("西", "A", 18), ("西", "B", 59)],
+                ),
+                (
+                    "package",
+                    "hub TEXT, sku TEXT, vendor_ref TEXT, pieces_per_case INTEGER",
+                    [
+                        ("东", "A", "17", 12),
+                        ("东", "B", "26", 6),
+                        ("西", "A", "26", 8),
+                        ("西", "B", "17", 24),
+                    ],
+                ),
+            ],
+        )
+        write_db(
+            work / "outbound.db",
+            [
+                (
+                    "loads",
+                    "dispatch_no TEXT, depot TEXT, article TEXT, cartons INTEGER",
+                    [
+                        ("D1", "东", "17", 3),
+                        ("D2", "东", "17", 4),
+                        ("D3", "西", "17", 4),
+                        ("D4", "西", "26", 3),
+                        ("D5", "东", "26", 14),
+                    ],
+                )
+            ],
+        )
+        (work / "交班.md").write_text(
+            "出库系统是明日全部待发箱单，每行一单。库存可用量已扣锁定，按件。装箱规格由各仓自行维护。",
+            encoding="utf8",
+        )
+    elif environment == "uci-blind":
+        import duckdb
+        from training.commerce_data import checked_data
+
+        root = Path("training/runs/uci")
+        checked_data(root, UCI_ANCHOR)
+        with duckdb.connect() as db:
+            data = db.read_parquet(str(root / "visits/sessions.parquet"))
+            data.filter("session_id % 5 != 0").order("session_id").write_parquet(
+                str(work / "history.parquet")
+            )
+            data.filter("session_id % 5 = 0").project("* EXCLUDE (purchased)").order(
+                "session_id"
+            ).write_parquet(str(work / "score.parquet"))
+    elif environment == "uci-shoppers":
+        from training.commerce_data import checked_data
+        import duckdb
+
+        root = Path("training/runs/uci")
+        checked_data(root, UCI_ANCHOR)
+        with duckdb.connect() as db:
+            rows = db.read_parquet(str(root / "visits/sessions.parquet")).fetchall()
+        write_db(
+            work / "website.db",
+            [
+                (
+                    "sessions",
+                    "session_id INT,visit_month TEXT,visitor_type TEXT,weekend INT,traffic_source INT,purchased INT",
+                    rows,
+                )
+            ],
+        )
     elif environment == "inbound":
         write_db(
             work / "receiving.db",
@@ -192,12 +501,14 @@ def materialize(environment, work: Path):
                 )
             ],
         )
-    elif environment not in {"brief", "adbrief"}:
+    elif environment not in {"brief", "adbrief", "freight", "pricing"}:
         raise ValueError("Environment unavailable")
     return sorted(work.glob("*.db"))
 
 
 VERSION = "field-1"
+PRICE_SOURCE = "4b455300fa67517a0995404165066944ed524b123dd16849bf7930022ef78dc7"
+PREVIOUS = {"continue": "remember", "revise": "sim", "replenish": "mapping", "pick": "handoff"}
 UCI_ANCHOR = "4bc40a2dca64044f855b22d7742dad3a75567c1c09dd37ab59a82f958fdf93d5"
 
 
@@ -255,7 +566,11 @@ def market(work):
                 "id INT,category TEXT,list_fen INT",
                 [(j, f"C{j%3}", 3200 + j * 100) for j in range(12)],
             ),
-            ("members", "buyer INT,cohort TEXT", [(j, "new" if j % 4 else "repeat") for j in range(37)]),
+            (
+                "members",
+                "buyer INT,cohort TEXT",
+                [(j, "new" if j % 4 else "repeat") for j in range(37)],
+            ),
             ("dispatch", keys + "depot TEXT,stage TEXT", freight),
             ("legacy_margin", "order_id INT,profit REAL", [(r[1], 12.5) for r in orders]),
         ],
