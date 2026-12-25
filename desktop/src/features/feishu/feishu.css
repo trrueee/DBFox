@@ -1,0 +1,8 @@
+.office-panel { max-height: 65vh; overflow: auto; overflow-wrap: anywhere; }
+.office-panel section { padding-block: var(--space-3); border-top: 1px solid var(--line-subtle); }
+.office-panel h3 { font-size: var(--ui-font-control); margin-block: var(--space-2); }
+.office-panel label, .office-panel small, .office-panel code { display: block; margin-block: var(--space-2); }
+.office-panel small, .office-panel details { font-size: var(--ui-font-caption); color: var(--color-text-secondary); }
+.office-panel summary { cursor: pointer; }
+.office-panel input[type="checkbox"] { margin-right: var(--space-2); }
+.office-panel fieldset { border: 1px solid var(--line-subtle); margin-block: var(--space-3); }

@@ -2275,6 +2275,164 @@ export type MessagePayload = {
 };
 
 /**
+ * OfficeGrant
+ */
+export type OfficeGrant = {
+    /**
+     * Document
+     */
+    document: string;
+    /**
+     * Fingerprint
+     */
+    fingerprint: string;
+    /**
+     * Incoming
+     */
+    incoming: boolean;
+    /**
+     * Profile
+     */
+    profile: string;
+    /**
+     * Replies
+     */
+    replies: boolean;
+    /**
+     * Session
+     */
+    session: string;
+    /**
+     * Tasks
+     */
+    tasks: {
+        [key: string]: number;
+    };
+};
+
+/**
+ * OfficePreview
+ */
+export type OfficePreview = {
+    /**
+     * App
+     */
+    app: string;
+    /**
+     * Fingerprint
+     */
+    fingerprint: string;
+    /**
+     * Model
+     */
+    model: string;
+    /**
+     * Peer
+     */
+    peer: string;
+    /**
+     * Profile
+     */
+    profile: string;
+    /**
+     * Resources
+     */
+    resources: Array<Array<string>>;
+    /**
+     * Session
+     */
+    session: string;
+};
+
+/**
+ * OfficeProfile
+ */
+export type OfficeProfile = {
+    /**
+     * Profile
+     */
+    profile: string;
+    /**
+     * Session
+     */
+    session: string;
+};
+
+/**
+ * OfficeStatus
+ */
+export type OfficeStatus = {
+    /**
+     * App
+     */
+    app: string;
+    /**
+     * Comments
+     */
+    comments: boolean;
+    /**
+     * Document
+     */
+    document: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Incoming
+     */
+    incoming: boolean;
+    /**
+     * Issue
+     */
+    issue: boolean;
+    /**
+     * Last Delivery
+     */
+    last_delivery: string | null;
+    /**
+     * Last Run
+     */
+    last_run: string | null;
+    /**
+     * Listening
+     */
+    listening: boolean;
+    /**
+     * Peer
+     */
+    peer: string;
+    /**
+     * Profile
+     */
+    profile: string;
+    /**
+     * Project
+     */
+    project: string;
+    /**
+     * Replies
+     */
+    replies: boolean;
+    /**
+     * Session
+     */
+    session: string;
+    /**
+     * Tasks
+     */
+    tasks: Array<string>;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Uncertain
+     */
+    uncertain: boolean;
+};
+
+/**
  * PaginationCursorResponse
  */
 export type PaginationCursorResponse = {
@@ -6870,6 +7028,229 @@ export type SelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostRespons
 };
 
 export type SelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostResponse = SelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostResponses[keyof SelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostResponses];
+
+export type FeishuLinksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/feishu/links';
+};
+
+export type FeishuLinksErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type FeishuLinksError = FeishuLinksErrors[keyof FeishuLinksErrors];
+
+export type FeishuLinksResponses = {
+    /**
+     * Response Feishu Links
+     *
+     * Successful Response
+     */
+    200: Array<OfficeStatus>;
+};
+
+export type FeishuLinksResponse = FeishuLinksResponses[keyof FeishuLinksResponses];
+
+export type FeishuBindData = {
+    body: OfficeGrant;
+    path?: never;
+    query?: never;
+    url: '/api/v1/feishu/links';
+};
+
+export type FeishuBindErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type FeishuBindError = FeishuBindErrors[keyof FeishuBindErrors];
+
+export type FeishuBindResponses = {
+    /**
+     * Response Feishu Bind
+     *
+     * Successful Response
+     */
+    200: boolean;
+};
+
+export type FeishuBindResponse = FeishuBindResponses[keyof FeishuBindResponses];
+
+export type FeishuDisconnectData = {
+    body?: never;
+    path: {
+        /**
+         * Link Id
+         */
+        link_id: string;
+    };
+    query?: never;
+    url: '/api/v1/feishu/links/{link_id}';
+};
+
+export type FeishuDisconnectErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type FeishuDisconnectError = FeishuDisconnectErrors[keyof FeishuDisconnectErrors];
+
+export type FeishuDisconnectResponses = {
+    /**
+     * Response Feishu Disconnect
+     *
+     * Successful Response
+     */
+    200: boolean;
+};
+
+export type FeishuDisconnectResponse = FeishuDisconnectResponses[keyof FeishuDisconnectResponses];
+
+export type FeishuPreviewData = {
+    body: OfficeProfile;
+    path?: never;
+    query?: never;
+    url: '/api/v1/feishu/preview';
+};
+
+export type FeishuPreviewErrors = {
+    /**
+     * RFC 9457 error response (400)
+     */
+    400: ProblemDetails;
+    /**
+     * RFC 9457 error response (401)
+     */
+    401: ProblemDetails;
+    /**
+     * RFC 9457 error response (403)
+     */
+    403: ProblemDetails;
+    /**
+     * RFC 9457 error response (404)
+     */
+    404: ProblemDetails;
+    /**
+     * RFC 9457 error response (409)
+     */
+    409: ProblemDetails;
+    /**
+     * RFC 9457 error response (422)
+     */
+    422: ProblemDetails;
+    /**
+     * RFC 9457 error response (500)
+     */
+    500: ProblemDetails;
+    /**
+     * RFC 9457 error response (503)
+     */
+    503: ProblemDetails;
+};
+
+export type FeishuPreviewError = FeishuPreviewErrors[keyof FeishuPreviewErrors];
+
+export type FeishuPreviewResponses = {
+    /**
+     * Successful Response
+     */
+    200: OfficePreview;
+};
+
+export type FeishuPreviewResponse = FeishuPreviewResponses[keyof FeishuPreviewResponses];
 
 export type ApiHealthApiV1HealthGetData = {
     body?: never;

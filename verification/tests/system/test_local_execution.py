@@ -218,6 +218,89 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench):
         harness.close()
 
 
+def test_pi_feishu_private_question_and_resumption(workbench, monkeypatch):
+    from unittest.mock import Mock
+    from engine import feishu, feishu_cli as cli
+    from engine.models import AgentQuestionRequest, FeishuExchange
+    from verification.testkit.pi_provider import pi_provider
+
+    sessions, snapshot, _, _, scope, _ = workbench
+    harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
+    service = feishu.Office(sessions, Mock(), snapshot)
+    sent = []
+    monkeypatch.setattr(cli, "verify", lambda *a: None)
+    monkeypatch.setattr(cli, "send", lambda link, key, text: sent.append(text))
+    monkeypatch.setattr(cli, "call", lambda *a, **kw: {"record": "private-target-37"})
+    monkeypatch.setattr(cli, "confirm", lambda *a: True)
+    steps = iter(["start", "read", "done", "ask", "resume"])
+
+    class Boundary:
+        def stream(self, *, messages, tools):
+            name = next(steps)
+            if name == "ask":
+                yield from tool_turn("ask", "request_clarification", {"question":"Which city?", "reason":"scope"})
+            elif name == "read":
+                yield from tool_turn("doc", "feishu", {"command":"docs +fetch", "flags":{"doc":"doc123"}})
+            else:
+                yield from final_turn("Answer " + name)
+
+    def execute(run_id, expected="completed", resume=False):
+        with sessions.begin() as db:
+            repo = SessionRepository(db)
+            lease = repo.claim(session_id="s", owner="pi", ttl_seconds=120)
+            if resume:
+                repo.bind_run(lease=lease, run_id=run_id)
+            else:
+                repo.promote_next_input(lease=lease)
+        harness.execute(lease=lease, run_id=run_id)
+        with sessions.begin() as db:
+            assert db.get(AgentRun, run_id).status == expected
+            if expected == "completed":
+                SessionRepository(db).release(lease=lease)
+
+    def local(text):
+        with sessions.begin() as db:
+            admitted = SessionRepository(db).admit(
+                session_id="s", resource_refs=(scope.workspace,), content=text,
+                idempotency_key=text, llm_credential_id="fixture", api_base=None,
+                model_name="scripted", request_payload={},
+            )
+        execute(admitted.run_id)
+
+    def receive(mid, text):
+        with sessions.begin() as db:
+            event = dict(type=cli.MESSAGE, sender_type="user", sender_id="ou_me", chat_type="p2p",
+                         chat_id="oc_me", message_type="text", content=text, message_id=mid,
+                         create_time=str(int(time.time()*1000)+1))
+            assert feishu.receive(db, key, cli.MESSAGE, event, snapshot) == "s"
+
+    try:
+        with pi_provider(Boundary()) as requests:
+            local("Plan")
+            with sessions.begin() as db:
+                key = feishu.bind(db, snapshot, "s", "dbfox", "cli_test", "ou_me", True, True, "", []).id
+            local("Check office source")
+            assert "private-target-37" in json.dumps(requests[2]["input"])
+            receive("om_msg", "Apply that plan")
+            with sessions() as db:
+                run_id = db.query(FeishuExchange).one().run_id
+            execute(run_id, "waiting_input")
+            names = {tool["name"] for tool in requests[3]["tools"]}
+            assert names.isdisjoint({"bash","powershell","edit","write","feishu","continuing_work"})
+            assert "private-target-37" not in json.dumps(requests[3]["input"])
+            service.deliver(key)
+            with sessions() as db:
+                question = db.query(AgentQuestionRequest).one()
+                assert question.id in sent[0]
+                receive("om_answer", "/answer " + question.id + " Shanghai")
+            execute(run_id, resume=True)
+            service.deliver(key)
+            assert "Shanghai" in json.dumps(requests[4]["input"])
+            assert "Answer resume" in sent[-1]
+    finally:
+        harness.close()
+
+
 def test_execution_history_preserves_utf8_and_revokes_access(workbench):
     sessions, _, history, _, scope, binding = workbench
     now = time.time_ns() // 1_000_000

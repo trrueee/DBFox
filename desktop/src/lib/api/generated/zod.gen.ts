@@ -758,6 +758,63 @@ export const zLoginState = z.object({
 });
 
 /**
+ * OfficeGrant
+ */
+export const zOfficeGrant = z.object({
+    document: z.string().regex(/^[a-zA-Z0-9_-]{0,128}$/),
+    fingerprint: z.string(),
+    incoming: z.boolean(),
+    profile: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    replies: z.boolean(),
+    session: z.string(),
+    tasks: z.record(z.string(), z.int())
+});
+
+/**
+ * OfficePreview
+ */
+export const zOfficePreview = z.object({
+    app: z.string(),
+    fingerprint: z.string(),
+    model: z.string(),
+    peer: z.string(),
+    profile: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    resources: z.array(z.array(z.string())),
+    session: z.string()
+});
+
+/**
+ * OfficeProfile
+ */
+export const zOfficeProfile = z.object({
+    profile: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    session: z.string()
+});
+
+/**
+ * OfficeStatus
+ */
+export const zOfficeStatus = z.object({
+    app: z.string(),
+    comments: z.boolean(),
+    document: z.string(),
+    id: z.string(),
+    incoming: z.boolean(),
+    issue: z.boolean(),
+    last_delivery: z.string().nullable(),
+    last_run: z.string().nullable(),
+    listening: z.boolean(),
+    peer: z.string(),
+    profile: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/),
+    project: z.string(),
+    replies: z.boolean(),
+    session: z.string(),
+    tasks: z.array(z.string()),
+    title: z.string(),
+    uncertain: z.boolean()
+});
+
+/**
  * PaginationCursorResponse
  */
 export const zPaginationCursorResponse = z.object({
@@ -2311,6 +2368,40 @@ export const zSelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostPath 
  * Successful Response
  */
 export const zSelectDlcVersionApiV1DlcsDlcIdVersionsPackageDigestSelectPostResponse = zDlcLifecycleItem;
+
+/**
+ * Response Feishu Links
+ *
+ * Successful Response
+ */
+export const zFeishuLinksResponse = z.array(zOfficeStatus);
+
+export const zFeishuBindBody = zOfficeGrant;
+
+/**
+ * Response Feishu Bind
+ *
+ * Successful Response
+ */
+export const zFeishuBindResponse = z.boolean();
+
+export const zFeishuDisconnectPath = z.object({
+    link_id: z.string()
+});
+
+/**
+ * Response Feishu Disconnect
+ *
+ * Successful Response
+ */
+export const zFeishuDisconnectResponse = z.boolean();
+
+export const zFeishuPreviewBody = zOfficeProfile;
+
+/**
+ * Successful Response
+ */
+export const zFeishuPreviewResponse = zOfficePreview;
 
 /**
  * Response Api Health Api V1 Health Get

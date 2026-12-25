@@ -4,11 +4,19 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-12-18
+> 最后核验：2026-12-25
 >
 > 适用范围：桌面产品 Pi 执行链路
 
 [正式入口](../../engine/main.py) 固定创建 [PiHarness](../../engine/pi_host/bridge.py)。[Pi SDK 1.10.0](../../engine/pi_host/host.mjs) 在独立 Node 进程内执行。桌面保留项目授权、SQL 校验与只读执行、审批、证据和 SQLite 投影。Pi 原生工具在授权项目中使用 [Workspace operations](../../engine/pi_host/workspace.mjs)。原生能力、剩余限制与隔离选项见[桌面 Pi 接入](../architecture/pi-integration.md)。旧 Python 循环只供历史回归测试使用。
+
+## 飞书协作验证
+
+2026-12-25 在 Windows 隔离目录通过 npm 安装官方 `@larksuite/cli@1.0.101`。对照 `engine/feishu_cli.py` 的 COMMANDS，逐一调用原生程序的命令帮助，25 个快捷命令的声明参数均存在。运行 `event schema im.message.receive_v1 --json` 和 `event schema drive.notice.comment_add_v1 --json` 核对事件类型。没有登录测试租户，未发送真实消息、读取企业数据或写回文档。
+
+- 根目录运行 `python -m pytest verification/tests/system/test_feishu.py verification/tests/system/test_continuing_work.py verification/tests/system/test_local_execution.py::test_pi_scheduled_wake_restores_session_without_project_commands verification/tests/system/test_local_execution.py::test_pi_feishu_private_question_and_resumption -q`，14 项通过。覆盖真实 SQLite 迁移、Pi SDK、隔离后台工具、澄清恢复、重复投递、指定任务交付、撤权、上传内容固定、写入去重和未知发送结果。模型服务、飞书传输和事件进程使用测试替身。
+- desktop 运行 `npm test -- --maxWorkers=1 src/features/feishu src/features/continuing`，2 项通过。验证授权预览、默认不外发、会话过滤及审批版本。TypeScript、定向 ESLint、设计令牌、Pyflakes 和 Node 语法检查通过。
+- [接入说明](../architecture/feishu.md)列出实际操作范围。仍需在获授权企业空间验证用户和机器人权限、事件就绪与断线恢复、报告写回、消息送达及原生 Electron 交互。
 
 ## 持续任务验证
 

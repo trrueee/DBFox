@@ -7,6 +7,8 @@ baseline:
   governance: docs/roadmap/ai-development-governance.md
   governance_sha256: "f452052849436e13446322a3197a001ee9e8101330d674534dff59d01f01e566"
 scope_approvals:
+  - subjects: [FS-004, FS-005, FS-006, FS-05]
+    review_ref: docs/architecture/feishu.md
   - subjects: [CONT-001, CONT-01]
     review_ref: docs/architecture/pi-integration.md
   - subjects: [INT-01]
@@ -929,9 +931,9 @@ requirements:
     title: "飞书 P1 长连接监听、自动任务接收、去重和恢复"
     task: FS-04
     priority: optional
-    disposition: deferred
+    disposition: active
     baseline: decision
-    observation: "P0 与真实订阅需求成立后复评。"
+    observation: "第七阶段明确要求本人私聊和授权评论事件，生产接入见 FS-05，企业订阅仍需验证。"
     source: [{section: "27", start: 479, end: 490}, {section: "28", start: 492, end: 496}, {section: "31", start: 551, end: 551}]
     implementation_refs: []
     acceptance:
@@ -942,15 +944,33 @@ requirements:
     title: "飞书 P2 定时业务分析"
     task: FS-04
     priority: optional
-    disposition: deferred
+    disposition: active
     baseline: decision
-    observation: "P1 及可重复定时业务用例成立后复评。"
+    observation: "第七阶段明确要求复用持续任务向本人交付，真实消息送达仍需验证。"
     source: [{section: "28", start: 496, end: 498}, {section: "32", start: 567, end: 567}]
     implementation_refs: []
     acceptance:
       - id: FS-005-A1
         criterion: "P1 和真实场景验证后采用已有成熟调度方案，计划触发、恢复、外发授权均可测试。"
         evidence_refs: []
+  - id: FS-006
+    title: "桌面 Pi 飞书办公与持续工作接入"
+    task: FS-05
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "2026-12-25 用户直接授权第七阶段正式产品开发。单列本地交付，不替代 FS-01 至 FS-04 的真实环境验证。"
+    source: [{section: "27", start: 479, end: 490}, {section: "28", start: 492, end: 498}]
+    implementation_refs: ["engine/feishu.py","engine/feishu_cli.py","engine/pi_host/host.mjs","desktop/src/features/feishu/Feishu.tsx"]
+    acceptance:
+      - id: FS-006-A1
+        result: passed
+        criterion: "真实 Pi SDK 在受控提供方与 CLI 替身下验证身份绑定、授权操作、原会话双向协作、持续通知及撤销。"
+        evidence_refs: ["docs/quality/pi-harness.md"]
+      - id: FS-006-A2
+        result: blocked
+        criterion: "授权企业空间验证真实收发、事件和交付以及原生客户端操作。"
+        evidence_refs: ["docs/quality/pi-harness.md"]
   - id: SEC-001
     title: "默认禁用模型生成 JS/JSX，对 SVG 元素属性执行白名单"
     task: UI-04
@@ -1753,9 +1773,23 @@ tasks:
     verification: "长连接中断与重放、定时恢复及授权审计"
     completion_evidence: "实际事件版本、重复数、恢复时延"
     test_refs: []
-    history: ["planned","deferred"]
-    pause_reason: "先完成 P0，取得真实订阅或定时任务需求后重新评审。"
+    history: ["planned","deferred","planned"]
     evidence_refs: []
+    review_refs: []
+    merge_refs: []
+  - id: FS-05
+    milestone: M05
+    title: "接入桌面 Pi、飞书 CLI、长连接与持续任务交付"
+    depends_on: []
+    read: ["docs/architecture/pi-integration.md","docs/architecture/feishu.md","engine/continuing.py"]
+    scope: "第七阶段本地生产链路与客户端授权"
+    non_goals: "不开放后台宿主命令、群聊任务或批量外发"
+    constraints: "官方工具管理凭证，授权精确到应用、本人、会话与所选计划"
+    verification: "核对 CLI 版本和事件合同，运行 Pi SDK、接收、发送及界面测试"
+    completion_evidence: "本地检查与企业空间实测记录"
+    test_refs: ["verification/tests/system/test_feishu.py","verification/tests/system/test_local_execution.py","desktop/src/features/feishu/__tests__/Feishu.test.tsx"]
+    history: ["planned","ready","in_progress","implemented"]
+    evidence_refs: ["docs/quality/pi-harness.md"]
     review_refs: []
     merge_refs: []
   - id: EVAL-01

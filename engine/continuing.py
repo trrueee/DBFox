@@ -499,6 +499,9 @@ class Scheduler:
         elif not run or run.status != "completed" or run.cancel_requested:
             state.pop("waiting", None)
             task.status, task.notice = "blocked", "执行中断，请检查原对话后决定是否重试"
+            if run:
+                from engine.feishu import task_notice
+                task_notice(db, task, run, task.notice)
         else:
             plan = Plan.model_validate_json(task.definition)
             state["last"] = run.id
@@ -518,6 +521,8 @@ class Scheduler:
             if report or task.status != "scheduled" or plan.notify == "always":
                 state["notified_run"] = run.id
                 task.notice = report or ("需要你继续处理" if outcome == "pause" else "工作已完成")
+                from engine.feishu import task_notice
+                task_notice(db, task, run, task.notice)
         task.progress = encode(state)
         touch(task, now)
         if commit:

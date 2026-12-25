@@ -1,4 +1,5 @@
 import { ContinuingWork } from "../features/continuing/ContinuingWork";
+import { Feishu } from "../features/feishu/Feishu";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   CopyIcon,
@@ -43,6 +44,7 @@ export default function TitleBar({ title, titleHint, actions, leading }: { title
         <div className="titlebar-actions" onDoubleClick={event => event.stopPropagation()}>{actions}</div>
       </div> : null}
       <div className="titlebar-controls" onDoubleClick={(event) => event.stopPropagation()}>
+        <Feishu />
         <ContinuingWork />
         {isEngineDesktopHost() && (
           <div className="titlebar-window-controls">

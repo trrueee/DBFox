@@ -125,6 +125,7 @@ async def lifespan(application: FastAPI) -> Any:
     """Initialize durable runtime services and stop them in dependency order."""
     agent_coordinator: SessionCoordinator | None = None
     tasks = None
+    office = None
     base_snapshot = None
     local_execution = None
     computer = None
@@ -201,11 +202,17 @@ async def lifespan(application: FastAPI) -> Any:
         tasks = Scheduler(SessionLocal, agent_coordinator, runtime_snapshot)
         application.state.continuing = tasks
         tasks.thread.start()
+        from engine.feishu import Office
+        office = Office(SessionLocal, agent_coordinator, runtime_snapshot)
+        application.state.office = office
+        office.thread.start()
         _emit_startup_stage("ready")
 
     except Exception as exc:
         logger.exception("Engine startup failed during stage=%s", startup_stage)
         _emit_startup_fatal(startup_stage, exc)
+        if office and office.thread.is_alive():
+            office.stop()
         if tasks and tasks.thread.is_alive():
             tasks.stop()
         if agent_coordinator is not None:
@@ -229,6 +236,7 @@ async def lifespan(application: FastAPI) -> Any:
         yield
     finally:
         from engine.api.pi import shutdown as shutdown_pi_logins
+        office.stop()
         tasks.stop()
         shutdown_pi_logins()
         agent_coordinator.stop()

@@ -713,3 +713,26 @@ class ContinuingTask(Base):
     progress = Column(Text, nullable=False)
     notice = Column(Text)
     updated = Column(Float, nullable=False)
+
+
+class FeishuLink(Base):
+    __tablename__ = "feishu_links"
+    id = Column(String, primary_key=True)
+    session_id = Column(String, ForeignKey("agent_sessions.id", ondelete="CASCADE"), unique=True, nullable=False)
+    app = Column(String, unique=True, nullable=False)
+    origin = Column(String, nullable=False)
+    settings = Column(Text, nullable=False)
+    scope = Column(Text, nullable=False)
+    since = Column(Float, nullable=False)
+
+
+class FeishuExchange(Base):
+    """Message deduplication and outbound claims, scoped to one grant."""
+    __tablename__ = "feishu_exchanges"
+    __table_args__ = (Index("ix_feishu_pending", "link_id", "state"),)
+    link_id = Column(String, ForeignKey("feishu_links.id", ondelete="CASCADE"), primary_key=True)
+    key = Column(String, primary_key=True)
+    run_id = Column(String)
+    state = Column(String, nullable=False)
+    body = Column(Text)
+    created = Column(Float, nullable=False)
