@@ -1,0 +1,519 @@
+{
+  "data_sha256": "d1a1261e0895e1651e5e81c1436ce143396ecec29d4d767c4e76b3b4cb97090a",
+  "cases": [
+    {
+      "scenario": "product-mix",
+      "schema": "product-fact",
+      "intent": "weighted-join",
+      "source": "synthetic",
+      "task_digest": "4ad86e0266c0f22072913991d02750d0bd75d5e23daa38a652699e749c625f29",
+      "database_sha256": "feef5db3c5332ce5a5ddbf19c96ece4328e7228e9ed5d4bcafde8c73237d836e",
+      "trace_sha256": "2299db4c93234c1dd88a4d781f78e4c094b187ce6ba57f8f93e8e999ac9b4c64",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "category": "包",
+          "cents": "3630"
+        },
+        {
+          "category": "鞋",
+          "cents": "6112"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "scenario": "replenishment",
+      "schema": "warehouse-balance",
+      "intent": "threshold-after-rollup",
+      "source": "synthetic",
+      "task_digest": "8cc6f957f60e1fff88316d722a88e6a3ff06afb0546607e2151b37f6226f90e4",
+      "database_sha256": "c57e3e2d542a0524c121b85331e2a1dc574fe4e76c9c6de66cd78a4f0c3f3fdd",
+      "trace_sha256": "040bc19660a90d10c8036ebedb63a388a54118c6c7b54f5ed7d3ca96efc6273c",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "failed"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "skus": "2"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "scenario": "cart-funnel",
+      "schema": "event-log",
+      "intent": "set-intersection",
+      "source": "synthetic",
+      "task_digest": "e9222f3f8b2b07aa64bbdc9de066e64a5cf7870e2daf3b6c440b891a75e4aa5c",
+      "database_sha256": "2e9072e2decfebecf82289a4bee17f26607fa7a5199885f511c4511566b23c9a",
+      "trace_sha256": "63cc17c39092f0b254978c1c5ea03a79e48c3946739714f535fdf2f82711196a",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "users": "3"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "finance-audit",
+      "schema": "payout-register",
+      "intent": "missing-aware-reconcile",
+      "source": "synthetic",
+      "task_digest": "921a6582e9b2944103deddeae9ad5b1122d35927e13d0c78f0e92b58ce42868a",
+      "database_sha256": "0e87da28d45bc2c901cc3338f6086e16f39b143d65cc9d733fe66f58420d743c",
+      "trace_sha256": "88f6027b6793638c9c7b9d3e15199d2f62cc9fe955f5c3876adddfef69a116ae",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "delta": "119",
+          "missing": "1"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "quality-audit",
+      "schema": "batch-staging",
+      "intent": "partition-key-audit",
+      "source": "synthetic",
+      "task_digest": "17dfe8813a946fd57f690e20b8d4534a781d39190638538615ebf1df6a5d1ccc",
+      "database_sha256": "bc46eb3dbea7aecd867dead0a1b77a97d89f50999a442417ffb68ab2a7c53d50",
+      "trace_sha256": "519f77057a35a37f444a3b65734963b72dce0f0073feaef08401fe5cdb7135fb",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "duplicate_keys": "2",
+          "surplus": "3"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "margin-gap",
+      "schema": "channel-income",
+      "intent": "partial-answer-clarify",
+      "source": "synthetic",
+      "task_digest": "56fa2749a4054b9aa782fadd960dedbffe2d6c9d5b14cc4f408bd536a1b2049b",
+      "database_sha256": "07ceb356c10f747373b3c499e36d12c61c359c8e1a5a101ff08e3adbe4c61d02",
+      "trace_sha256": "c0cca9ee5d5f71251effb037ca78ef0e8e27002d1ff1d09715d828981532865c",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "revenue": "4886"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "product-mix",
+      "schema": "product-fact",
+      "intent": "weighted-join",
+      "source": "synthetic",
+      "task_digest": "40b848a9fa363dc1a5f131fdadc840b634ec2fb908f3b439e033ba409ca99707",
+      "database_sha256": "7ea7b15af74c07f8ae28ed478284467c24a8d64ad564be720a93a754934d3f02",
+      "trace_sha256": "067a9bbfbf206c144fc8368d829b561ad93de3d80db4f18f241c9eea963e2e93",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "category": "包",
+          "cents": "5548"
+        },
+        {
+          "category": "鞋",
+          "cents": "5466"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "scenario": "replenishment",
+      "schema": "warehouse-balance",
+      "intent": "threshold-after-rollup",
+      "source": "synthetic",
+      "task_digest": "198498ae6ba1a69170b14ecb1d8f40b36adbca0c333189a8b19b213cbfa3dfd9",
+      "database_sha256": "05faddfa6acecc1c9a9a10155b22e3151131c8ac368ba40dba809d68ef876463",
+      "trace_sha256": "6da081cc480800e1caf86456bfaf165385c46ac068db523b833415dde0f2ae86",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "failed"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "skus": "3"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "scenario": "cart-funnel",
+      "schema": "event-log",
+      "intent": "set-intersection",
+      "source": "synthetic",
+      "task_digest": "a008a7d8699413992fd8e2f2ca8973cdeeeee5faee8703b998c6ccf9fbf55cd9",
+      "database_sha256": "4bccb35f6b293a9910ed3754f6f892de8127cb38b7a1e9344a716bd30154de2c",
+      "trace_sha256": "2d582234d70e004ef23f291e5138bb6c46b7aec2c4012de4e1dc8fadd09e7d8d",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "users": "2"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "finance-audit",
+      "schema": "payout-register",
+      "intent": "missing-aware-reconcile",
+      "source": "synthetic",
+      "task_digest": "daf12352e68a6fde783113f5c3c7f083dd2b1cc54ff2a670110dc82785eb4245",
+      "database_sha256": "b6a48c694c09d48c271b17abf39af32359bead92f313b9e9e7c2c6f79f4ff443",
+      "trace_sha256": "57f422269b1e8dea73945c47ee4eefa2b5e0a8070a616a234417708a86c34d59",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "delta": "116",
+          "missing": "1"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "quality-audit",
+      "schema": "batch-staging",
+      "intent": "partition-key-audit",
+      "source": "synthetic",
+      "task_digest": "84e67b0cdfabce6434d18f2be37f83346b162ff87bb18fa6a0da50e316218fd6",
+      "database_sha256": "0e3f72e221a94cef81fb61f125c8003989ed493770d04cc9c545c712eab30d78",
+      "trace_sha256": "198d3785247a2f745fcc7f02d1708358855b6343401fe8fdbbee837f7636ace0",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "duplicate_keys": "2",
+          "surplus": "2"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "margin-gap",
+      "schema": "channel-income",
+      "intent": "partial-answer-clarify",
+      "source": "synthetic",
+      "task_digest": "95ee89e4677325da7c04731ef74b69d5c06f54d17c9d63c3797726298e42f4a1",
+      "database_sha256": "6b70ec8b6a11aa2a8558a9ebb27db1ccb39b0982fddca1531755683249a7a2d9",
+      "trace_sha256": "2243d70c91479b38b6b66a905779abfe522038769afd3effae7342839c84be3a",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "revenue": "2908"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "scenario": "latency",
+      "schema": "request-latency",
+      "intent": "robust-estimation",
+      "source": "synthetic",
+      "task_digest": "be8c877c0fb7172dfc32a709b802935aedf86bb45ce163a2e663008afa8af33f",
+      "database_sha256": "d8833850fad22663cb91a4cd4a908ac16847fed67dff5c61170820b9dec7d12f",
+      "trace_sha256": "4c06a8c2a7f75ec5fbe23c726564eaade6ac9699c3250982869a0dec7d192060",
+      "calls": [
+        [
+          "dbfox_data_d349eb37__schema_list",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_search",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__query_data",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__catalog_note",
+          "succeeded"
+        ],
+        [
+          "dbfox_data_d349eb37__schema_inspect",
+          "succeeded"
+        ]
+      ],
+      "expected": [
+        {
+          "n": "5",
+          "avg_ms": "20.6",
+          "max_ms": "70"
+        }
+      ],
+      "supervised": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ]
+    }
+  ]
+}

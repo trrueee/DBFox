@@ -1,5 +1,7 @@
 # DBFox · 电商训练素材与真实工具回执
 
+[第八阶段桌面 Pi 专业训练实验](pi-study.md)使用现行会话链路，含独立训练环境、执行验证、LoRA 重载与逐任务对照。历史采集器不参与本实验。
+
 ## V2 公开数据准备
 
 [V2 研发交接](../v2/README.md)中的模型研究与产品分开运行。`training.commerce_data` 只处理公开数据，可独立于旧 Agent 启动。使用仓库锁定的 Python 3.12 环境。下载 UCI [Online Retail](https://archive.ics.uci.edu/dataset/352/online+retail) 和 [Online Shoppers Purchasing Intention](https://archive.ics.uci.edu/dataset/468/online+shoppers+purchasing+intention+dataset) 的原始 ZIP，分别命名为 `training/datasets/uci/retail.zip` 与 `training/datasets/uci/visits.zip`。两个来源均按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 署名，作者、DOI、改动说明和输入摘要见 [构建器](commerce_data.py)。

@@ -7,6 +7,8 @@ baseline:
   governance: docs/roadmap/ai-development-governance.md
   governance_sha256: "f452052849436e13446322a3197a001ee9e8101330d674534dff59d01f01e566"
 scope_approvals:
+  - subjects: [LAB-001, LAB-01]
+    review_ref: training/pi-study.md
   - subjects: [FS-004, FS-005, FS-006, FS-05]
     review_ref: docs/architecture/feishu.md
   - subjects: [CONT-001, CONT-01]
@@ -76,6 +78,24 @@ milestones:
     closed: false
     evidence_refs: []
 requirements:
+  - id: LAB-001
+    title: "桌面 Pi 专业训练与陌生任务对照"
+    task: LAB-01
+    priority: required
+    disposition: active
+    baseline: gap
+    observation: "2026-12-25 用户直接授权第八阶段模型研究。研究闭环独立于跨来源产品验收。"
+    source: [{section: "32", start: 568, end: 568}]
+    implementation_refs: ["training/pi_study.py","training/pi_lora.py","training/pi_verify.py","training/pi_score.py"]
+    acceptance:
+      - id: LAB-001-A1
+        result: passed
+        criterion: "从真实工具反馈构造训练集，独立核对并实测基础模型、参数更新、适配器重载及原生 Pi 执行。"
+        evidence_refs: ["training/pi-study.md","training/pi-corpus.json","training/pi-updates.json"]
+      - id: LAB-001-A2
+        result: passed
+        criterion: "扩大独立盲测并隔离跨会话自主认知，检验专业能力及泛化变化。"
+        evidence_refs: ["training/pi-study.md","training/pi-results.csv"]
   - id: CONT-001
     title: "桌面 Pi 主动智能与本地持续任务"
     task: CONT-01
@@ -1790,6 +1810,21 @@ tasks:
     test_refs: ["verification/tests/system/test_feishu.py","verification/tests/system/test_local_execution.py","desktop/src/features/feishu/__tests__/Feishu.test.tsx"]
     history: ["planned","ready","in_progress","implemented"]
     evidence_refs: ["docs/quality/pi-harness.md"]
+    review_refs: []
+    merge_refs: []
+  - id: LAB-01
+    milestone: M06
+    title: "真实 Pi 轨迹、专业训练与任务评估"
+    depends_on: []
+    read: ["docs/quality/pi-harness.md","training/README.md"]
+    scope: "公开及合成环境、训练与盲测隔离、LoRA 与受控实验"
+    non_goals: "不将训练栈打包入客户端，不改变产品行为"
+    constraints: "不读取企业会话，真实执行反馈，保留失败结果"
+    verification: "运行研究单测并对照训练前后专业任务证据"
+    completion_evidence: "权重摘要、训练参数、逐例评分和限制"
+    test_refs: ["training/test_pi_study.py"]
+    history: ["planned","ready","in_progress","implemented","verified"]
+    evidence_refs: ["training/pi-study.md","training/pi-results.csv","training/pi-updates.json","training/pi-corpus.json"]
     review_refs: []
     merge_refs: []
   - id: EVAL-01
