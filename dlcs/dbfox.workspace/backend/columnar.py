@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, time
 from decimal import Decimal
+import json
 import math
 from typing import Literal
 
@@ -37,7 +38,9 @@ class PageRequest(Input):
     binding_generation: str = Field(min_length=1)
     path: str = Field(max_length=512)
     version: str | None = None
-    fields: list[str] = Field(min_length=1, max_length=12)
+    fields: list[str] = Field(max_length=12)
+    delivery: Literal["page", "complete", "sample"] = "page"
+    sample_size: int | None = Field(default=None, ge=1, le=100_000)
     filters: list[Predicate] = Field(default_factory=list, max_length=16)
     sort: list[Order] = Field(default_factory=list, max_length=16)
     measures: dict[str, Measure] = Field(default_factory=dict, max_length=12)
@@ -96,6 +99,8 @@ def _statement(request: PageRequest, names: list[str]):
         return quote(name)
 
     output = [*request.fields, *request.measures]
+    if not output:
+        raise ValueError("Empty projection")
     for group in (output, names):
         if len(set(n.casefold() for n in group)) != len(group):
             raise ValueError("Ambiguous columns")
@@ -116,11 +121,24 @@ def _statement(request: PageRequest, names: list[str]):
     if predicates:
         sql += " WHERE " + " AND ".join(predicates)
     groups = [str(i + 1) for i in range(len(request.fields))]
-    if request.measures:
+    if request.measures and groups:
         sql += " GROUP BY " + ", ".join(groups)
+    if request.delivery == "sample":
+        if request.sample_size is None:
+            raise ValueError("Missing sample size")
+        # Draw after filtering/grouping but before sorting. The window count
+        # still describes the entire population, not the reservoir.
+        sql = f"SELECT * FROM ({sql}) AS population USING SAMPLE reservoir({request.sample_size} ROWS) REPEATABLE (42)"
+    elif request.sample_size is not None:
+        raise ValueError("Unexpected sample size")
     order = [f"{output.index(s.field) + 1} {s.direction}" for s in request.sort]
-    if order or request.measures:
+    if order or (request.measures and groups):
         sql += " ORDER BY " + ", ".join(order + groups)
+    if request.delivery != "page":
+        if request.page != 1:
+            raise ValueError("Complete results have no page offset")
+        # Stream the result once. The response budget is enforced while consuming it.
+        return sql, args, output
     args.extend((request.page_size, (request.page - 1) * request.page_size))
     return sql + " LIMIT ? OFFSET ?", args, output
 
@@ -136,11 +154,22 @@ def read_page(workspace: WorkspaceService, request: PageRequest) -> PageResult:
         }) as db:
             sql, args, output = _statement(request, batches.schema.names)
             db.register("incoming", batches)
-            records = db.execute(sql, args).fetchall()
-            if not records and request.page > 1:
+            cursor = db.execute(sql, args)
+            rows = []
+            total = 0
+            size = 0
+            while batch := cursor.fetchmany(256):
+                total = batch[0][-1]
+                for row in batch:
+                    record = dict(zip(output, map(_cell, row[:-1]), strict=True))
+                    size += len(json.dumps(record, ensure_ascii=False).encode())
+                    if size > 4 * 1024 * 1024:
+                        raise ValueError("Result too large for inline delivery")
+                    rows.append(record)
+            if not rows and request.page > 1:
                 raise ValueError("Page no longer available")
-            result = PageResult(version=version, total=records[0][-1] if records else 0,
-                                rows=[dict(zip(output, map(_cell, row[:-1]), strict=True)) for row in records])
-            if len(result.model_dump_json().encode()) > 1024 * 1024:
-                raise ValueError("Page too large")
-            return result
+            if request.delivery == "complete" and len(rows) != total:
+                raise ValueError("Incomplete result")
+            if request.delivery == "sample" and len(rows) != min(request.sample_size or 0, total):
+                raise ValueError("Incomplete sample")
+            return PageResult(version=version, total=total, rows=rows)

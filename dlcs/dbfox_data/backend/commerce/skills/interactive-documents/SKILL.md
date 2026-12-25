@@ -1,11 +1,13 @@
 ---
 name: interactive-documents
-description: Create interactive answers, custom SVG, reactive controls, snapshot or project-data views, and standalone Web apps in the DBFox conversation and workspace.
+description: Compose explanations with inline graphics, JavaScript, simulations, Vega-Lite, local controls and real data in conversation or the workspace.
 ---
 
 # Compose an answer
 
 Prefer prose when sufficient. Put a visual where it explains a relationship, or controls where a reader benefits from exploring alternatives. Keep related marks, numbers and controls in one block for shared state. Use Markdown around it, double dollars for display math, citations outside fences. Do not repeat the same heading or wrap everything in panels.
+
+Lead with what the reader should understand. Put comparisons on the same scale, label units, point to the decisive change and leave uncertainty visible. Reserve accent color for the distinction that matters. If an interaction helps, make its effect visible next to the control, choose an informative starting state, and support narrow widths and keyboards. Use the reader's language. Keep animations pausable. Use one coherent surface for linked views.
 
 Start a dbfox-ui fence at column zero. First line is one JSON object ({} is valid), then HTML fragments. Emit complete lines for progressive display. Default inline. Optional title labels the view and its tab, display "panel" adds a visible toolbar.
 
@@ -27,15 +29,42 @@ Start a dbfox-ui fence at column zero. First line is one JSON object ({} is vali
 
 ## Data
 
-Bind at the top level for rows, or use named sources together. Each has an independent current page and read action. Use the alias directly in computed, data-each or data-values. Show empty states. Each page contains up to 20 records. Clearly distinguish page calculations from whole-source totals.
+Bind at the top level for rows, or use named sources together. Each has independent controls. Use the alias directly in computed, data-each or data-values. Choose delivery for each source.
+
+- Default "delivery":"page" returns 20 rows per page for browsing. Never compute whole-source claims from a page.
+- "delivery":"complete" supplies the entire filtered or grouped result or fails visibly. Use for sequences and linked views. Keep inline results compact (4 MiB for columnar outputs and snapshots). For a single global metric on a columnar file use "fields":[] with measures.
+- "delivery":"sample","sampleSize":1000 draws a seeded reservoir from a columnar file after filtering and grouping. Label the sample and population. Use a complete upstream aggregate for exact claims. Prepare bins, downsampling and expensive calculations with SQL, DuckDB or Python when needed.
 
 ```json
-{"state":{"since":"2026-01-01"},"sources":{"series":{"file":"summary.parquet","fields":["day"],"measures":{"amount":{"op":"sum","field":"value"}},"filters":[{"field":"day","operator":"gte","bind":"since"}],"sort":[{"field":"day","direction":"asc"}]},"targets":{"file":"plan.arrow","fields":["day","target"]}}}
+{"state":{"since":"2026-01-01"},"sources":{"series":{"file":"summary.parquet","delivery":"complete","fields":["day"],"measures":{"amount":{"op":"sum","field":"value"}},"filters":[{"field":"day","operator":"gte","bind":"since"}],"sort":[{"field":"day","direction":"asc"}]},"targets":{"file":"plan.arrow","delivery":"complete","fields":["day","target"]}}}
 ```
 
 - Python, Polars or DuckDB can write Parquet or Arrow IPC file/stream (.parquet, .arrow, .ipc) at the project root. When measures are present, fields are grouping columns. Filter before grouping, sort after it. Operations sum, avg, min, max, count(field). Dates are ISO strings, decimals and unsafe integers arrive as strings. Preserve identifiers and exact values. Use number only for approximate display. Small relative UTF-8 JSON arrays of flat records (1 MiB) support projection only.
 - For a complete current-run query snapshot inspected and cited through submit_answer use {"source":1,"version":1,"fields":["label","value"]} with actual one-based citation and exact version. Select 1–12 distinct fields. Snapshots support filters and sort on selected columns. Operators equals, not_equals, gt, gte, lt, lte, contains, starts_with, ends_with. After the user reads a source, changing a bound scalar refreshes page one. Refresh does not rerun SQL. Use authorized tools or programs for new queries. Saved files cannot inherit conversation snapshot authority.
 
-## Open applications
+## Programmable expression
 
-Use dbfox-app for arbitrary JavaScript, animation, Canvas or WebGL. One JSON header line with title, optional state and the same bindings, then self-contained HTML with inline CSS/scripts. It runs on demand in an isolated workspace view. No network, frames, credentials or database APIs. Read JSON.parse(document.getElementById('dbfox-input').textContent) for {state,data}, where data.rows and named pages start empty. Render data as text. Page changes restart the app. Keep immediate interactions local. To propose updated declared parameters call window.dbfoxPreview.submit(JSON.stringify({key:value})) for user review (4000 characters maximum). Plain text feedback can go to the conversation draft. Saved bound apps use Markdown with references, standalone apps use HTML. Never rely on browser storage or embed privileged data.
+Use dbfox-app when standard JavaScript, pointer events, animation, SVG, Canvas, WebGL or richer charts help. Put "display":"inline" in the one-line JSON header for an illustration inside an answer. Omit display to offer an application for the workspace. Use self-contained HTML below it. Scripts run after delivery. Body height adapts inline, or specify height in pixels. Theme variables --ink, --muted, --accent, --surface and --line are provided.
+
+```dbfox-app
+{"display":"inline","title":"Direction","state":{"angle":35}}
+<label>Angle <input type="range" min="0" max="180"></label>
+<svg viewBox="-110 -110 220 120" style="width:100%;max-height:200px" aria-label="Unit vector">
+<path d="M-100 0A100 100 0 0 1 100 0Z" stroke="var(--line)" fill="none"/>
+<line x2="100" stroke="var(--accent)" stroke-width="3"/>
+</svg>
+<script>
+const slider = document.querySelector('input'), line = document.querySelector('line');
+slider.oninput = () => dbfox.setState({angle: Number(slider.value)});
+dbfox.onInput(({state}) => {
+  slider.value = state.angle;
+  line.setAttribute('transform', 'rotate(' + -state.angle + ')');
+});
+</script>
+```
+
+- Use arbitrary local JS state for simulation and drawing. Declare only parameters worth sharing, saving or binding to filters in header state. dbfox.setState(patch) updates declared keys together across chat and workspace. Keep keys stable across revisions. Don't put raw rows or secrets in parameters.
+- dbfox.input holds {state,data,sources}. dbfox.onInput(fn) runs immediately and on changes, returning an unsubscribe function. Initialize graphics once. Update existing elements when input changes. Don't issue unconditional requests or write state on every notification.
+- Use the same header bindings as dbfox-ui. For alias series, check sources.series.status (unloaded, loading, error, ready) before using data.series. Inspect delivery, total, returned, complete, version and page. Render untrusted text via textContent. After the first user read, bound filters refresh automatically. dbfox.page("series",2) and dbfox.refresh("series") operate only on a loaded alias. No arbitrary SQL, paths, network or host APIs.
+- Add "libraries":["vega"] to get offline vega and vegaLite. dbfox.chart("#plot",spec,rows) compiles a Vega-Lite spec and returns a Vega View. Layer, facet, concatenate, add selections, scales and transforms as useful. Use named data source "source" and view.data("source",rows).runAsync() to update. Use view.finalize() when replacing a view.
+- dbfox.ask(text) proposes a user-reviewed conversation draft. Use only when reasoning or revision is needed. Continue from the original block and current parameters, or edit the saved project source. Applications using bindings or dbfox APIs save as Markdown, with separate explicit launch on reopen. Plain self-contained HTML may be exported directly.

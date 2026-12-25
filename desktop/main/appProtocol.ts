@@ -10,6 +10,7 @@ export const CONTENT_SECURITY_POLICY = [
   "object-src 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",
+  "frame-src dbfox-view://frame",
   "script-src 'self' dlc-asset:",
   "script-src-attr 'none'",
   "style-src 'self' dlc-asset:",
@@ -23,6 +24,35 @@ export const CONTENT_SECURITY_POLICY = [
   "img-src 'self' data: https: blob: dlc-asset:",
   "font-src 'self' dlc-asset:",
 ].join("; ");
+
+// Only a fixed bootstrap is served. The opaque frame receives its own port,
+// never a renderer preload, a project path, or a reusable data capability.
+export function viewResponse(request: Request, parent: string): Response {
+  if (request.method !== "GET" || !/^dbfox-view:\/\/frame\/(app|vega)$/.test(request.url)) {
+    return new Response(null, { status: 404 });
+  }
+  const policy = [
+    "sandbox allow-scripts", "default-src 'none'", "connect-src 'none'", "base-uri 'none'",
+    "form-action 'none'", "frame-src 'none'", "object-src 'none'", "worker-src 'none'",
+    "frame-ancestors " + parent, "style-src 'unsafe-inline'", "img-src data: blob:",
+    "media-src data: blob:", "font-src data:",
+    "script-src 'unsafe-inline'" + (request.url.endsWith("/vega") ? " 'unsafe-eval'" : ""),
+  ];
+  return new Response(`<!doctype html><meta charset="utf-8"><script>
+    addEventListener("message", function init(event) {
+      if (event.source !== parent || event.ports.length !== 1 || typeof event.data !== "string") return;
+      removeEventListener("message", init);
+      const start = document.createElement("script");
+      start.textContent = event.data;
+      document.head.append(start);
+      window.startView(event.ports[0]);
+    });
+  </script>`, { headers: {
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+    "Content-Security-Policy": policy.join("; "), "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), usb=(), serial=(), payment=(), clipboard-read=(), clipboard-write=()",
+  } });
+}
 
 export const PACKAGED_RENDERER_URL = new URL(`${APP_SCHEME}://localhost/index.html`);
 

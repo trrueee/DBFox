@@ -2,17 +2,17 @@ import { useId, useEffect, useMemo, useRef, useState, type ReactNode } from "rea
 import { create } from "zustand";
 import { Button } from "../../components/ui";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { HtmlPreview } from "../../components/resources/HtmlPreview";
+import { LiveApp, type SourceInfo } from "./LiveApp";
 import { useConversationStore } from "../../stores/conversationStore";
 import { selectActiveConversationId, selectActiveWorkbench, useWorkspaceStore } from "../../stores/workspaceStore";
 import type { AssistantMessageItem, ConversationArtifact } from "../../types/conversation";
 import type { WorkspaceDockTab } from "../../types/workspace";
-import { bindCitedSnapshot } from "../conversation/workspace/inlineSnapshot";
+import { bindCitedSnapshot, PAGE_SIZE } from "../conversation/workspace/inlineSnapshot";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 import { downloadTextFile } from "../workspace/artifacts/artifactActions";
 import { compileTemplate, header, parameters, type Header, type State, type DataSpec, type Values } from "./template";
 import { readBlock, type Block } from "./fence";
-import { DataSource, type Page } from "./DataSource";
+import { DataSource, type DataControl, type ReadState } from "./DataSource";
 import { saveDocument } from "./workspace";
 import "./interactive.css";
 
@@ -62,18 +62,34 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   const [local, setLocal] = useState<State>(meta.state);
   const shared = useParameters(s => s.entries.get(identity)?.values);
   const values = item ? shared ?? meta.state : local;
-  const [running, setRunning] = useState(false);
+  const embedded = block.app && !!item && meta.display === "inline" && !dock && !block.streaming;
+  const [running, setRunning] = useState(dock || embedded);
+  const controls = useRef(new Map<string, DataControl>());
   const [source, setSource] = useState(false);
   const [error, setError] = useState("");
   const prefix = useId().replace(/[^A-Za-z0-9_-]/g, "");
-  const [pages, setPages] = useState<Record<string, Page | undefined>>({});
+  const [instance, setInstance] = useState(0);
+  const [pages, setPages] = useState<Record<string, ReadState | undefined>>({});
   const data: Record<string, Values[]> = {};
+  const sources: Record<string, SourceInfo> = {};
   const readers = !block.streaming && Object.entries(specs).map(([alias, spec]) => {
-    const page = pages[alias]?.query === JSON.stringify(parameters(spec, values)) ? pages[alias] : undefined;
+    const result = pages[alias];
+    const page = typeof result === "object" && result.query === JSON.stringify(parameters(spec, values)) ? result : undefined;
     data[alias] = page?.rows ?? [];
-    return <DataSource key={alias} alias={alias} spec={spec} page={page} binding={bindings[alias]} state={values}
+    const delivery = spec.delivery ?? "page";
+    sources[alias] = page ? { delivery, returned: page.rows.length, status: "ready", total: page.total, version: page.version ?? spec.version,
+      page: page.n, complete: page.rows.length === page.total, offset: delivery === "page" ? (page.n - 1) * PAGE_SIZE : undefined } : { delivery, status: typeof result === "string" ? result : result ? "loading" : "unloaded" };
+    return <DataSource key={alias} ref={control => {
+      if (control) controls.current.set(alias, control);
+      else controls.current.delete(alias);
+    }} alias={alias} spec={spec} page={page} binding={bindings[alias]} state={values}
       session={item?.session_id} project={project} generation={workspace?.generation}
-      publish={next => setPages(current => ({ ...current, [alias]: next }))} />;
+      publish={next => {
+        // A program can keep references to rows. Discard its heap on explicit
+        // withdrawal or a failed revalidation, not on routine filter changes.
+        if (block.app && (next === undefined || next === "error")) setInstance(id => id + 1);
+        setPages(current => ({ ...current, [alias]: next }));
+      }} />;
   });
   const [saved, setSaved] = useState("");
   const saving = useRef<AbortController | null>(null);
@@ -83,6 +99,7 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   }, [body, block.app]);
 
   function update(next: State) {
+    if (JSON.stringify(values) === JSON.stringify(next)) { setError(""); return; }
     if (!header.safeParse({ ...meta, state: next }).success) { setError("参数更新无效"); return; }
     setError("");
     if (!item) { setLocal(next); return; }
@@ -103,8 +120,8 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     workspace.openDockTab({ viewType: CORE_DOCK_VIEW_TYPES.interactive, sessionId: item.session_id,
       viewKey: "interactive:" + locator, stateKey: locator, title: meta.title, closeable: true });
   }
-  function application(input: object) {
-    const json = JSON.stringify({ state: values, data: input }).replaceAll("<", "\\u003c");
+  function application() {
+    const json = JSON.stringify({ state: values, data: {} }).replaceAll("<", "\\u003c");
     const seed = '<script id="dbfox-input" type="application/json">' + json + "</script>";
     const document = body.replace(/^\s*<!doctype html\s*>/i, "");
     return "<!--dbfox-offline-app-->\n<!doctype html>\n" + seed + "\n" + document;
@@ -114,13 +131,16 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
       const patch = JSON.parse(message);
       if (!patch || Array.isArray(patch) || typeof patch !== "object"
           || !Object.keys(patch).every(k => Object.hasOwn(meta.state, k))) throw Error();
-      update({ ...values, ...patch });
+      const base = item ? useParameters.getState().entries.get(identity)?.values ?? values : values;
+      update({ ...base, ...patch });
     } catch { setError("应用只能更新已声明的参数。"); }
   }
-  const standalone = block.app && !Object.keys(specs).length;
+  const standalone = block.app && !meta.libraries?.length && !Object.keys(specs).length &&
+    !Object.keys(meta.state).length && !meta.display && !/\bdbfox\b/.test(body);
+  const activeApp = block.app && running && !block.streaming;
   function documentText() {
     const spec = JSON.stringify({ ...meta, state: values });
-    return standalone ? application({}) : [block.app ? "```dbfox-app" : "```dbfox-ui", spec, body, "```"].join("\n");
+    return standalone ? application() : [block.app ? "```dbfox-app" : "```dbfox-ui", spec, body, "```"].join("\n");
   }
   async function saveToProject() {
     if (!project || !item || saving.current) return;
@@ -136,8 +156,8 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   }
   const tools = <>
     {!dock && item && <Button size="sm" variant="outline" onClick={expand}>
-      {block.app ? "在工作区运行" : "展开"}</Button>}
-    {block.app && workspace && <Button size="sm" variant="outline" onClick={() => { setPages({}); setRunning(!running); }}>{running ? "停止运行" : "运行应用"}</Button>}
+      {block.app && !embedded ? "在工作区运行" : "展开"}</Button>}
+    {block.app && (workspace || dock || embedded) && <Button size="sm" variant="outline" onClick={() => { setPages({}); setRunning(!running); }}>{running ? "停止运行" : "运行应用"}</Button>}
     {(!block.app || Object.keys(meta.state).length > 0) && <Button size="sm" variant="ghost" onClick={() => update(meta.state)}>重置</Button>}
     <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource(!source)}>
       {source ? "返回界面" : "源码"}</Button>
@@ -149,19 +169,14 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
       if (!downloadTextFile(standalone ? "app.html" : "view.md", documentText())) setSaved("无法下载，请复制源码。");
     }}>{standalone ? "下载 HTML" : "下载参数与源码"}</Button>
   </>;
-  if ((dock || running) && block.app) return <section className={dock ? "gui-app" : "gui-app gui-file-app"}>
-    <div className="gui-bar"><strong>{meta.title}</strong>{tools}</div>
-    {Object.keys(specs).length > 0 && <small>读取后会将所选字段的当前页提供给应用脚本，并重新运行应用。</small>}
-    {readers}
-    {error && <p role="alert">{error}</p>}
-    {source ? <pre>{block.raw}</pre> : <HtmlPreview name={meta.title} content={application(data)}
-      onParameters={Object.keys(meta.state).length ? applyParameters : undefined}
-      onAsk={item ? msg => ask(msg || "请继续修改应用") : undefined} />}
-  </section>;
+  const app = activeApp && <LiveApp key={instance} body={body} title={meta.title} inline={embedded} height={meta.height}
+    vega={!!meta.libraries?.includes("vega")} input={{ state: values, data, sources }}
+    patch={applyParameters} ask={item ? ask : undefined} read={(name, page) => controls.current.get(name)?.read(page)} />;
 
   let content: ReactNode;
   if (source) content = <pre>{block.raw}</pre>;
-  else if (block.app) content = <p>独立网页应用 · 运行后可执行页面脚本，只能读取你在工作区提供的数据页。</p>;
+  else if (block.app) content = block.streaming ? <p role="status">正在生成应用…</p> : !activeApp &&
+    <p>{embedded || dock ? "应用已停止" : "独立网页应用 · 运行后可执行页面脚本"}</p>;
   else try {
     if (!render) throw Error();
     content = render(values, data.rows ?? [], patch => update({ ...values, ...patch }),
@@ -169,19 +184,22 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   } catch {
     content = block.streaming ? <p>正在生成界面…</p> : <p role="alert">界面表达式或结构无效，可查看源码或重置参数。</p>;
   }
-  const inline = !dock && !block.app && meta.display !== "panel";
-  return <section className={dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui"} aria-label={meta.title}>
+  const inline = embedded || (!dock && !block.app && meta.display !== "panel");
+  const layout = dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui";
+  return <section className={layout + (activeApp && !embedded ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
     {inline ? !block.streaming && <details className="gui-actions">
       <summary aria-label={meta.title + "操作"}>•••</summary><div>{tools}</div>
     </details> : <header className="gui-bar"><strong>{meta.title}</strong>
       {block.streaming ? <small role="status">生成中…</small> : tools}</header>}
-    {!block.app && readers}
+    {activeApp && Object.keys(specs).length > 0 && <small>读取后会向应用脚本提供所选数据。清除会停止刷新，停止应用可释放页面。</small>}
+    {(!block.app || activeApp) && readers}
     {error && <p role="alert">{error}</p>}
-    <div className="gui-body" inert={block.streaming} aria-busy={block.streaming}>
+    {activeApp && <div className="gui-live-host" hidden={source}>{app}</div>}
+    {(!activeApp || source) && <div className="gui-body" inert={block.streaming} aria-busy={block.streaming}>
       <ErrorBoundary key={source ? "source" : "view"} fallback={<p role="alert">界面渲染失败，请查看源码。</p>}>
         {content}
       </ErrorBoundary>
-    </div>
+    </div>}
   </section>;
 }
 

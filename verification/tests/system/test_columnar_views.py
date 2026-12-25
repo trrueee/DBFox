@@ -37,3 +37,24 @@ def test_scoped_columnar_page(workspace, extension):
     request.path = "../outside.parquet"
     with pytest.raises(service.WorkspaceError):
         api.read_page(bound, request)
+
+def test_complete_series_filtered_summary_and_reservoir(workspace):
+    root, store, ref, service = workspace
+    api = importlib.import_module(service.__package__ + ".columnar")
+    path = root / "sequence.parquet"
+    pq.write_table(pa.table({"n": list(range(1200))}), path)
+    request = api.PageRequest(binding_generation=ref.version, path=path.name, page=1, page_size=20,
+                              fields=["n"], filters=[{"field": "n", "operator": "gte", "value": 100}],
+                              delivery="complete", sort=[{"field": "n", "direction": "desc"}])
+    bound = store.resolve(ref)
+    series = api.read_page(bound, request)
+    assert series.total == len(series.rows) == 1100
+    assert series.rows[-1] == {"n": 100}
+    sample = api.read_page(bound, request.model_copy(update={"delivery": "sample", "sample_size": 50}))
+    assert sample.total == 1100 and len(sample.rows) == 50
+    values = [row["n"] for row in sample.rows]
+    assert values == sorted(set(values), reverse=True) and min(values) >= 100
+    summary = api.PageRequest(binding_generation=ref.version, path=path.name, page=1, page_size=20,
+                              fields=[], filters=request.filters, delivery="complete",
+                              measures={"total": {"op": "sum", "field": "n"}})
+    assert api.read_page(bound, summary).rows == [{"total": sum(range(100, 1200))}]

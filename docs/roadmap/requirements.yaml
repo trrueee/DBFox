@@ -1469,6 +1469,9 @@ tasks:
     review_refs: []
     merge_refs: []
   - id: UI-05
+    # 2026-12-21 对话与工作区共用隔离应用、MessageChannel 和分用途数据供给。
+    # 见 docs/architecture/interactive-documents.md、desktop/src/features/generatedUi/__tests__/appInput.test.tsx
+    # 及 verification/tests/system/test_columnar_views.py。保留原任务验收状态。
     # 2026-12-20 内嵌布局、集合联动、Vega-Lite、列式分页和应用参数已接入。
     # 证据 desktop/src/features/generatedUi/__tests__/{composition,chart}.test.tsx
     # 及 verification/tests/system/test_columnar_views.py。未变更里程碑验收状态。

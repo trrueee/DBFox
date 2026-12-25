@@ -9,7 +9,7 @@ import {
   type NativeFileFilter,
   type PickFileOptions,
 } from "../shared/desktopContract";
-import { hasPackagedRendererOrigin, PACKAGED_RENDERER_URL, registerAppProtocol } from "./appProtocol";
+import { hasPackagedRendererOrigin, PACKAGED_RENDERER_URL, registerAppProtocol, viewResponse } from "./appProtocol";
 import { AppUpdateService, createAppUpdateService } from "./appUpdater";
 import { CrashRecoveryMarker } from "./crashRecovery";
 import { exportDiagnosticBundle } from "./diagnosticBundle";
@@ -51,6 +51,7 @@ const supervisor = new EngineSupervisor(
 const dlcAssetAuthority = new DlcAssetAuthority();
 
 protocol.registerSchemesAsPrivileged([
+  { scheme: "dbfox-view", privileges: { standard: true, secure: true } },
   { scheme: "dbfox-app", privileges: { standard: true, secure: true, supportFetchAPI: true } },
   { scheme: "dlc-asset", privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ]);
@@ -337,6 +338,9 @@ function createMainWindow(): BrowserWindow {
   window.on("maximize", publishWindowState);
   window.on("unmaximize", publishWindowState);
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  window.webContents.on("will-frame-navigate", event => {
+    if (!event.isMainFrame && !/^dbfox-view:\/\/frame\/(app|vega)$/.test(event.url)) event.preventDefault();
+  });
   window.webContents.on("will-navigate", (event, targetUrl) => {
     if (!isTrustedRendererUrl(targetUrl)) event.preventDefault();
   });
@@ -378,6 +382,7 @@ if (!primaryInstance) {
       currentVersion: app.getVersion(),
     });
     if (app.isPackaged) registerAppProtocol(protocol, join(app.getAppPath(), "dist"));
+    protocol.handle("dbfox-view", request => viewResponse(request, rendererOrigin));
     registerDlcAssetProtocol(protocol, dlcAssetAuthority);
     registerEngineIpc();
     registerNativeIpc();

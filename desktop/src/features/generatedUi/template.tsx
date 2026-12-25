@@ -14,10 +14,12 @@ const expression = z.string().min(1).max(4096);
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).refine(s =>
   !(s in Object.prototype) && !["datum", "event", "item", "rows", "i", "PI", "E", "Infinity", "NaN"].includes(s));
 const binding = z.strictObject({
+  delivery: z.enum(["page", "complete", "sample"]).optional(),
+  sampleSize: z.int().min(1).max(100000).optional(),
   source: z.int().positive().optional(),
   file: z.string().max(512).regex(/^(?:[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\/)*[\p{L}\p{N}_-][\p{L}\p{N}_. -]*\.(?:json|parquet|arrow|ipc)$/u).optional(),
   version: z.int().positive().optional(),
-  fields: z.array(z.string().min(1)).min(1).max(12).optional(),
+  fields: z.array(z.string().min(1)).max(12).optional(),
   filters: z.array(z.strictObject({ field: z.string(), bind: name,
     operator: z.enum(["equals", "not_equals", "gt", "gte", "lt", "lte", "contains", "starts_with", "ends_with"]) })).max(16).optional(),
   sort: z.array(z.strictObject({ field: z.string(), direction: z.enum(["asc", "desc"]) })).max(16).optional(),
@@ -26,6 +28,8 @@ const binding = z.strictObject({
 export type DataSpec = z.infer<typeof binding>;
 export const header = z.strictObject({
   title: z.string().trim().min(1).max(160).default("交互视图"),
+  height: z.int().min(80).max(1600).optional(),
+  libraries: z.array(z.literal("vega")).max(1).optional(),
   display: z.enum(["inline", "panel"]).optional(),
   state: z.record(name, variable).default({}),
   computed: z.record(name, z.union([expression, z.strictObject({
@@ -38,11 +42,12 @@ export const header = z.strictObject({
   const names = [...Object.keys(h.state), ...Object.keys(h.computed ?? {}), ...Object.keys(h.sources ?? {})];
   if (new Set(names).size !== names.length) return false;
   return [h, ...Object.values(h.sources ?? {})].every(b => {
-    if (!b.file && !b.source) return b === h && !b.fields && !b.version && !b.filters && !b.sort && !b.measures;
+    if (!b.file && !b.source) return b === h && !b.fields && !b.version && !b.filters && !b.sort && !b.measures && !b.delivery && !b.sampleSize;
     const file = b.file && !b.file.endsWith(".json");
     if (file && b.file?.includes("/")) return false;
+    if (b.delivery === "sample" ? !file || !b.sampleSize : b.sampleSize !== undefined) return false;
     const fields = b.fields;
-    return !!fields && !!b.source === !!b.version && !(b.file && b.source)
+    return !!fields && (fields.length > 0 || (file && Object.keys(b.measures ?? {}).length > 0)) && !!b.source === !!b.version && !(b.file && b.source)
       && new Set(fields).size === fields.length
       && (!b.measures || (file && Object.keys(b.measures).every(k => !fields.includes(k))))
       && (!b.filters || ((file || b.source) && b.filters.every(f => (fields.includes(f.field) || file) && scalar.safeParse(h.state[f.bind]).success)))

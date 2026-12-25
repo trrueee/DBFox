@@ -76,9 +76,9 @@ export async function readSnapshotFields(binding: ArtifactSnapshotBinding, field
 }
 
 export async function readSnapshotPage(binding: ArtifactSnapshotBinding, fields: readonly string[], signal: AbortSignal,
-  pageNumber: number, filters: DataFrameFilter[] = [], sort: DataFrameSort[] = []) {
+  pageNumber: number, filters: DataFrameFilter[] = [], sort: DataFrameSort[] = [], pageSize = PAGE_SIZE) {
   const { id, session, rowCount, columns } = binding;
-  const offset = (pageNumber - 1) * PAGE_SIZE;
+  const offset = (pageNumber - 1) * pageSize;
   if (!Number.isSafeInteger(pageNumber) || pageNumber < 1 || offset >= Math.max(1, rowCount)) throw Error("Invalid page");
   if (fields.length > 12 || fields.some(field => !columns.includes(field))) throw Error("Unavailable field");
   if ([...filters, ...sort].some(f => !fields.includes(f.field))) throw Error("Unbound field");
@@ -91,7 +91,7 @@ export async function readSnapshotPage(binding: ArtifactSnapshotBinding, fields:
     throw Error("Unavailable snapshot page");
   }
   const result = await agentApi.readArtifactRepresentation(id, DATAFRAME_REPRESENTATION_TYPE, {
-    operation: "page", parameters: { page: pageNumber, page_size: PAGE_SIZE, count_mode: filters.length ? "exact" : "none",
+    operation: "page", parameters: { page: pageNumber, page_size: pageSize, count_mode: filters.length ? "exact" : "none",
       ...(filters.length ? { filters } : {}), ...(sort.length ? { sort } : {}) },
   }, signal, session);
   signal.throwIfAborted();
@@ -101,9 +101,9 @@ export async function readSnapshotPage(binding: ArtifactSnapshotBinding, fields:
   if (total == null || !Number.isSafeInteger(total) || total < 0 || total > rowCount || offset > total) throw Error("Invalid count");
   if (frame.consistency !== "durable_snapshot" || frame.sourceVersion !== binding.sourceVersion
     || frame.sourceFingerprint !== binding.queryFingerprint || frame.originalObservedAt !== binding.capturedAt
-    || page.page !== pageNumber || page.page_size !== PAGE_SIZE || page.source_truncated || frame.warnings.length
+    || page.page !== pageNumber || page.page_size !== pageSize || page.source_truncated || frame.warnings.length
     || (page.row_count != null && page.row_count !== total)
-    || page.has_next_page !== (total > offset + PAGE_SIZE) || rows.length !== Math.min(total - offset, PAGE_SIZE)
+    || page.has_next_page !== (total > offset + pageSize) || rows.length !== Math.min(total - offset, pageSize)
     || page.fields.length !== columns.length || page.fields.some((f, i) => f.name !== columns[i])
     || new Set(page.fields.map(f => f.key)).size !== page.fields.length) throw Error("Invalid snapshot read");
   const visible = rows.map(row => Object.fromEntries(fields.map(field => [field, row[field]])));
