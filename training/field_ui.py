@@ -70,6 +70,7 @@ def inspect(outcome, output):
           refresh.injectIntoGlobalHook(window);
           window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>x=>x;
           window.__vite_plugin_react_preamble_installed__=true;
+          await import('/src/styles/tokens.css');
           await import('/src/index.css');
           const React=await import('/node_modules/.vite/deps/react.js');
           const DOM=await import('/node_modules/.vite/deps/react-dom_client.js');

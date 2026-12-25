@@ -71,6 +71,9 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   const embedded = block.app && !!item && meta.display === "inline" && !dock && !block.streaming;
   const [running, setRunning] = useState(dock || embedded);
   const controls = useRef(new Map<string, DataControl>());
+  const [baseline, setBaseline] = useState<State>();
+  const comparable = !block.app && !block.streaming && !Object.keys(specs).length &&
+    !!meta.computed && Object.keys(values).length > 0;
   const [source, setSource] = useState(false);
   const [error, setError] = useState("");
   const prefix = useId().replace(/[^A-Za-z0-9_-]/g, "");
@@ -106,6 +109,7 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     file_sha256: savedPath ? undefined : workspace?.sha256,
     ...(item ? {run_id: item.run_id, message_id: item.id, offset: block.offset, end: block.end} : {}),
     ...summarizeState(values),
+    ...(baseline ? { comparison: summarizeState(baseline) } : {}),
     sources: Object.entries(specs).slice(0, 12).map(([alias, spec]) => ({
       alias: alias.slice(0, 96), file: spec.file, citation: spec.source, database: spec.query?.database,
       fields: spec.fields?.map(f => f.slice(0, 96)), bindings: spec.query?.params.slice(0, 16).map(k => k.slice(0, 96)), ...sources[alias],
@@ -183,7 +187,15 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
       setSaved("未能确认保存结果，请检查项目目录。");
     } finally { saving.current = null; }
   }
+  const reference = useMemo(() => {
+    if (!baseline || !render) return null;
+    try {
+      return render(baseline, [], () => {}, undefined, meta.computed, prefix + "-base");
+    } catch { return <p role="alert">基准方案无法显示</p>; }
+  }, [baseline, render, meta.computed, prefix]);
   const tools = <>
+    {comparable && !source && !baseline &&
+      <Button size="sm" variant="outline" onClick={() => setBaseline(values)}>设为对比基准</Button>}
     {!dock && item && <Button size="sm" variant="outline" onClick={expand}>
       {block.app && !embedded ? "在工作区运行" : "展开"}</Button>}
     {block.app && (workspace || dock || embedded) && <Button size="sm" variant="outline" onClick={() => { setPages({}); setRunning(!running); }}>{running ? "停止运行" : "运行应用"}</Button>}
@@ -214,6 +226,12 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
       ? 'data-each 需要数组。顶层查询结果用 data-each="rows"，命名数据源用对应别名。'
       : "界面表达式或结构无效，可查看源码或重置参数。"}</p>;
   }
+  const pane = (!activeApp || source) && <div className="gui-body" inert={block.streaming} aria-busy={block.streaming}>
+    {baseline && !source && <strong>当前方案</strong>}
+    <ErrorBoundary key={source ? "source" : "view"} fallback={<p role="alert">界面渲染失败，请查看源码。</p>}>
+      {content}
+    </ErrorBoundary>
+  </div>;
   const inline = embedded || (!dock && !block.app && meta.display !== "panel");
   const layout = dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui";
   return <section ref={element} className={layout + (activeApp && !embedded ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
@@ -225,11 +243,24 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     {(!block.app || activeApp) && readers}
     {error && <p role="alert">{error}</p>}
     {activeApp && <div className="gui-live-host" hidden={source}>{app}</div>}
-    {(!activeApp || source) && <div className="gui-body" inert={block.streaming} aria-busy={block.streaming}>
-      <ErrorBoundary key={source ? "source" : "view"} fallback={<p role="alert">界面渲染失败，请查看源码。</p>}>
-        {content}
-      </ErrorBoundary>
+    {baseline && !source && <div className="gui-bar">
+      <strong>方案对比</strong>
+      <Button size="sm" variant="ghost" onClick={() => update(baseline)}>恢复基准值</Button>
+      {(item || workspace) && <Button size="sm" variant="ghost" onClick={() =>
+        ask("请复核两个方案的口径、单位和计算依据，说明差异对决策的影响。\n基准参数 " +
+          JSON.stringify(summarizeState(baseline)) + "\n当前参数 " + JSON.stringify(summarizeState(values)))
+      }>请 AI 复核方案</Button>}
+      <Button size="sm" variant="ghost" onClick={() => setBaseline(undefined)}>结束对比</Button>
     </div>}
+    {baseline && !source ? <div className="gui-compare">
+      <section aria-label="基准方案">
+        <strong>基准方案 · 只读</strong>
+        <fieldset disabled className="gui-body">
+          <ErrorBoundary fallback={<p role="alert">基准方案无法显示</p>}>{reference}</ErrorBoundary>
+        </fieldset>
+      </section>
+      {pane}
+    </div> : pane}
   </section>;
 }
 

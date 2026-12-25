@@ -18,6 +18,9 @@ def compute_root():
 def configure(env):
     root = compute_root()
     windows = os.name == "nt"
+    if windows:
+        # Pi decodes the child process pipes as UTF-8, independent of the Windows ANSI page.
+        env["PYTHONIOENCODING"] = "utf-8"
     scripts = root / ("Scripts" if windows else "bin")
     python = scripts / ("python.exe" if windows else "python")
     paths = [str(CLIENT), str(scripts)]

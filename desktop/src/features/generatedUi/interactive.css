@@ -110,3 +110,18 @@
 .gui-query { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .gui-query summary { cursor: pointer; }
 .gui-query pre { max-height: 16rem; overflow: auto; white-space: pre-wrap; }
+
+.gui-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
+  gap: var(--space-2);
+}
+.gui-compare > section {
+  min-width: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius-row);
+  background: var(--color-primary-soft);
+}
+.gui-compare fieldset.gui-body { margin: var(--space-3) 0 0; border: none; min-width: 0; padding: 0; }
+.gui-compare fieldset:disabled :disabled { cursor: default; }

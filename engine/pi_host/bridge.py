@@ -81,6 +81,22 @@ _GUIDANCE = (
 )
 
 
+def project_inventory(listing):
+    """Small orientation sample, never contents or an alternative authority for opening files."""
+    names = []
+    budget = 1024
+    for entry in sorted(listing.entries, key=lambda e: e.is_dir):
+        name = entry.name
+        if name.startswith(".") or not name.isprintable():
+            continue
+        label = name + ("/" if entry.is_dir else "")
+        size = len(label.encode("utf8")) + 3
+        if size <= budget:
+            names.append(label)
+            budget -= size
+    return {"names": names, "partial": listing.truncated or len(names) != len(listing.entries)}
+
+
 class PiHarness:
     def __init__(self, *, session_factory: Callable[[], Session], snapshot: RuntimeContributionSnapshot,
                  local_model: ManagedLocalModel | None, workbench_presentations: WorkbenchPresentationBroker | None):
@@ -246,6 +262,17 @@ class PiHarness:
         if project and os.name != "nt":
             shell_env.update({k: os.environ[k] for k in ("HOME", "LANG", "TMPDIR") if k in os.environ})
         compute = configure(shell_env) if project else None
+        inventory = None
+        if project:
+            root, = (ref for ref in refs if ref.kind == "dbfox.workspace.root")
+            resolver = next(r.resolver for r in self.snapshot.resource_resolvers if r.kind == root.kind)
+            try:
+                listing = resolver(root).list_directory()
+            except (ValueError, OSError, KeyError):
+                # A disconnected folder must not prevent work with the remaining resources.
+                pass
+            else:
+                inventory = project_inventory(listing)
         program_data = bool(compute and compute["dbfox_cli"] and
                             any(t.owner_id == "dbfox.data" and t.tool.name == "query_data" for t in self.snapshot.tools))
         if program_data:
@@ -261,7 +288,7 @@ class PiHarness:
             host.send({**target, "currentView": view_source, "profile": str(private_runtime_dir("pi").resolve()), "branchLeaf": leaf,
                        "thinkingLevel": thinking, "followUp": follow, "steer": updates,
                        "session": lease.session_id, "frames": len(frames), "legacy": legacy,
-                       "prompt": prompt, "resume": resume, "guidance": sections, "facts": product_context(context, compute),
+                       "prompt": prompt, "resume": resume, "guidance": sections, "facts": product_context(context, compute, inventory),
                        "programData": program_data, "background": background,
                        "remote": bool(remote), "office": feishu_cli.COMMANDS if office else None,
                        "document": remote["document"] if remote else None,
@@ -272,7 +299,7 @@ class PiHarness:
             channels = {}
             try:
                 self._events(host, lease, run_id, tools, scope, digest(sections), target["api"], target["model"],
-                             channels, shell_env, background_tools, office, remote)
+                             channels, shell_env, background_tools, office, remote, inventory)
             finally:
                 for channel in channels.values():
                     channel.close()
@@ -315,7 +342,7 @@ class PiHarness:
 
     def _events(self, host: Host, lease: SessionLease, run_id: str, tools: ToolMaterialization,
                 scope: str, prompt_hash: str, api: str, model: str, channels, shell_env, background_tools,
-                office, remote) -> None:
+                office, remote, inventory) -> None:
         """Consume SDK callbacks. Only Pi decides when to make a model request or execute a tool."""
         control = host.control
         turn_id = ""
@@ -495,7 +522,7 @@ class PiHarness:
                                           available_resource_kinds=kinds)
                 host.send({"steer": steers, "followUp": follow,
                            "active": [t.name for t in tools.tools],
-                           "facts": product_context(context, configure(shell_env) if shell_env else None),
+                           "facts": product_context(context, configure(shell_env) if shell_env else None, inventory),
                            "shellEnv": shell_env})
             elif steers or follow:
                 host.send({"steer": steers, "followUp": follow})

@@ -92,8 +92,11 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
         assert (project / "hello.txt").read_text() == "first\nsecond\n"
         python = sys.executable.replace("'", "''")
         yield "shell", "powershell", {
-            "command": f"""& '{python}' -c "from pathlib import Path; print(Path('hello.txt').read_text(),21*2)" """
+            "command": f"""Set-Content -LiteralPath sample.py -Value 'print("月结")'
+& '{python}' -c "from pathlib import Path; print(Path('hello.txt').read_text(),21*2,'月结')" """
         }
+        assert (project / "sample.py").read_text(encoding="utf-8-sig").strip() == 'print("月结")'
+        assert "月结" in results["shell"]
         assert "second" in results["shell"] and "42" in results["shell"]
         yield "script", "codemode", {
             "code": 'return await tools.powershell({command:"Add-Content -LiteralPath hello.txt -Value once; '
@@ -104,6 +107,8 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
         assert "succeeded" not in results["refuse"]
 
     steps = iter(plan())
+    (project / "月结政策.md").write_text("private-policy-body")
+    (project / ".env").write_text("sensitive")
     (project.parent / "outside.txt").write_text("outside-secret")
 
     class Boundary:
@@ -129,7 +134,7 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
         repo.promote_next_input(lease=lease)
     harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
     try:
-        with pi_provider(Boundary()):
+        with pi_provider(Boundary()) as requests:
             prompts = []
 
             def confirm(run_id, host, event):
@@ -142,6 +147,9 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
             with sessions.begin() as db:
                 run = db.get(AgentRun, admission.run_id)
                 assert run.status == "completed" and "refuse" in results, results
+            initial = json.dumps(requests[0]["input"], ensure_ascii=False)
+            assert "月结政策.md" in initial and "project_root_at_start" in initial
+            assert "private-policy-body" not in initial and '".env"' not in initial
             assert len(prompts) == 5
             assert "Add-Content" in prompts[3]
         assert not (project / "blocked.txt").exists()
@@ -215,6 +223,7 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench, 
                 task = db.get(ContinuingTask, key)
                 assert task.status == "completed" and task.notice == notice
             inputs = json.dumps(requests[2]["input"])
+            assert "project_root_at_start" not in inputs
             assert "Watch arrivals" in inputs and "arrival.csv" in inputs
             names = {t["name"] for t in requests[2]["tools"]}
             assert "continuing_work" in names

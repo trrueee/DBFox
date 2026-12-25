@@ -56,3 +56,21 @@ it("supports quoted field names in derived records and rejects unsafe keys", () 
     expect(screen.getByRole("alert")).toBeTruthy();
   }
 });
+
+it("pins an independent local scenario and restores it without changing the original defaults", () => {
+  const raw = `{"state":{"price":4},"computed":{"amount":"price*2"}}
+<input type="range" data-bind="price"><output data-text="amount"></output>`;
+  render(documentView(raw));
+  fireEvent.change(screen.getByRole("slider"), {target: {value:"6"}});
+  fireEvent.click(screen.getByText("设为对比基准"));
+  const [base, live] = screen.getAllByRole("slider");
+  expect(base.closest("fieldset")?.disabled).toBe(true);
+  fireEvent.change(live, {target:{value:"10"}});
+  expect(screen.getByText("12")).toBeTruthy();
+  expect(screen.getByText("20")).toBeTruthy();
+  fireEvent.click(screen.getByText("恢复基准值"));
+  expect(screen.getAllByText("12")).toHaveLength(2);
+  fireEvent.click(screen.getByText("结束对比"));
+  fireEvent.click(screen.getByText("重置"));
+  expect(screen.getByText("8")).toBeTruthy();
+});

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { InteractiveDocument } from "../InteractiveDocument";
 import { queryApplication } from "../workspace";
 import { currentWork, summarizeState, trackView } from "../workContext";
-import { useWorkspaceStore } from "../../../stores/workspaceStore";
+import { selectActiveWorkbench, useWorkspaceStore } from "../../../stores/workspaceStore";
 
 vi.mock("../workspace", () => ({ queryApplication: vi.fn() }));
 afterEach(() => { cleanup(); vi.useRealTimers(); });
@@ -79,6 +79,29 @@ it("follows the active project file after switching from an inline view", () => 
     releaseInline();
     file.remove();
     inline.remove();
+    useWorkspaceStore.setState(previous);
+  }
+});
+
+it("adds both scenarios to the active draft only after explicit review, excluding secret fields", () => {
+  const previous = useWorkspaceStore.getState();
+  try {
+    useWorkspaceStore.setState({ activeProjectId:"p", mainSurfaceByProject:{p:{kind:"conversation",conversationId:"s"}} });
+    useWorkspaceStore.getState().setDraftInput("已有草稿");
+    const raw = `{"state":{"rate":5,"token":"private"},"computed":{"amount":"rate*2"}}
+<input type="range" data-bind="rate"><output data-text="amount"></output>`;
+    render(<InteractiveDocument block={{raw, app:false, streaming:false, offset:0, end:raw.length}}
+      workspace={{projectId:"p",generation:"g",path:"report.md"}} />);
+    fireEvent.click(screen.getByText("设为对比基准"));
+    fireEvent.change(screen.getAllByRole("slider")[1], { target: { value:"8" } });
+    const draft = () => selectActiveWorkbench(useWorkspaceStore.getState()).draftInput;
+    expect(draft()).toBe("已有草稿");
+    fireEvent.click(screen.getByText("请 AI 复核方案"));
+    expect(draft()).toContain("已有草稿");
+    expect(draft()).toContain('"rate":5');
+    expect(draft()).toContain('"rate":8');
+    expect(draft()).not.toContain("private");
+  } finally {
     useWorkspaceStore.setState(previous);
   }
 });

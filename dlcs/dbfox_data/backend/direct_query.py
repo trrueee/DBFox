@@ -1,6 +1,7 @@
 """One-shot reads use the same validation and execution tools without publishing a Result."""
 from __future__ import annotations
 
+import re
 from uuid import uuid4
 
 from dbfox_dlc_api import (
@@ -36,7 +37,20 @@ class _Read:
 
     def bind(self, outcome):
         if not outcome.output.can_execute:
-            raise ToolInputError("SQL rejected: " + ", ".join(outcome.output.blocked_reasons))
+            output = outcome.output
+            reason = "SQL rejected: " + ", ".join(output.blocked_reasons)
+            if "select_star" in output.blocked_reasons:
+                reason += ". Name the projected columns explicitly, even with LIMIT."
+            if "schema_error" in output.blocked_reasons:
+                for message in output.messages:
+                    missing = re.fullmatch(
+                        r"EXPLAIN dry-run failed \(schema_error\): Unknown (column|table) ([\w.]{1,128})\.",
+                        message,
+                    )
+                    if missing and missing[2] in output.original_sql:
+                        reason += f". Unknown {missing[1]} {missing[2]}"
+                reason += ". Check table aliases and the columns projected by each subquery."
+            raise ToolInputError(reason)
         if outcome.output.requires_confirmation and self.approve is None:
             raise ToolInputError("Approval required. Use sql_validate then sql_execute_readonly.")
         ids = {}

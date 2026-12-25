@@ -155,3 +155,11 @@ def test_confirmed_alias_pages_with_ties(tmp_path):
     first = source.call("schema_search", queries=["实际收款"], limit_per_query=2)
     second = source.call("schema_search", queries=["实际收款"], cursor=first["continuations"][0]["cursor"])
     assert [h["table_name"] for h in first["candidates"] + second["candidates"]] == ["a0", "a1", "a2", "a3"]
+
+
+def test_preview_explains_unresolved_projection(tmp_path):
+    source = Catalog(tmp_path, "CREATE TABLE incoming(ref TEXT, fee INTEGER);", "incoming")
+    with pytest.raises(ToolInputError, match="Unknown column a.fee"):
+        source.call("query_data", sql="SELECT a.fee FROM (SELECT ref FROM incoming) a")
+    with pytest.raises(ToolInputError, match="explicitly"):
+        source.call("query_data", sql="SELECT * FROM incoming LIMIT 1")

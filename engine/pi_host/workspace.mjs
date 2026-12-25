@@ -8,6 +8,11 @@ import {
 // supplies the current project grant, a clean child environment and confirmation UI.
 export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,data}) {
   const shell = process.platform==="win32" ? createPowerShellToolDefinition : createBashToolDefinition;
+  // The native Windows shell sets console encoding only. Keep file writes and
+  // piped text in UTF-8 as well, without overriding explicit -Encoding options.
+  const commandPrefix = process.platform==="win32"
+    ? "$OutputEncoding = [Console]::OutputEncoding; $PSDefaultParameterValues['Set-Content:Encoding']='utf8'; $PSDefaultParameterValues['Out-File:Encoding']='utf8'"
+    : undefined;
   const tools=[];
   const factories=[createReadToolDefinition];
   if (project) factories.push(createLsToolDefinition,createFindToolDefinition,createGrepToolDefinition,
@@ -17,7 +22,7 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,
     const writing=factory===createWriteToolDefinition || factory===createEditToolDefinition;
     const command=factory===shell;
     const tool=factory(cwd,command ? {
-      exposeSessionEnvironment:false,
+      exposeSessionEnvironment:false, commandPrefix,
       spawnHook:spawn=>({...spawn,env:{...shellEnv}}),
     } : undefined);
     const parameters=command && data ? {...tool.parameters,properties:{
@@ -43,7 +48,7 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,
           signal?.throwIfAborted();
           const current=await projectPath(tool.name,path);
           if (JSON.stringify(current)!==JSON.stringify(grant)) throw Error("Project binding changed.");
-          const authorized=factory(cwd,{exposeSessionEnvironment:false,
+          const authorized=factory(cwd,{exposeSessionEnvironment:false, commandPrefix,
             spawnHook:spawn=>({...spawn,env:{...shellEnv,...reply.env}})});
           // Do not echo the command-scoped credential into the Pi transcript
           // if a program prints its inherited environment during diagnostics.

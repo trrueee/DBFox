@@ -12,6 +12,8 @@
 
 Vega Expression 解析表达式，检查语法树后交给 Vega Interpreter。状态可以是标量、扁平记录或由两者组成的数组。computed 按声明顺序求值，可过滤、映射、排序和聚合。未映射的记录保留引用，编辑按引用写回原集合，data-key 提供[稳定的 React 身份](https://react.dev/learn/rendering-lists)。多字段更新使用同一个状态快照，整体校验通过后才应用。重复展开和文字输出有渲染保护。不要把控件用于密码或其他秘密。
 
+在只使用本地参数与 computed 的声明式文档中，选择「设为对比基准」可以并排查看原方案和当前试算。基准只读，恢复基准值和重置到作者默认值是两个操作。对比只在本视图存续，另存时保存当前方案。对话可带上两组参数摘要。「请 AI 复核方案」会将问题和参数摘要加入当前对话草稿，仍由用户决定是否发送。数值与业务口径需要独立核对。数据绑定视图和 JavaScript 应用不复制数据和运行状态。
+
 [统计图](../../desktop/src/features/generatedUi/Chart.tsx) 从 figure 读取受限的 [Vega-Lite 编码](https://vega.github.io/vega-lite/docs/encoding.html)，按需加载编译器。模板只提供标记、字段通道和数据。宿主提供主题、禁用外部加载的 loader 和表达式解释器。数据变化通过 [Vega View](https://vega.github.io/vega/docs/api/view/) 原地更新，点击标记可回写指定字段。图表配置或主题改变时重建视图并释放旧实例。
 
 ## 数据与动作

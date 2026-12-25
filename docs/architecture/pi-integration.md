@@ -10,6 +10,12 @@
 
 本次取舍依据 [Pi 的设计和入口](https://github.com/earendil-works/pi/tree/main/packages/coding-agent)、[扩展机制](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md)、[SSH 示例](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/examples/extensions/ssh.ts)及本地锁定包。可在安装后从 `engine/pi_host/node_modules/@earendil-works/pi-coding-agent/` 核对以下实现。上游 main 可能已变化。
 
+## 项目文件和计算
+
+普通前台会话选定唯一项目目录时，运行起点随项目事实提供根目录名称样本 project_root_at_start。沿用 Workspace 授权和列表，排除点开头的名称，不读取内容，不递归，截断或省略时标记 partial。它可能随请求发送到所选模型。名称作为不可信数据，访问仍须按当前授权解析相对路径。后台唤醒和飞书请求不附加目录样本。采用小型概览帮助发现已有成果，参考 [Aider 的项目概览](https://aider.chat/docs/repomap.html)。
+
+Windows 下 Pi 命令使用 UTF-8 管道和 Python 标准流，Set-Content 和 Out-File 默认采用 UTF-8，可以显式选择其他编码。参考 [Windows PowerShell 字符编码](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1)。只读 SQL 预览与程序共用校验。SQLite 对缺表、缺列给出可在请求中匹配的简单名称，不返回原始异常。
+
 ## 本地持续任务
 
 在项目对话中说明目标、时间和何时通知。Pi 通过 `continuing_work` 提议计划。原请求成功后，从标题栏「持续任务」核对模型、项目资源、文本路径、时间及条件，再启用。调整会把任务标识带回原对话，替换计划需要再次确认。暂停会请求取消当前运行，停止会撤销调度。查看对话可处理追问、审批、证据和内联应用。

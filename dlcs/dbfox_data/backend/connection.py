@@ -6,6 +6,7 @@ from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import CancelledError
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
+import re
 import sqlite3
 import threading
 import time
@@ -198,6 +199,12 @@ class DataConnectionBoundary:
                 )
         except Exception as exc:
             reason = classify_dry_run_error(exc, dialect)
+            if dialect == "sqlite" and reason == "schema_error":
+                # Only point at simple identifiers already present in this statement.
+                # Never pass driver text, view internals or connection details through.
+                match = re.fullmatch(r"no such (column|table): ([\w.]{1,128})", str(exc))
+                if match and match[2] in sql:
+                    return DryRunResult(False, reason, f"Unknown {match[1]} {match[2]}.")
             return DryRunResult(
                 ok=False,
                 blocked_reason=reason,
