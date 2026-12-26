@@ -7,8 +7,18 @@ export type SourceInfo = { delivery: "sample" | "page" | "complete"; fingerprint
   total?: number; page?: number; complete?: boolean; offset?: number; returned?: number };
 type Input = { state: State; data: Record<string, Values[]>; sources: Record<string, SourceInfo> };
 type Props = { body: string; title: string; inline: boolean; height?: number; vega: boolean; input: Input;
-  patch: (message: string) => void; ask?: (text: string) => void;
+  patch: (message: string) => void; ask?: (text: string) => void; repair?: (text: string) => void;
   read: (alias: string, page?: number) => void };
+
+function diagnostic(code: unknown) {
+  switch (code) {
+    case "eval": return "应用尝试动态执行代码。请用事件监听和普通函数替代 eval 或 Function 构造器。";
+    case "syntax": return "应用脚本有语法错误，请检查括号、引号和脚本是否完整。";
+    case "reference": return "应用引用了未定义的变量，请检查名称和初始化顺序。";
+    case "missing": return "应用访问了空值，请检查页面元素是否存在、数据是否已加载。";
+    default: return "应用脚本运行失败，请检查源码。";
+  }
+}
 
 function theme() {
   const root = document.documentElement;
@@ -74,7 +84,7 @@ export function LiveApp(props: Props) {
       const {type, value} = event.data ?? {};
       if (type === "ready") setStatus(s => s === "正在启动…" || s === "尚未收到应用响应" ? "" : s);
       if (type === "height" && Number.isFinite(value)) setMeasured(Math.max(80, Math.min(Math.ceil(value), 850)));
-      if (type === "error") setStatus("应用脚本运行失败，请检查源码。");
+      if (type === "error") setStatus(diagnostic(value));
       if (type === "ask" && typeof value === "string" && value.trim() && value.length <= 4000) setFeedback(value);
       if (type === "patch" && typeof value === "string" && value.length <= 65536) current.current.patch(value);
       if (type === "read" && typeof value?.name === "string" &&
@@ -90,8 +100,11 @@ export function LiveApp(props: Props) {
       port1.postMessage({ type:"start", body:props.body, input:sent.current, fit: props.inline && !props.height, tokens:theme(), libraries:scripts });
     } catch { if (port.current === port1) setStatus("应用启动失败"); }
   }
-  return <div className="gui-live" style={props.inline ? {height:props.height ?? measured} : undefined}>
+  return <div className="gui-live">
     {status && <div className="gui-bar" role="status">{status}
+      {props.repair && status !== "正在启动…" && <Button size="sm" variant="outline"
+        onClick={() => props.repair?.("请修复当前应用，保留已有功能。运行提示为「" + status + "」")}>
+        将修复请求加入草稿</Button>}
       <Button size="sm" variant="ghost" onClick={() => {
         port.current?.close();
         port.current = null;
@@ -101,6 +114,7 @@ export function LiveApp(props: Props) {
         restart(n => n + 1);
       }}>重新运行</Button></div>}
     <iframe key={attempt} title={props.title} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      style={props.inline ? {height:props.height ?? measured, flex:"none"} : undefined}
       src={"dbfox-view://frame/" + (props.vega ? "vega" : "app")} onLoad={e => void connect(e.currentTarget)} />
     {feedback && <div className="gui-bar"><span>{feedback}</span>
       {feedback.trimStart().startsWith("{") && <Button size="sm" variant="ghost"

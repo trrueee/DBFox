@@ -2,6 +2,30 @@
 
 状态为当前。面向模型的语法和完整例子见 [Pi Skill](../../dlcs/dbfox_data/backend/commerce/skills/interactive-documents/SKILL.md)。
 
+## 用户如何选择和操作
+
+用户可以在回答中操作控件、在工作区继续探索，也可以把应用保存到项目。模型根据任务选择表达形式。用户的当前选择、数据库返回的数据和应用自己的临时状态有不同的保存范围。
+
+| 用户要做的事 | 建议表达 | 首次打开与继续操作 |
+|---|---|---|
+| 阅读解释、看公式或静态结论 | Markdown 与数学公式 | 无需启动应用 |
+| 试算、筛选、操作图形、对比方案 | `dbfox-ui` | 默认在正文中呈现。需要常驻标题栏时选 `panel` |
+| 边读边操作一个小型演示 | `dbfox-app` 加 `display: inline` | 完成交付后在对话中启动。菜单可以停止、查看源码或展开 |
+| 调查、多页联动、自定义图形 | `dbfox-app`，省略 display 或选 `panel` | 在消息中选择「在对话中运行」或「在工作区运行」。保存、修改、源码和下载归入「更多」 |
+| 复用项目中的应用文件 | 打开已保存的 Markdown | 手动运行。按当前项目权限重新读取数据 |
+
+### 从回答到下一次提问
+
+1. **交付**　[MarkdownContent](../../desktop/src/features/workspace/queryResult/MarkdownContent.tsx) 识别块边界，[fence](../../desktop/src/features/generatedUi/fence.ts) 检查围栏。[InteractiveDocument](../../desktop/src/features/generatedUi/InteractiveDocument.tsx) 解析头部并选择渲染方式。普通 HTML 代码块仅展示代码。
+2. **运行**　声明式界面由宿主解释。应用脚本进入独立沙箱。对话中的应用随内容调整高度，自动测量最多显示 850 像素，长内容在应用内部滚动。用户可以临时查看源码再返回，当前实例和选项不变。停止运行会销毁实例。
+3. **取数**　[DataSource](../../desktop/src/features/generatedUi/DataSource.tsx) 管理授权、版本和读取范围。运行应用不等于同意读取项目数据。汇总以实际覆盖范围为准，切换条件后不能沿用已失效的结果。
+4. **复用**　[workspace](../../desktop/src/features/generatedUi/workspace.ts) 负责项目保存和绑定访问。同一回答的两个位置共享已声明参数。任意 JavaScript 内部变量、DOM 选择和未声明的滑块值无法随视图迁移。有跨视图需求时用 `state`、`dbfox.setState` 和 `dbfox.onInput`。
+5. **协作**　[workContext](../../desktop/src/features/generatedUi/workContext.ts) 定位最近操作的视图。需要协作时，用户审阅草稿后发送。修复提示由宿主根据有限的错误类别生成，覆盖动态执行受阻、语法错误、未定义引用和空值访问等情况。提示给出排查方向，不能证明根因。异常原文、堆栈、返回行和脚本指定的任意错误消息不会作为诊断内容进入草稿。
+
+### 七月利润应用的实测边界
+
+[海湾生活项目](../quality/harbor.md)的应用采用自包含关账快照。浏览器复测将 DeepSeek 的原始应用块放进带前后文的 Markdown 消息，通过正式 React 组件、沙箱脚本和策略运行。测试桥替代 Electron 自定义协议。点击运行前没有 iframe。点击后验证费用证据、直播与直营切换、试算、亏损、重置、查看源码后返回和停止。另用两个历史失败版本分别复现动态执行和空值错误。未覆盖完整桌面交付、真实消息发送或重启恢复。业务数据仍需独立复算，应用可操作不代表口径正确。
+
 ## 表达和渲染
 
 沿用 Pi 原生消息、会话和桌面回答投影。普通回答继续使用 Markdown。双美元定界的公式和 math 代码块按需加载 KaTeX，以 MathML 呈现。单美元保留给金额。旧版 dbfox-ui-v1、dbfox-ui-v2 和已保存的 Visualization 成果继续使用原合同。
@@ -34,7 +58,7 @@ sample 限列式文件，在筛选和分组后通过 DuckDB 定种子的 reservo
 
 ## 程序化表达
 
-dbfox-app 的 display 设为 inline 时，完整交付的消息可在对话里直接运行。未指定时保留工作区入口。对话和工作区使用同一个 [LiveApp](../../desktop/src/features/generatedUi/LiveApp.tsx) 和[页面脚本](../../desktop/src/features/generatedUi/guest.js)。内嵌页可随内容调整高度或声明固定高度。宿主传递主题色。查看源码时隐藏应用，停止时关闭端口和页面。两个位置各自拥有 JavaScript 堆和数据读取范围，共享已声明的参数。展开时可恢复选择、时间范围和控件，未写入参数的私有状态只在原页面内保留。
+dbfox-app 的 display 设为 inline 时，完整交付的消息可在对话里直接运行。未指定时和 panel 一样，用户可选择在对话或工作区运行。对话和工作区使用同一个 [LiveApp](../../desktop/src/features/generatedUi/LiveApp.tsx) 和[页面脚本](../../desktop/src/features/generatedUi/guest.js)。内嵌页可随内容调整高度或声明固定高度。宿主传递主题色。查看源码时隐藏应用，停止时关闭端口和页面。两个位置各自拥有 JavaScript 堆和数据读取范围，共享已声明的参数。展开时可恢复选择、时间范围和控件，未写入参数的私有状态只在原页面内保留。
 
 Electron 为 dbfox-view://frame 提供[固定启动页](../../desktop/main/appProtocol.ts)。主窗口限制子框架地址，页面和响应均使用 sandbox allow-scripts，保留不透明源，禁止表单、嵌套框架和外部资源。主窗口的脚本策略不变。仅选择 libraries 中的 vega 时，隔离页允许 Vega 编译所需的动态求值，按需接收随客户端安装的 Vega 和 Vega-Lite。这样可以使用[图层、分面和多视图组合](https://vega.github.io/vega-lite/docs/composition.html)。主窗口中的声明式图表仍走受限编码和解释器。
 

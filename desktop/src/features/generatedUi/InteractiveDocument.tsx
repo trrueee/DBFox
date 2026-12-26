@@ -1,6 +1,6 @@
 import { useId, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { create } from "zustand";
-import { Button } from "../../components/ui";
+import { Button, Popover, PopoverContent, PopoverTrigger } from "../../components/ui";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { LiveApp, type SourceInfo } from "./LiveApp";
 import { useConversationStore } from "../../stores/conversationStore";
@@ -68,13 +68,15 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   const [local, setLocal] = useState<State>(meta.state);
   const shared = useParameters(s => s.entries.get(identity)?.values);
   const values = item ? shared ?? meta.state : local;
-  const embedded = block.app && !!item && meta.display === "inline" && !dock && !block.streaming;
-  const [running, setRunning] = useState(dock || embedded);
+  const chatApp = block.app && !!item && !dock && !block.streaming;
+  const embedded = chatApp && meta.display === "inline";
+  const [running, setRunning] = useState(!!dock || embedded);
   const controls = useRef(new Map<string, DataControl>());
   const [baseline, setBaseline] = useState<State>();
   const comparable = !block.app && !block.streaming && !Object.keys(specs).length &&
     !!meta.computed && Object.keys(values).length > 0;
   const [source, setSource] = useState(false);
+  const [more, setMore] = useState(false);
   const [error, setError] = useState("");
   const prefix = useId().replace(/[^A-Za-z0-9_-]/g, "");
   const [instance, setInstance] = useState(0);
@@ -193,30 +195,50 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
       return render(baseline, [], () => {}, undefined, meta.computed, prefix + "-base");
     } catch { return <p role="alert">基准方案无法显示</p>; }
   }, [baseline, render, meta.computed, prefix]);
-  const tools = <>
+  function requestChange(text: string) {
+    const file = savedPath || workspace?.path;
+    ask(file ? text + "\n项目文件 " + file : text);
+  }
+  const primary = <>
     {comparable && !source && !baseline &&
       <Button size="sm" variant="outline" onClick={() => setBaseline(values)}>设为对比基准</Button>}
+    {block.app && (workspace || dock || chatApp) && <Button size="sm" variant="outline" onClick={() => {
+      setPages({});
+      setSource(false);
+      setRunning(!running);
+    }}>{running ? "停止运行" : chatApp ? "在对话中运行" : "运行应用"}</Button>}
     {!dock && item && <Button size="sm" variant="outline" onClick={expand}>
-      {block.app && !embedded ? "在工作区运行" : "展开"}</Button>}
-    {block.app && (workspace || dock || embedded) && <Button size="sm" variant="outline" onClick={() => { setPages({}); setRunning(!running); }}>{running ? "停止运行" : "运行应用"}</Button>}
+      {block.app ? "在工作区运行" : "展开"}</Button>}
     {(!block.app || Object.keys(meta.state).length > 0) && <Button size="sm" variant="ghost" onClick={() => update(meta.state)}>重置</Button>}
-    <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource(!source)}>
-      {source ? "返回界面" : "源码"}</Button>
+  </>;
+  const toggleSource = <Button size="sm" variant="ghost" aria-pressed={source} onClick={() => setSource(!source)}>
+    {source ? "返回界面" : "源码"}</Button>;
+  const secondary = <>
     {project && (item || workspace) && <Button size="sm" variant="ghost" onClick={saveToProject}>另存到项目</Button>}
-    {(item || workspace) && <Button size="sm" variant="ghost" onClick={() => ask("请继续修改此界面" + (savedPath || workspace?.path ? "，项目文件 " + (savedPath || workspace?.path) : ""))}>继续修改</Button>}
-    {saved && <span role="status">{saved}</span>}
+    {(item || workspace) && <Button size="sm" variant="ghost" onClick={() => requestChange("请继续修改此界面")}>继续修改</Button>}
     <Button size="sm" variant="ghost" onClick={() => {
       if (!downloadTextFile(standalone ? "app.html" : "view.md", documentText())) setSaved("无法下载，请复制源码。");
     }}>{standalone ? "下载 HTML" : "下载参数与源码"}</Button>
   </>;
-  const app = activeApp && <LiveApp key={instance} body={body} title={meta.title} inline={embedded} height={meta.height}
+  const tools = chatApp && !embedded ? <>
+    {primary}
+    {source && toggleSource}
+    <Popover open={more} onOpenChange={setMore}>
+      <PopoverTrigger asChild><Button size="sm" variant="ghost" aria-label={meta.title + "更多操作"}>更多</Button></PopoverTrigger>
+      <PopoverContent align="end" className="gui-more" aria-label="应用操作" onClick={event => {
+        if (event.target instanceof Element && event.target.closest("button")) setMore(false);
+      }}>{!source && toggleSource}{secondary}</PopoverContent>
+    </Popover>
+  </> : <>{primary}{toggleSource}{secondary}</>;
+  const app = activeApp && <LiveApp key={instance} body={body} title={meta.title} inline={chatApp} height={meta.height}
+    repair={item || workspace ? requestChange : undefined}
     vega={!!meta.libraries?.includes("vega")} input={{ state: values, data, sources }}
     patch={applyParameters} ask={item || workspace ? ask : undefined} read={(name, page) => controls.current.get(name)?.read(page)} />;
 
   let content: ReactNode;
   if (source) content = <pre>{block.raw}</pre>;
   else if (block.app) content = block.streaming ? <p role="status">正在生成应用…</p> : !activeApp &&
-    <p>{embedded || dock ? "应用已停止" : "独立网页应用 · 运行后可执行页面脚本"}</p>;
+    <p>{embedded || dock ? "应用已停止" : "运行后将执行页面脚本。读取项目数据需要单独授权。"}</p>;
   else try {
     if (!render) throw Error();
     content = render(values, data.rows ?? [], patch => update({ ...values, ...patch }),
@@ -236,11 +258,16 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   </div>;
   const inline = embedded || (!dock && !block.app && meta.display !== "panel");
   const layout = dock ? "gui gui-dock" : inline ? "gui gui-inline" : "gui";
-  return <section ref={element} className={layout + (activeApp && !embedded ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
+  return <section ref={element} className={layout + (activeApp && !chatApp ? dock ? " gui-app" : " gui-app gui-file-app" : "")} aria-label={meta.title}>
     {inline ? !block.streaming && <details className="gui-actions">
-      <summary aria-label={meta.title + "操作"}>•••</summary><div>{tools}</div>
+      <summary aria-label={meta.title + "操作"}>•••</summary><div onClick={event => {
+        if (event.target instanceof Element && event.target.closest("button")) {
+          event.currentTarget.closest("details")?.removeAttribute("open");
+        }
+      }}>{tools}</div>
     </details> : <header className="gui-bar"><strong>{meta.title}</strong>
       {block.streaming ? <small role="status">生成中…</small> : tools}</header>}
+    {saved && <div className="gui-bar" role="status">{saved}</div>}
     {activeApp && Object.keys(specs).length > 0 && <small>读取后会向应用脚本提供所选数据。清除会停止刷新，停止应用可释放页面。</small>}
     {(!block.app || activeApp) && readers}
     {error && <p role="alert">{error}</p>}

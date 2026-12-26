@@ -46,7 +46,7 @@ Put literal arrays in state. To recalculate an array as parameters change, use a
 
 ## Programmable expression
 
-Use dbfox-app when standard JavaScript, pointer events, animation, SVG, Canvas, WebGL or richer charts help. Put "display":"inline" in the one-line JSON header for an illustration inside an answer. Omit display to offer an application for the workspace. Use self-contained HTML below it. Scripts run after delivery. Body height adapts inline, or specify height in pixels. Theme variables --ink, --muted, --accent, --surface and --line are provided.
+Use dbfox-app when standard JavaScript, pointer events, animation, SVG, Canvas, WebGL or richer charts help. Put "display":"inline" in the one-line JSON header for an illustration inside an answer. For larger applications omit display so the user can choose to run in chat or in the workspace. Keep the dbfox-app fence even for standalone HTML. Allow narrow chat widths, keep amounts readable, and derive labels and charts from the same calculations. Use self-contained HTML below it. Scripts run after delivery. Body height adapts inline, or specify height in pixels. Theme variables --ink, --muted, --accent, --surface and --line are provided.
 
 ```dbfox-app
 {"display":"inline","title":"Direction","state":{"angle":35}}
@@ -65,6 +65,7 @@ dbfox.onInput(({state}) => {
 </script>
 ```
 
+- Write ordinary JavaScript event handlers and render functions. The default sandbox blocks eval and Function constructors. Attributes such as data-if and data-bind have no built-in behavior in dbfox-app. Update element.hidden, textContent and control values directly when state changes.
 - Use arbitrary local JS state for simulation and drawing. Declare only parameters worth sharing, saving or binding to filters in header state. dbfox.setState(patch) updates declared keys together across chat and workspace. Keep keys stable across revisions. Don't put raw rows or secrets in parameters.
 - dbfox.input holds {state,data,sources}. dbfox.onInput(fn) runs immediately and on changes, returning an unsubscribe function. Initialize graphics once. Update existing elements when input changes. Don't issue unconditional requests or write state on every notification.
 - Use the same header bindings as dbfox-ui. For alias series, check sources.series.status (unloaded, review, loading, error, ready) before using data.series. Inspect delivery, total, returned, complete, version and page. Render untrusted text via textContent. After the first user read, bound filters refresh automatically. dbfox.page("series",2) and dbfox.refresh("series") operate only on a loaded alias. No arbitrary SQL, paths, network or host APIs.

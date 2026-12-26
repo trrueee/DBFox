@@ -4,15 +4,28 @@ window.startView = function startView(port) {
   let input;
   let seed;
   const send = (type, value) => port.postMessage({ type, value });
-  const problem = () => send("error", "应用脚本运行失败，请检查源码或重新运行。");
-  window.addEventListener("error", problem);
-  window.addEventListener("unhandledrejection", problem);
+  // Keep exception messages, source URLs and data inside the sandbox.
+  function problem(error) {
+    let code = "script";
+    try {
+      if (error instanceof EvalError) code = "eval";
+      else if (error instanceof SyntaxError) code = "syntax";
+      else if (error instanceof ReferenceError) code = "reference";
+      else if (error instanceof TypeError && /\b(null|undefined)\b/.test(error.message)) code = "missing";
+    } catch { /* Application code can throw arbitrary objects. */ }
+    send("error", code);
+  }
+  window.addEventListener("error", event => problem(event.error));
+  window.addEventListener("unhandledrejection", event => problem(event.reason));
+  window.addEventListener("securitypolicyviolation", event => {
+    if (event.blockedURI === "eval" && event.effectiveDirective === "script-src") send("error", "eval");
+  });
 
   function receive(next) {
     input = next;
     if (!seed.textContent) seed.textContent = JSON.stringify({state:input.state, data:input.data});
     for (const fn of listeners) {
-      try { fn(input); } catch { problem(); }
+      try { fn(input); } catch (error) { problem(error); }
     }
   }
   function theme(tokens) {

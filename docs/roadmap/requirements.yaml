@@ -1575,6 +1575,8 @@ tasks:
     # 及 verification/tests/system/test_columnar_views.py。未变更里程碑验收状态。
     milestone: M03
     title: "交付受控控件与交互路由"
+    # 2026-12-26 对话内按需运行和脚本故障草稿。见 docs/architecture/interactive-documents.md
+    # 及 desktop/src/features/generatedUi/__tests__/appInput.test.tsx。保留原任务验收状态。
     # 2026-12-20 已实现交互文档增量。见 docs/architecture/interactive-documents.md、
     # desktop/src/features/generatedUi/__tests__/interactive.test.tsx 和 verification/tests/system/test_interactive_documents.py。
     # 本次仅检查新增路径，未变更原任务验收状态。

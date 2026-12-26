@@ -1,10 +1,53 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InteractiveDocument } from "../InteractiveDocument";
+import { LiveApp } from "../LiveApp";
+import type { AssistantMessageItem } from "../../../types/conversation";
 import { readColumnarPage } from "../workspace";
 
 vi.mock("../workspace", () => ({ readColumnarPage: vi.fn() }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("opens a delivered panel inside the answer only on request and releases it on stop", () => {
+  const raw = '{"display":"panel","title":"七月调查"}\n<main>app</main>';
+  const item: AssistantMessageItem = {
+    id:"answer", session_id:"s", run_id:"r", revision:1, sequence:1, type:"message",
+    status:"completed", created_at:"2026-12-26T00:00:00Z", payload:{
+      role:"assistant", phase:"final_answer", completion_disposition:"complete", limitation_codes:[],
+      content:raw, artifact_refs:[], evidence:[],
+    },
+  };
+  const block = {app:true,offset:0,end:raw.length,streaming:false,raw};
+  const view = render(<InteractiveDocument item={item} block={block}/>);
+  expect(view.container.querySelector("iframe")).toBeNull();
+  expect(screen.getByText("在工作区运行")).toBeTruthy();
+  fireEvent.click(screen.getByText("在对话中运行"));
+  expect(screen.getByTitle("七月调查").getAttribute("sandbox")).toBe("allow-scripts");
+  fireEvent.click(screen.getByText("停止运行"));
+  expect(view.container.querySelector("iframe")).toBeNull();
+  view.rerender(<InteractiveDocument item={item} block={{...block,raw:raw.replace("panel","inline")}}/>);
+  expect(screen.getByTitle("七月调查")).toBeTruthy();
+});
+
+it("offers a reviewed repair draft without reflecting messages from the guest", () => {
+  const repair = vi.fn();
+  const port = {postMessage:vi.fn(), close:vi.fn(), onmessage:vi.fn<(event:{data:unknown})=>void>()};
+  vi.stubGlobal("MessageChannel", class { port1 = port; port2 = {}; });
+  render(<LiveApp body="" title="调查" inline vega={false} input={{state:{},data:{},sources:{}}}
+    read={vi.fn()} patch={vi.fn()} repair={repair}/>);
+  const frame = screen.getByTitle("调查") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  const send = (type:string, value:string) => act(() => port.onmessage({data:{type,value}}));
+  send("error","untrusted private message");
+  expect(screen.getByRole("status").textContent).not.toContain("private");
+  send("error","missing");
+  send("ready","");
+  expect(repair).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("将修复请求加入草稿"));
+  expect(repair).toHaveBeenCalledWith(expect.stringContaining("页面元素"));
+  expect(screen.getByTitle("调查")).toBe(frame);
+});
 
 it("keeps one sandbox and sends only changed sources across the live channel", async () => {
   const send = vi.fn(), close = vi.fn();

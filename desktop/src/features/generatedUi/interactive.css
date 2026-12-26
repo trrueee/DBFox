@@ -89,6 +89,14 @@
   border-radius: var(--radius-row);
   background: var(--surface-raised);
 }
+.dbfox-popover-content.gui-more {
+  display: grid;
+  min-width: 0;
+  max-height: var(--radix-popover-content-available-height);
+  overflow: auto;
+  padding: var(--space-2);
+}
+.gui-more button { justify-content: flex-start; }
 .gui-chart, .gui-chart > div { min-width: 0; width: 100%; }
 .gui-chart figcaption { color: var(--color-text-secondary); font-size: var(--ui-font-caption); }
 .gui-chart > div > svg { display: block; }
