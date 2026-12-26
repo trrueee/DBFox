@@ -12,6 +12,7 @@ from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic_core import PydanticCustomError
 from sqlalchemy import select
 
 from engine.agent.repositories.resource_intent import ConversationResourceIntentRepository
@@ -70,10 +71,11 @@ class Plan(BaseModel):
             raise ValueError("Invalid file")
         if self.watch_files and not self.files:
             raise ValueError("File watch needs explicit text sources")
-        if sum((self.check is not None, self.folder is not None, self.watch_files)) > 1:
+        conditions = sum((self.check is not None, self.folder is not None, self.watch_files))
+        if self.repeat == "once" and conditions:
+            raise PydanticCustomError("once_polling", "Polling requires a repeat cadence")
+        if conditions > 1:
             raise ValueError("Choose one condition")
-        if self.repeat == "once" and (self.check or self.folder is not None or self.watch_files):
-            raise ValueError("Polling requires a repeat cadence")
         if self.start and self.until and self.start.timestamp() >= self.until.timestamp():
             raise ValueError("Invalid time range")
         return self
@@ -605,7 +607,10 @@ class Scheduler:
                 }
                 origin_input = db.get(AgentSessionInput, origin.input_id)
                 work = load_object(origin_input.workspace_context_json).get("current_work")
-                content = "持续任务 · " + plan.goal
+                content = (
+                    "持续任务本次已触发。现在执行已批准的工作，原计划中的等待时间已过。"
+                    "请根据本次实际结果答复。答复仅留在原对话。若发现符合通知条件的重要事项，需用 continuing_work 的 report 动作提交不含敏感信息的 summary 才能发送发现摘要。\n原计划目标\n" + plan.goal
+                )
                 admission = SessionRepository(db).admit(
                     session_id=task.session_id,
                     resource_refs=resource_refs_for_run(db, origin),

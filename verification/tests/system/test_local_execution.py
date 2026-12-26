@@ -172,10 +172,14 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench, 
     service = Scheduler(sessions, Mock(), snapshot)
     harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
     steps = iter([
+        ("conflict", {"action": "propose", "plan": {
+            "goal": "review arrivals", "folder": "", "repeat": "once", "delay_minutes": 1,
+        }}),
         ("proposal", {"action": "propose", "plan": {
             "goal": "review arrivals", "folder": "", "repeat": "daily", "notify": notify, "delay_minutes": 1,
         }}),
         None,
+        ("missing-path", {"action": "read"}),
         ("notice", {"action": "finish", **({"summary": summary} if summary else {})}),
         None,
     ])
@@ -222,10 +226,13 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench, 
             with sessions() as db:
                 task = db.get(ContinuingTask, key)
                 assert task.status == "completed" and task.notice == notice
-            inputs = json.dumps(requests[2]["input"])
+            assert "Omit folder" in json.dumps(requests[1]["input"])
+            inputs = json.dumps(requests[3]["input"], ensure_ascii=False)
+            assert "等待时间已过" in inputs
+            assert "exact relative path" in json.dumps(requests[4]["input"])
             assert "project_root_at_start" not in inputs
             assert "Watch arrivals" in inputs and "arrival.csv" in inputs
-            names = {t["name"] for t in requests[2]["tools"]}
+            names = {t["name"] for t in requests[3]["tools"]}
             assert "continuing_work" in names
             assert names.isdisjoint({"powershell", "bash", "edit", "write", "ls", "find", "grep"})
     finally:

@@ -22,6 +22,8 @@ Windows 下 Pi 命令使用 UTF-8 管道和 Python 标准流，Set-Content 和 O
 
 [Sidecar 调度器](../../engine/continuing.py) 把任务与原会话绑定。支持指定时间、延迟、分钟间隔和本机日、周、月历。月末短月取最后一天，之后恢复原始日号。参考 [APScheduler 的漏触发合并](https://apscheduler.readthedocs.io/en/3.x/userguide.html#missed-job-executions-and-coalescing)，错过多期只补一次。同会话忙时等待。条件检查在写事务外进行，随后用 [SQLite 写事务](https://www.sqlite.org/lang_transaction.html) 核对版本，将 `SessionRepository.admit` 和运行标识一起提交。重启后按原运行结算，中断时提示人工重试。只读探测可能重做。截止时间限制新触发，已经启动的运行可单独暂停。
 
+单次任务可通过 files 授权读取列明的文本。目录、文本变动和 SQL 轮询需要重复计划。唤醒输入明确本次已触发，原计划的延时只用于调度。后台 read 需指明已批准的相对路径。答复保留在会话中，重要发现通过 report 和 summary 提交通知，正常结束不自动转发答复全文。
+
 目录监听比较直接子文件名称，文本监听比较指定文件哈希。首次成功检查只建基线，轮询之间的瞬时变化可能遗漏。SQL 通过数据 DLC 的 `query.application` 校验并只读执行，返回单行单列 `ready`，值为 1 时启动 Pi，0 时继续等待。持续为真会每期触发。敏感检查单独展示校验后的语句，确认仅覆盖该计划、资源版本及固定查询，暂停清除该授权。
 
 选择重要发现时，一次性任务与重复任务正常结束均静默。显式报告、附带通知摘要的完成、暂停求助和执行中断仍会提醒。选择每次通知会同时提醒正常完成。

@@ -10,7 +10,7 @@ import type { WorkspaceDockTab } from "../../types/workspace";
 import { bindCitedSnapshot, PAGE_SIZE } from "../conversation/workspace/inlineSnapshot";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 import { downloadTextFile } from "../workspace/artifacts/artifactActions";
-import { CollectionBindingError, compileTemplate, header, inputKey, type Header, type State, type DataSpec, type Values } from "./template";
+import { CollectionBindingError, NumericBindingError, compileTemplate, header, inputKey, type Header, type State, type DataSpec, type Values } from "./template";
 import { readBlock, type Block } from "./fence";
 import { DataSource, type DataControl, type ReadState } from "./DataSource";
 import { saveDocument } from "./workspace";
@@ -224,7 +224,9 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   } catch (cause) {
     content = block.streaming ? <p>正在生成界面…</p> : <p role="alert">{cause instanceof CollectionBindingError
       ? 'data-each 需要数组。顶层查询结果用 data-each="rows"，命名数据源用对应别名。'
-      : "界面表达式或结构无效，可查看源码或重置参数。"}</p>;
+      : cause instanceof NumericBindingError
+        ? "format 或 fixed 未得到有限数值，请检查字段、变量名和除数。"
+        : "界面表达式或结构无效，可查看源码或重置参数。"}</p>;
   }
   const pane = (!activeApp || source) && <div className="gui-body" inert={block.streaming} aria-busy={block.streaming}>
     {baseline && !source && <strong>当前方案</strong>}

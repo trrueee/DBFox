@@ -15,10 +15,11 @@ import os
 from threading import Event
 from typing import Any
 
-from engine.agent.artifact import Artifact
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from engine.agent.artifact import Artifact
 from engine.agent.completion import CompletionKind
 from engine.agent.context import ContextAssembler
 from engine.agent.control import LeaseAwareRunControl, RunCancellationRequested, RunControlError, RunLeaseLost
@@ -401,8 +402,15 @@ class PiHarness:
                         answer_data = continuing.manage(db, run_id, event["args"], self.snapshot)
                         db.commit()
                     host.send({"result":answer_data})
-                except (ValueError, KeyError, TypeError, OverflowError, DlcOperationError):
-                    host.send({"error":"Invalid task, timing, resource scope or state. Check the task list and parameters."})
+                except (ValueError, KeyError, TypeError, OverflowError, DlcOperationError) as exc:
+                    message = "Invalid task, timing, resource scope or state. Check the task list and parameters."
+                    if isinstance(exc, ValidationError) and any(
+                        item["type"] == "once_polling"
+                        for item in exc.errors(include_context=False, include_input=False)
+                    ):
+                        message = ("One-time tasks cannot poll. Omit folder, watch_files and check. "
+                                   "Use files alone to authorize specific text paths. Keep the requested schedule.")
+                    host.send({"error": message})
                 continue
             if background_tools is not None:
                 if kind in {"project_path","data_open","confirm"} or (kind == "invoke" and event["name"] not in background_tools):

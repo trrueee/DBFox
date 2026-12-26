@@ -82,12 +82,20 @@ export function parameters(spec: DataSpec, state: State) {
 
 type Node = DefaultTreeAdapterMap["childNode"];
 type Ast = ReturnType<typeof parseExpression>;
+export class NumericBindingError extends Error {}
+
+function finiteNumber(value: unknown) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) throw new NumericBindingError();
+  return n;
+}
+
 const functions = { abs: Math.abs, min: Math.min, max: Math.max, floor: Math.floor, ceil: Math.ceil,
   pow: Math.pow, sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, round: Math.round, log: Math.log,
-  number: Number, fixed: (n: number, digits: number) => Number(n).toFixed(digits),
+  number: Number, fixed: (n: number, digits: number) => finiteNumber(n).toFixed(digits),
   append: (list: unknown[], item: unknown) => [...list, item],
   remove: (list: unknown[], item: unknown) => list.filter(entry => entry !== item),
-  format: (n: number) => Number(n).toLocaleString(), len: (a: string | unknown[]) => a.length,
+  format: (n: number) => finiteNumber(n).toLocaleString(), len: (a: string | unknown[]) => a.length,
   sum: (rows: Values[], field: string) => rows.reduce((total, row) => {
     const n = row[field];
     if (typeof n !== "number") throw Error("Expected a numeric field");

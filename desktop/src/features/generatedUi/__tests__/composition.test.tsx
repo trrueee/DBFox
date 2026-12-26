@@ -74,3 +74,8 @@ it("pins an independent local scenario and restores it without changing the orig
   fireEvent.click(screen.getByText("重置"));
   expect(screen.getByText("8")).toBeTruthy();
 });
+
+it.each(["format(serviceFee / 10000)", "fixed(1 / 0, 2)"])("explains invalid numeric output in %s", expression => {
+  render(documentView(`{}\n<output data-text="${expression}"></output>`));
+  expect(screen.getByRole("alert").textContent).toContain("有限数值");
+});
