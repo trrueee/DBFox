@@ -2,11 +2,43 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, expect, it, vi } from "vitest";
 import { InteractiveDocument } from "../InteractiveDocument";
 import { LiveApp } from "../LiveApp";
+import { PreviewRun } from "../PreviewRun";
 import type { AssistantMessageItem } from "../../../types/conversation";
 import { readColumnarPage } from "../workspace";
 
 vi.mock("../workspace", () => ({ readColumnarPage: vi.fn() }));
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+it("runs an isolated copy and rejects undeclared patches without accepting a late success", () => {
+  const finish = vi.fn();
+  const port = {postMessage:vi.fn(),close:vi.fn(),onmessage:vi.fn<(event:{data:unknown})=>void>()};
+  vi.stubGlobal("MessageChannel", class { port1 = port; port2 = {}; });
+  const actions = [{target:"Go",expect_text:"42"}];
+  const source = '{"title":"试算","state":{"n":1}}\n<button>Go</button>';
+  render(<PreviewRun request={{source,width:390,actions}} finish={finish}/>);
+  const frame = screen.getByTitle("试算") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  expect(port.postMessage.mock.calls[0][0]).toMatchObject({
+    type:"start",actions,input:{state:{n:1},sources:{},data:{}},libraries:[],
+  });
+  const send = (type:string,value:string) => act(() => port.onmessage({data:{type,value}}));
+  send("ask","unexpected");
+  expect(screen.queryByText("unexpected")).toBeNull();
+  send("patch",'{"n":42}');
+  expect(port.postMessage.mock.calls.at(-1)![0].input.state).toEqual({n:42});
+  send("patch",'{"sql":"forbidden"}');
+  send("preview","late");
+  expect(finish).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("Invalid"));
+});
+
+it("does not mount an app with a file binding during preview", () => {
+  const finish = vi.fn();
+  const source = '{"file":"data.parquet","fields":["k"]}\n<p>Data</p>';
+  const view = render(<PreviewRun request={{source,width:320,actions:[]}} finish={finish}/>);
+  expect(view.container.querySelector("iframe")).toBeNull();
+  expect(finish).toHaveBeenCalledWith(expect.stringContaining("Invalid header"));
+});
 
 it("opens a delivered panel inside the answer only on request and releases it on stop", () => {
   const raw = '{"display":"panel","title":"七月调查"}\n<main>app</main>';

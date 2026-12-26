@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { expressionInterpreter } from "vega-interpreter";
 import { z } from "zod";
 import type { View } from "vega";
@@ -19,7 +19,7 @@ const schema = z.strictObject({
   height: z.int().min(64).max(800).default(220),
   encoding: z.partialRecord(z.enum(["x", "y", "color", "size", "theta", "shape", "detail", "opacity"]), channel),
 });
-type Props = { spec: string; data: unknown; label: string; onPick?: (row: Record<string, unknown>) => void };
+type Props = { spec: string; data: unknown; label: string; caption?: ReactNode; onPick?: (row: Record<string, unknown>) => void };
 function records(data: unknown) {
   if (!Array.isArray(data)) throw Error();
   return data.map(row => {
@@ -28,7 +28,7 @@ function records(data: unknown) {
   });
 }
 
-export function Chart({ spec, data, label, onPick }: Props) {
+export function Chart({ spec, data, label, onPick, caption }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const latest = useRef({ data, onPick });
   const view = useRef<View | null>(null);
@@ -105,6 +105,7 @@ export function Chart({ spec, data, label, onPick }: Props) {
   }, [spec]);
   return <figure className="gui-chart" aria-label={label}>
     <div ref={root} role="img" aria-label={label} hidden={failed} />
+    {!failed && ready === spec && caption}
     {!failed && ready !== spec && <figcaption role="status">正在绘图…</figcaption>}
     {failed && <figcaption role="status">图表配置或数据不可用。请检查 data-values 是否为记录数组。
       data-chart 仅支持 mark、height 和 encoding。通道可用 field、type、字符串 title、aggregate、sort 和 timeUnit。

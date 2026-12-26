@@ -2,11 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import guest from "./guest.js?raw";
 import type { State, Values } from "./template";
+import type { PreviewAction } from "../../lib/api/generated/types.gen";
 
 export type SourceInfo = { delivery: "sample" | "page" | "complete"; fingerprint?: string; observedAt?: string; status: "review" | "ready" | "unloaded" | "loading" | "error"; version?: string | number;
   total?: number; page?: number; complete?: boolean; offset?: number; returned?: number };
 type Input = { state: State; data: Record<string, Values[]>; sources: Record<string, SourceInfo> };
 type Props = { body: string; title: string; inline: boolean; height?: number; vega: boolean; input: Input;
+  preview?: { actions: PreviewAction[]; finish: (report: string) => void };
   patch: (message: string) => void; ask?: (text: string) => void; repair?: (text: string) => void;
   read: (alias: string, page?: number) => void };
 
@@ -82,10 +84,13 @@ export function LiveApp(props: Props) {
     port1.onmessage = event => {
       if (port1 !== port.current) return;
       const {type, value} = event.data ?? {};
+      if (type === "preview" && typeof value === "string" && value.length && value.length <= 24000) {
+        current.current.preview?.finish(value);
+      }
       if (type === "ready") setStatus(s => s === "正在启动…" || s === "尚未收到应用响应" ? "" : s);
       if (type === "height" && Number.isFinite(value)) setMeasured(Math.max(80, Math.min(Math.ceil(value), 850)));
       if (type === "error") setStatus(diagnostic(value));
-      if (type === "ask" && typeof value === "string" && value.trim() && value.length <= 4000) setFeedback(value);
+      if (!props.preview && type === "ask" && typeof value === "string" && value.trim() && value.length <= 4000) setFeedback(value);
       if (type === "patch" && typeof value === "string" && value.length <= 65536) current.current.patch(value);
       if (type === "read" && typeof value?.name === "string" &&
         (value.page === undefined || (Number.isSafeInteger(value.page) && value.page > 0))) {
@@ -97,11 +102,12 @@ export function LiveApp(props: Props) {
       const scripts = props.vega ? await libraries() : [];
       if (port.current !== port1) return;
       sent.current = current.current.input;
-      port1.postMessage({ type:"start", body:props.body, input:sent.current, fit: props.inline && !props.height, tokens:theme(), libraries:scripts });
+      port1.postMessage({ type:"start", body:props.body, input:sent.current, actions:props.preview?.actions,
+        fit: props.inline && !props.height, tokens:theme(), libraries:scripts });
     } catch { if (port.current === port1) setStatus("应用启动失败"); }
   }
   return <div className="gui-live">
-    {status && <div className="gui-bar" role="status">{status}
+    {status && !props.preview && <div className="gui-bar" role="status">{status}
       {props.repair && status !== "正在启动…" && <Button size="sm" variant="outline"
         onClick={() => props.repair?.("请修复当前应用，保留已有功能。运行提示为「" + status + "」")}>
         将修复请求加入草稿</Button>}
@@ -116,6 +122,10 @@ export function LiveApp(props: Props) {
     <iframe key={attempt} title={props.title} sandbox="allow-scripts" referrerPolicy="no-referrer"
       style={props.inline ? {height:props.height ?? measured, flex:"none"} : undefined}
       src={"dbfox-view://frame/" + (props.vega ? "vega" : "app")} onLoad={e => void connect(e.currentTarget)} />
+    {props.ask && !status && !feedback && <div className="gui-bar">
+      <Button size="sm" variant="ghost" onClick={() => port.current?.postMessage({type:"share"})}>
+        预览当前选项</Button>
+    </div>}
     {feedback && <div className="gui-bar"><span>{feedback}</span>
       {feedback.trimStart().startsWith("{") && <Button size="sm" variant="ghost"
         onClick={() => { props.patch(feedback); setFeedback(""); }}>应用这些参数</Button>}

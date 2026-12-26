@@ -245,7 +245,9 @@ export function compileTemplate(html: string) {
       }
       if (tag === "figure" && a["data-chart"]) {
         const target = a["data-select"], field = a["data-field"];
+        const caption = node.childNodes.find(child => "tagName" in child && child.tagName === "figcaption");
         return createElement(Chart, { key, spec: a["data-chart"], label: a["aria-label"] || "统计图",
+          caption: caption && visit(caption, key + ".caption", datum, i),
           data: expr(a["data-values"] || "rows"),
           onPick: target && Object.hasOwn(state, target) && safeKey.safeParse(field).success ? row => {
             const picked = scalar.safeParse(row[field]);

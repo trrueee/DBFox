@@ -172,6 +172,8 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
   const standalone = block.app && !meta.libraries?.length && !Object.keys(specs).length &&
     !Object.keys(meta.state).length && !meta.display && !/\bdbfox\b/.test(body);
   const activeApp = block.app && running && !block.streaming;
+  const refreshable = Object.keys(sources).filter(alias =>
+    sources[alias].status === "ready" && (specs[alias].file || specs[alias].query));
   function documentText() {
     const spec = JSON.stringify({ ...meta, state: values });
     return standalone ? application() : [block.app ? "```dbfox-app" : "```dbfox-ui", spec, body, "```"].join("\n");
@@ -270,6 +272,12 @@ function DocumentBody({ block, item, dock, identity, meta, body, specs, bindings
     {saved && <div className="gui-bar" role="status">{saved}</div>}
     {activeApp && Object.keys(specs).length > 0 && <small>读取后会向应用脚本提供所选数据。清除会停止刷新，停止应用可释放页面。</small>}
     {(!block.app || activeApp) && readers}
+    {(!block.app || activeApp) && refreshable.length > 1 && <div className="gui-bar">
+      <Button size="sm" variant="outline" onClick={() => {
+        for (const alias of refreshable) controls.current.get(alias)?.read();
+      }}>刷新已载入的来源（{refreshable.length}）</Button>
+      <span>各来源独立读取，时间可能不同。</span>
+    </div>}
     {error && <p role="alert">{error}</p>}
     {activeApp && <div className="gui-live-host" hidden={source}>{app}</div>}
     {baseline && !source && <div className="gui-bar">

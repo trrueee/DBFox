@@ -1,12 +1,38 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { InteractiveDocument } from "../InteractiveDocument";
-import { queryApplication } from "../workspace";
+import { queryApplication, readColumnarPage } from "../workspace";
 import { currentWork, summarizeState, trackView } from "../workContext";
 import { selectActiveWorkbench, useWorkspaceStore } from "../../../stores/workspaceStore";
 
-vi.mock("../workspace", () => ({ queryApplication: vi.fn() }));
-afterEach(() => { cleanup(); vi.useRealTimers(); });
+vi.mock("../workspace", () => ({ queryApplication: vi.fn(), readColumnarPage: vi.fn() }));
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
+
+it("refreshes approved SQL and Python output together without reading an unopened file", async () => {
+  vi.useFakeTimers();
+  const file = vi.mocked(readColumnarPage);
+  file.mockResolvedValue({rows:[{k:2}],total:1,version:"v1",generation:"g"});
+  const sql = vi.mocked(queryApplication);
+  const base = {version:"v",resourceVersion:"v",fingerprint:"review"};
+  sql.mockResolvedValueOnce({...base,rows:null,review_sql:"SELECT k FROM t"})
+    .mockResolvedValue({...base,rows:[{k:1}]});
+  const raw = `{"sources":{"actual":{"query":{"database":"db","sql":"SELECT k FROM t"},"fields":["k"]},"forecast":{"file":"model.parquet","fields":["k"],"delivery":"complete"},"other":{"file":"other.arrow","fields":["k"]}}}
+<output data-text="sum(forecast,'k')-sum(actual,'k')"></output>`;
+  render(<InteractiveDocument block={{raw,app:false,offset:0,end:raw.length,streaming:false}}
+    workspace={{projectId:"p",generation:"g"}}/>);
+  await act(async () => { fireEvent.click(screen.getAllByText("读取数据")[0]); });
+  await act(async () => { fireEvent.click(screen.getByText("运行查询")); });
+  expect(screen.queryByText(/刷新已载入/)).toBeNull();
+  await act(async () => { fireEvent.click(screen.getByText("确认此查询")); });
+  expect(screen.getByText("1")).toBeTruthy();
+  file.mockResolvedValue({rows:[{k:8}],total:1,version:"v2",generation:"g"});
+  fireEvent.click(screen.getByText(/刷新已载入/));
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect(screen.getByText("7")).toBeTruthy();
+  expect(file).toHaveBeenCalledTimes(2);
+  expect(file.mock.calls[1][2]).toMatchObject({path:"model.parquet",version:undefined});
+  expect(sql.mock.calls[2][4]).toEqual({version:"v",approval:"review"});
+});
 
 it("reviews once and refreshes the same definition with only the latest declared values", async () => {
   vi.useFakeTimers();

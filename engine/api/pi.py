@@ -7,7 +7,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 
 from engine.continuing import Plan
 from engine.llm.config import LlmConfigurationError
@@ -192,6 +192,7 @@ def logout(credential_id: str):
 
 class PiDecision(BaseModel):
     accepted: bool
+    observation: str | None = Field(default=None, min_length=1, max_length=24000)
 
 
 @router.get("/confirm/{run_id}", operation_id="pi_confirmation")
@@ -201,7 +202,7 @@ def pi_confirmation(run_id: str) -> interaction.PiConfirmation | None:
 
 @router.post("/confirm/{run_id}/{prompt_id}", operation_id="pi_decide")
 def pi_decide(run_id: str, prompt_id: str, body: PiDecision) -> bool:
-    if not interaction.respond(run_id, prompt_id, body.accepted):
+    if not interaction.respond(run_id, prompt_id, body.accepted, body.observation):
         raise HTTPException(409, "Pi confirmation expired")
     return True
 

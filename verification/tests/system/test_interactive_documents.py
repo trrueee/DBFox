@@ -3,7 +3,33 @@ from types import SimpleNamespace
 import pytest
 
 from engine.agent.answer_submission import AnswerSubmission
+from engine.pi_host import interaction
 from engine.pi_host.surfaces import check_interactive_sources, interactive_sources
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_preview_requires_matching_one_time_decision(approved):
+    run = "isolated-preview"
+
+    def decide():
+        host.control.checkpoint = lambda: None
+        prompt = interaction.current(run)
+        assert prompt.preview.actions[0].expect_text == "42"
+        assert not interaction.respond(run, "expired", True, "report")
+        assert not interaction.respond(run, prompt.id, True)
+        assert not interaction.respond(run, prompt.id, False, "report")
+        assert interaction.respond(run, prompt.id, approved, "report" if approved else None)
+        assert not interaction.respond(run, prompt.id, True, "replay")
+
+    host = SimpleNamespace(control=SimpleNamespace(checkpoint=decide),
+                           closed=SimpleNamespace(is_set=lambda: False))
+    result = interaction.preview(run, host, dict(message="demo.md", source="{}\n<button>Go</button>",
+                                                 width=390, actions=[dict(target="Go", expect_text="42")]))
+    assert interaction.current(run) is None
+    if approved:
+        assert result == {"untrusted_preview": "report"}
+    else:
+        assert "error" in result and "untrusted_preview" not in result
 
 
 def test_mixed_documents_only_bind_exact_inspected_citation():

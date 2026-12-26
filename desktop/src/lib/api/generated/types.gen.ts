@@ -57,6 +57,24 @@ export type AnswerRequirements = {
 };
 
 /**
+ * AppPreview
+ */
+export type AppPreview = {
+    /**
+     * Actions
+     */
+    actions: Array<PreviewAction>;
+    /**
+     * Source
+     */
+    source: string;
+    /**
+     * Width
+     */
+    width: number;
+};
+
+/**
  * Approval
  */
 export type Approval = {
@@ -2481,6 +2499,7 @@ export type PiConfirmation = {
      * Message
      */
     message: string;
+    preview?: AppPreview | null;
     /**
      * Title
      */
@@ -2495,6 +2514,10 @@ export type PiDecision = {
      * Accepted
      */
     accepted: boolean;
+    /**
+     * Observation
+     */
+    observation?: string | null;
 };
 
 /**
@@ -2655,6 +2678,24 @@ export type PlanStep = {
  * PlanStepStatus
  */
 export type PlanStepStatus = 'pending' | 'in_progress' | 'completed' | 'blocked' | 'skipped';
+
+/**
+ * PreviewAction
+ */
+export type PreviewAction = {
+    /**
+     * Expect Text
+     */
+    expect_text?: string | null;
+    /**
+     * Target
+     */
+    target: number | string;
+    /**
+     * Value
+     */
+    value?: string | null;
+};
 
 /**
  * ProblemDetails

@@ -836,19 +836,11 @@ export const zConversationPaginationResponse = z.object({
 export const zPermission = z.enum(['observe', 'control']);
 
 /**
- * PiConfirmation
- */
-export const zPiConfirmation = z.object({
-    id: z.string(),
-    message: z.string(),
-    title: z.string()
-});
-
-/**
  * PiDecision
  */
 export const zPiDecision = z.object({
-    accepted: z.boolean()
+    accepted: z.boolean(),
+    observation: z.string().min(1).max(24000).nullish()
 });
 
 /**
@@ -954,6 +946,37 @@ export const zPlanPayload = z.object({
     objective: z.string(),
     steps: z.array(zPlanStep).optional(),
     summary: z.string().nullish()
+});
+
+/**
+ * PreviewAction
+ */
+export const zPreviewAction = z.object({
+    expect_text: z.string().min(1).max(200).nullish(),
+    target: z.union([
+        z.int(),
+        z.string()
+    ]),
+    value: z.string().nullish()
+});
+
+/**
+ * AppPreview
+ */
+export const zAppPreview = z.object({
+    actions: z.array(zPreviewAction),
+    source: z.string(),
+    width: z.int().gte(320).lte(1920)
+});
+
+/**
+ * PiConfirmation
+ */
+export const zPiConfirmation = z.object({
+    id: z.string(),
+    message: z.string(),
+    preview: zAppPreview.nullish(),
+    title: z.string()
 });
 
 /**
