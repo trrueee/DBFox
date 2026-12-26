@@ -62,7 +62,7 @@ function Setup({ session, done }: { session: string; done: () => void }) {
       {incoming && <>
         <details open><summary>会话历史与数据范围</summary>
           {account.resources.map(row=><small key={row.join("/")}>{row.join(" · ")}</small>)}
-          <p>后台不启用本机命令和项目文件工具。发送 /status 可查进度。默认只回复状态。</p>
+          <p>后台不启用本机命令和项目文件工具。发送 /status 查对话进度，/tasks 查已绑定任务的状态和下次时间。默认只回复状态。</p>
         </details>
         <label><input type="checkbox" checked={replies} onChange={e=>setReplies(e.target.checked)} />
           允许自动将私聊分析答复和澄清问题发给本人，可能包含项目数据</label>

@@ -65,6 +65,10 @@ export type AppPreview = {
      */
     actions: Array<PreviewAction>;
     /**
+     * Fixtures
+     */
+    fixtures?: string | null;
+    /**
      * Source
      */
     source: string;
@@ -685,6 +689,10 @@ export type ContinuingTaskView = {
      * Due
      */
     due: number | null;
+    /**
+     * Handoff
+     */
+    handoff?: string | null;
     /**
      * Id
      */
@@ -2567,6 +2575,12 @@ export type Plan = {
      * Notify
      */
     notify?: 'important' | 'always';
+    /**
+     * Projections
+     */
+    projections?: {
+        [key: string]: Array<string>;
+    };
     /**
      * Repeat
      */

@@ -12,7 +12,7 @@
 
 ## 项目文件和计算
 
-普通前台会话选定唯一项目目录时，运行起点随项目事实提供根目录名称样本 project_root_at_start。沿用 Workspace 授权和列表，排除点开头的名称，不读取内容，不递归，截断或省略时标记 partial。它可能随请求发送到所选模型。名称作为不可信数据，访问仍须按当前授权解析相对路径。后台唤醒和飞书请求不附加目录样本。采用小型概览帮助发现已有成果，参考 [Aider 的项目概览](https://aider.chat/docs/repomap.html)。
+普通前台会话选定唯一项目目录时，project_root_at_start 提供名称样本。根目录优先列出说明、目录和程序，partial 标记根目录是否省略。nested_examples 从最多六个直属子目录各取至多四个入口。沿用 Workspace 授权，不读取正文，跳过点开头的名称。文件名可能随请求发送到所选模型。项目 Skill 通过 Pi 的 find、grep 和 read 按需查看，不作为受信任扩展加载。后台唤醒和飞书请求不附加目录样本。文件编辑器可把选区前 3000 字符或当前行号加入对话草稿，标注未保存状态，用户决定是否发送。
 
 Windows 下 Pi 命令使用 UTF-8 管道和 Python 标准流，Set-Content 和 Out-File 默认采用 UTF-8，可以显式选择其他编码。参考 [Windows PowerShell 字符编码](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1)。只读 SQL 预览与程序共用校验。SQLite 对缺表、缺列给出可在请求中匹配的简单名称，不返回原始异常。
 
@@ -22,13 +22,15 @@ Windows 下 Pi 命令使用 UTF-8 管道和 Python 标准流，Set-Content 和 O
 
 [Sidecar 调度器](../../engine/continuing.py) 把任务与原会话绑定。支持指定时间、延迟、分钟间隔和本机日、周、月历。月末短月取最后一天，之后恢复原始日号。参考 [APScheduler 的漏触发合并](https://apscheduler.readthedocs.io/en/3.x/userguide.html#missed-job-executions-and-coalescing)，错过多期只补一次。同会话忙时等待。条件检查在写事务外进行，随后用 [SQLite 写事务](https://www.sqlite.org/lang_transaction.html) 核对版本，将 `SessionRepository.admit` 和运行标识一起提交。重启后按原运行结算，中断时提示人工重试。只读探测可能重做。截止时间限制新触发，已经启动的运行可单独暂停。
 
-单次任务可通过 files 授权读取列明的文本。目录、文本变动和 SQL 轮询需要重复计划。唤醒输入明确本次已触发，原计划的延时只用于调度。后台 read 需指明已批准的相对路径。答复保留在会话中，重要发现通过 report 和 summary 提交通知，正常结束不自动转发答复全文。
+计划用 files 指定文本，用 projections 指定列式结果，例如 `{"model/latest.parquet":["period","amount"]}`。后台 read 只能按已批准的相对路径和列读取，复用 files.page，每页 20 行，续页必须带第一页的 version。数据页在 Pi 工具结果持久化时只留读取范围和版本。watch_files 对列式文件只检查文件身份、大小和修改时间，不能保证检测到保留这些属性的原地修改。目录、文件变动和 SQL 轮询需要重复计划。
+
+持续任务可用 handoff 动作设置 note，在本次运行成功后交给下次唤醒，空字符串清除。适合保留基准、脚本位置和待查差异，不保存凭据或原始行。交接可在任务面板查看，随会话模型工作上下文使用，不会自动作为通知发出。重要发现另用 report 和 summary；计划的每次通知设置仍然生效。
 
 目录监听比较直接子文件名称，文本监听比较指定文件哈希。首次成功检查只建基线，轮询之间的瞬时变化可能遗漏。SQL 通过数据 DLC 的 `query.application` 校验并只读执行，返回单行单列 `ready`，值为 1 时启动 Pi，0 时继续等待。持续为真会每期触发。敏感检查单独展示校验后的语句，确认仅覆盖该计划、资源版本及固定查询，暂停清除该授权。
 
 选择重要发现时，一次性任务与重复任务正常结束均静默。显式报告、附带通知摘要的完成、暂停求助和执行中断仍会提醒。选择每次通知会同时提醒正常完成。
 
-后台沿用原模型与会话历史，可能产生费用。每次启动和工具调用核对项目、会话资源选择和可发现资源版本。只开放指定的数据读取工具、澄清、随产品提供的 Skills 和计划列出的项目文本。Pi 可报告发现、推迟后续检查、暂停或完成。Shell、通用 Python、项目写入、修改 Catalog Notes 和外发需回到人工监督对话。当前没有部署 [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) 等操作系统隔离。
+后台沿用原模型与会话历史，可能产生费用。每次启动和工具调用核对项目、会话资源选择和可发现资源版本。只开放指定的数据读取工具、澄清、随产品提供的 Skills 和计划列出的项目文本及列式投影。Pi 可报告发现、推迟后续检查、暂停或完成。Shell、通用 Python、项目写入、修改 Catalog Notes 和外发需回到人工监督对话。当前没有部署 [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) 等操作系统隔离。
 
 切换对话或项目不影响调度。最后一个 Electron 窗口关闭会退出应用并停止 Sidecar。休眠、关机或退出期间无执行和通知。客户端轮询任务状态，每项保留最近通知与原会话入口，完整结果在对话中。没有独立系统服务或实时数据库订阅。用户可在[飞书协作](feishu.md)单独授权 Sidecar 为指定任务向本人发通知。后台 Pi 不持有发送工具。
 

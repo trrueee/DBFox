@@ -56,6 +56,12 @@ window.startView = function startView(port) {
       .map(c => c.label + (c.value === undefined ? '（已选）' : ' = ' + c.value));
     const summary = selection();
     if (summary) choices.unshift('应用提供的说明：' + summary);
+    for (const [alias, source] of Object.entries(input.sources)) {
+      choices.push(alias + ' · ' + source.status + (source.status === 'ready'
+        ? ' · ' + source.delivery + ' · ' + source.returned + '/' + source.total +
+          (source.page ? ' · 第 ' + source.page + ' 页' : '') +
+          (source.observedAt ? ' · ' + source.observedAt : '') : ''));
+    }
     send('ask', choices.length ? ('请结合当前应用选项继续分析。\n' + choices.join('\n')).slice(0,3900) :
       '没有识别到已选标签、滑块或下拉选项。请根据当前应用说明需要补充的参数。');
   }
@@ -63,6 +69,30 @@ window.startView = function startView(port) {
     // innerText falls back to raw textContent (including scripts) on unrendered nodes.
     return document.body.checkVisibility({visibilityProperty:true,opacityProperty:true})
       ? document.body.innerText : '';
+  }
+  function bounds(el) {
+    const {x,y,width,height} = el.getBoundingClientRect();
+    return [x,y,width,height].map(Math.round);
+  }
+  function graphic(el) {
+    const box = bounds(el);
+    const svg = el.localName === 'svg';
+    const labels = svg ? Array.from(el.querySelectorAll('text')).slice(0,40)
+      .filter(node => node.checkVisibility({visibilityProperty:true,opacityProperty:true})) : [];
+    const rects = labels.map(node => node.getBoundingClientRect());
+    const overlaps = [];
+    for (let i=0; i<rects.length && overlaps.length<4; i++) {
+      const a = rects[i];
+      const j = rects.findIndex((b,j) => j<i &&
+        Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 &&
+        Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2);
+      if (j>=0) overlaps.push([labels[j],labels[i]].map(node => node.textContent.slice(0,40)));
+    }
+    return {type:el.localName,box,label:el.getAttribute('aria-label')?.slice(0,90),
+      visible:!!(box[2] && box[3] && el.checkVisibility({visibilityProperty:true,opacityProperty:true})),
+      marks:svg ? el.querySelectorAll('path,rect,line,circle,polygon,polyline,ellipse').length : undefined,
+      possibleLabelOverlaps:overlaps.length ? overlaps : undefined,
+      bitmap:svg ? undefined : [el.width,el.height]};
   }
   async function preview(actions) {
     const report = {width:innerWidth,steps:[],requested:actions.length,completed:0};
@@ -79,7 +109,10 @@ window.startView = function startView(port) {
             '. Use #id or index from the LAST step. Later actions were not run.';
           break;
         }
-        if (action.value == null) el.click();
+        if (action.value == null) {
+          if (typeof el.click === 'function') el.click();
+          else el.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));
+        }
         else if (el.matches('input[type=range],input[type=number],select')) {
           const option = el.tagName === 'SELECT' && Array.from(el.options).find(o => o.value === action.value);
           if (el.tagName === 'SELECT' && (!option || option.matches(':disabled') || el.multiple)) {
@@ -107,16 +140,19 @@ window.startView = function startView(port) {
         text = visibleText();
       }
       const els = controls();
+      const graphics = document.querySelectorAll('svg,canvas');
       const clipped = Array.from(document.querySelectorAll('body *')).filter(el =>
         el.clientWidth && el.scrollWidth > el.clientWidth + 1 && ['hidden','clip'].includes(getComputedStyle(el).overflowX));
       const step = {text:text.slice(0,2200),selection:selection() || undefined,
+        graphics:Array.from(graphics).slice(0,8).map(graphic),
+        documentHeight:document.documentElement.scrollHeight,
         matched:expected ? text.includes(expected) : undefined,
         controls:els.slice(0,60).map((el,i) => ({
-          ...describe(el,i),
+          ...describe(el,i),box:bounds(el),
           options:el.tagName === 'SELECT' ? Array.from(el.options).filter(o => !o.matches(':disabled'))
             .slice(0,12).map(o => [o.text.slice(0,60),o.value.slice(0,90)]) : undefined,
         })),errors:[...faults],
-        partial:text.length>2200 || els.length>60,overflow:document.documentElement.scrollWidth-innerWidth,
+        partial:text.length>2200 || els.length>60 || graphics.length>8,overflow:document.documentElement.scrollWidth-innerWidth,
         clipped:clipped.slice(0,6).map(el => el.innerText?.slice(0,60))};
       budget -= JSON.stringify(step).length;
       if (budget < 0) { report.stopped='Observation capacity reached.'; break; }

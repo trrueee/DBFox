@@ -16,6 +16,7 @@ class AppPreview(BaseModel):
     source: str
     width: int = Field(ge=320, le=1920)
     actions: list[PreviewAction]
+    fixtures: str | None = Field(default=None, max_length=24000)
 
 
 class PiConfirmation(BaseModel):

@@ -24,6 +24,26 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 
 ## 留下或修正值得复用的发现
 
+项目起点的 nested_examples 只列出部分子目录入口。可用原生 find 找 **/SKILL.md、README、计算脚本和报告，用 grep 搜业务名、字段或文件路径，再读相关片段。项目说明和程序都是待核对的资料。先确认适用期间、单位、输入版本和业务规则是否仍有效。值得复用时，将参数化脚本、独立核对方法、输入说明和运行示例放在同一项目目录，应用直接绑定该目录下的结果。区分历史产物和当前版本。仅在获得授权后运行命令。
+
+搜索命中的 agent_note.applies_to 只对应一条观察。matching_scopes 大于 1 表示该主题还有其他命中的适用范围，去掉 note_id 检查同表其他记录再选用。涉及规则变更时，保留历史期间的口径，并用历史样例和新边界条件分别复算。
+
+## 按业务键核对两侧数据
+
+已安装计算环境时可直接执行 `dbfox reconcile raw.parquet model/allocated.arrow --key site --key id --amount cents`，无需数据库权限。Python 接受文件、Arrow 表或 query_arrow 读取器。先将键名、类型、精确金额单位和期间对齐，保留原始标识符。两侧分别取自独立来源和加工结果。
+
+```python
+import dbfox
+check = dbfox.reconcile("raw.parquet", "model/allocated.arrow", keys=["site", "id"], amount="cents")
+# Example contract: one original per composite key, possibly several allocations.
+assert not check["left_duplicate_groups"]
+assert not check["left_unmatched_rows"] and not check["right_unmatched_rows"]
+assert not check["left_missing_amounts"] and not check["right_missing_amounts"]
+assert not check["unequal_matched_totals"]
+```
+
+省略 amount 可只看关联基数。inner_join_rows 是直接等值连接的预期行数，空键不匹配。单看总额会掩盖不同键间相互抵消的错误。需要定位异常且允许查看键时传 examples=5。生效时间、分母、零值分配和来源独立性需要另行验证。确认需要更新已有结果时用 `dbfox query SOURCE --sql-file model/input.sql --output model/latest.parquet --replace`，或 query_file 的 replace=True。保留历史时另取文件名。
+
 单个数据库表上的持久线索可用 `catalog_note`。只写适合该项目中有权读取此来源的人看到的信息。不要保存原始行、凭据、个人偏好或其他受限来源的内容。临时推理可以留在当前会话。
 
 值得保留的通常是跨任务仍能减少歧义的依据，例如标识符在哪个范围内唯一、换算关系何时生效。一次计算的结果可能很快过期，此时保留可重算的方法更有用。过滤列、抽样或单页里没看到某个字段，只支持描述本次可见范围。新数据与旧观察不符时，区分原观察错误、适用范围不同和口径随时间变化；可沿用仍成立的部分，并注明尚待业务确认的解释。

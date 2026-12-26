@@ -123,6 +123,24 @@ def test_comment_scope_and_ambiguous_delivery(office, monkeypatch):
     assert api.links(request)[0].uncertain
 
 
+def test_bound_status_and_quiet_handoff(office):
+    svc, scheduler, task, due, key, _ = office
+    scheduler.tick(task, due)
+    with svc.factory.begin() as db:
+        run = db.get(AgentRun, db.get(ContinuingTask, task).run_id)
+        run.status = "running"
+        continuing.manage(db, run.id, dict(action="handoff", note="internal baseline"), svc.snapshot)
+        run.status = "completed"
+    scheduler.tick(task, due + 1)
+    with svc.factory.begin() as db:
+        status = continuing.describe(db.get(ContinuingTask, task))
+        assert status["handoff"] == "internal baseline" and not status["notice"]
+        assert not feishu.receive(db, key, cli.MESSAGE, message("/tasks"), svc.snapshot)
+        db.flush()
+        reply = db.scalars(select(FeishuExchange)).one().body
+        assert task[:8] in reply and "scheduled" in reply and "internal" not in reply
+
+
 def test_task_notification_uses_existing_settlement(office, monkeypatch):
     svc, scheduler, task, due, key, request = office
     scheduler.tick(task, due)

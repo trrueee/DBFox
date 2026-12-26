@@ -1575,6 +1575,8 @@ tasks:
     # 及 verification/tests/system/test_columnar_views.py。未变更里程碑验收状态。
     milestone: M03
     title: "交付受控控件与交互路由"
+    # 2026-12-26 绑定应用模拟输入、图形诊断与列式结果复用。参见 docs/architecture/pi-integration.md、
+    # verification/testkit/interactive_preview.py 和 verification/tests/system/test_continuing_work.py。
     # 2026-12-26 前台隔离试运行、选择说明、响应式图注和多来源刷新增量。
     # 证据 verification/testkit/interactive_preview.py、verification/tests/system/test_interactive_documents.py
     # 及 desktop/src/features/generatedUi/__tests__/{appInput,chart,query}.test.tsx。保留里程碑验收状态。

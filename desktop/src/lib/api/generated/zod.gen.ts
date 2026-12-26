@@ -872,6 +872,7 @@ export const zPlan = z.object({
     goal: z.string().min(1).max(4000),
     minutes: z.int().gte(1).lte(5256000).nullish(),
     notify: z.enum(['important', 'always']).optional().default('important'),
+    projections: z.record(z.string(), z.array(z.string())).optional(),
     repeat: z.enum([
         'once',
         'interval',
@@ -889,6 +890,7 @@ export const zPlan = z.object({
  */
 export const zContinuingTaskView = z.object({
     due: z.number().nullable(),
+    handoff: z.string().nullish(),
     id: z.string(),
     last: z.string().nullable(),
     model: z.string().nullable(),
@@ -965,6 +967,7 @@ export const zPreviewAction = z.object({
  */
 export const zAppPreview = z.object({
     actions: z.array(zPreviewAction),
+    fixtures: z.string().max(24000).nullish(),
     source: z.string(),
     width: z.int().gte(320).lte(1920)
 });

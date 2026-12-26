@@ -8,7 +8,7 @@ import { z } from "zod";
 
 const scalar = z.union([z.string().max(4096), z.number().finite(), z.boolean(), z.null()]);
 const safeKey = z.string().refine(k => !(k in Object.prototype) && k !== "prototype");
-const record = z.record(safeKey, scalar);
+export const record = z.record(safeKey, scalar);
 const variable = z.union([scalar, record, z.array(z.union([scalar, record])).max(5000)]);
 const expression = z.string().min(1).max(4096);
 const name = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]*$/).refine(s =>
@@ -55,7 +55,6 @@ export const header = z.strictObject({
     }
     if (!b.file && !b.source) return b === h && !b.fields && !b.version && !b.filters && !b.sort && !b.measures && !b.delivery && !b.sampleSize;
     const file = b.file && !b.file.endsWith(".json");
-    if (file && b.file?.includes("/")) return false;
     if (b.delivery === "sample" ? !file || !b.sampleSize : b.sampleSize !== undefined) return false;
     const fields = b.fields;
     return !!fields && (fields.length > 0 || (file && Object.keys(b.measures ?? {}).length > 0)) && !!b.source === !!b.version && !(b.file && b.source)

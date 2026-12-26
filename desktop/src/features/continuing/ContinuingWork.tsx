@@ -18,7 +18,7 @@ function schedule(task: Task) {
   else if (plan.start) dates.push("首次 "+new Date(plan.start).toLocaleString());
   else if (task.status === "proposed") dates.push("确认后 "+plan.delay_minutes+" 分钟");
   if (plan.until) dates.push("截止 "+new Date(plan.until).toLocaleString());
-  if (plan.watch_files) dates.push("指定文件内容变化");
+  if (plan.watch_files) dates.push("文本内容或列式文件版本变化");
   if (plan.folder != null) dates.push("目录文件名变化 · "+(plan.folder || "项目根目录"));
   return dates.join(" · ");
 }
@@ -97,11 +97,14 @@ export function ContinuingWork() {
                 <p>{!t.origin_status || ["cancelled","failed"].includes(t.origin_status)?"原请求未成功，请重新安排。":"原对话完成后可启用。"}</p> :
                 (t.notice || t.summary) && <p>{t.notice ?? t.summary}</p>}
               {t.review && <div role="alert"><p>确认后，以下只读查询可按该计划重复执行，直至停止或授权失效。</p><pre>{t.review}</pre></div>}
+              {t.handoff && <details><summary>上次工作交接</summary><pre>{t.handoff}</pre></details>}
               <details open={start || undefined}>
                 <summary>后台读取范围 · {t.model}</summary>
                 <p>沿用原会话和以下授权资源，可能产生模型费用。不运行本机命令。{t.plan.notify==="always"?"每次完成通知。":"重要发现及需要处理时通知。"}</p>
                 {t.resources.map(([kind,id,version])=><small key={kind+id}>{kind} · {id} · {version}</small>)}
                 {t.plan.files?.map(path=><small key={path}>允许读取项目文本 · {path}</small>)}
+                {Object.entries(t.plan.projections ?? {}).map(([path, fields])=>
+                  <small key={path}>允许分页读取 · {path} · {JSON.stringify(fields)}</small>)}
                 {t.plan.check && <><p>每次先检查 {t.plan.check.database}，条件成立才启动模型。</p><pre>{t.plan.check.sql}</pre></>}
               </details>
               <div>

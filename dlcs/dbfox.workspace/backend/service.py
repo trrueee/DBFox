@@ -248,11 +248,14 @@ class WorkspaceService:
     def analytical_file(self, name: str):
         """Bind a read to one open file, without locking SQLite during a scan."""
         if (not name.endswith((".parquet", ".arrow", ".ipc"))
-                or any(c in name for c in ("/", "\\", ":", "\0"))
-                or Path(name).is_reserved() or self._check_binding is None):
+                or self.normalize(name) != name or any(c in name for c in ("\\", ":", "\0"))
+                or any(Path(part).is_reserved() or part.endswith((" ", ".")) for part in name.split("/"))
+                or self._check_binding is None):
             raise WorkspaceError("Invalid analytical file.")
         path = self.root / name
         with self._mutation():
+            if path.parent.resolve(strict=True) != path.parent:
+                raise WorkspaceError("Select an ordinary project directory.")
             before = path.lstat()
             if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or path.resolve(strict=True) != path:
                 raise WorkspaceError("Select a regular project file.")

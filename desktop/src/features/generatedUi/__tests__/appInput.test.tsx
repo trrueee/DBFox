@@ -40,6 +40,23 @@ it("does not mount an app with a file binding during preview", () => {
   expect(finish).toHaveBeenCalledWith(expect.stringContaining("Invalid header"));
 });
 
+it("previews a bound program with projected synthetic rows without opening its project data", () => {
+  const port = {postMessage:vi.fn(),close:vi.fn()};
+  vi.stubGlobal("MessageChannel", class { port1 = port; port2 = {}; });
+  const source = '{"title":"估算","file":"model/out.parquet","fields":["fee"],"delivery":"complete"}\n<output></output>';
+  const fixtures = '{"rows":[{"fee":4}]}';
+  const read = vi.mocked(readColumnarPage);
+  read.mockClear();
+  render(<PreviewRun request={{source,width:390,actions:[],fixtures}} finish={vi.fn()}/>);
+  const frame = screen.getByTitle("估算") as HTMLIFrameElement;
+  vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  fireEvent.load(frame);
+  expect(port.postMessage.mock.calls[0][0].input).toMatchObject({
+    data:{rows:[{fee:4}]},sources:{rows:{version:"synthetic",status:"ready",total:1}},
+  });
+  expect(read).not.toHaveBeenCalled();
+});
+
 it("opens a delivered panel inside the answer only on request and releases it on stop", () => {
   const raw = '{"display":"panel","title":"七月调查"}\n<main>app</main>';
   const item: AssistantMessageItem = {

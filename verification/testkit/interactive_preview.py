@@ -88,6 +88,11 @@ def main():
         assert "last=0" in share and "West" in share
         clipped = run(320, '<div style="width:24px;overflow:hidden;white-space:nowrap">123456789</div>', [])
         assert clipped["steps"][0]["clipped"] == ["123456789"]
+        plots = run(390, '<svg width="220" height="80"><text y="30">first</text>'
+                    '<text y="30">second</text><circle r="5"/></svg><canvas width="120"></canvas>', [])
+        svg, canvas = plots["steps"][0]["graphics"]
+        assert svg["marks"] == 1 and svg["possibleLabelOverlaps"] == [["first", "second"]]
+        assert canvas["bitmap"][0] == 120
         browser.close()
         print("Preview smoke passed at 320, 390 and 760 px")
 

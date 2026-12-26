@@ -24,6 +24,7 @@ from engine.agent.resource_refs import resource_refs_for_run
 from engine.dlc.api import DlcOperationContext
 from engine.json_codec import canonical_dumps as encode, load_object
 from engine.models import AgentRun, AgentSession, AgentSessionInput, ContinuingTask, Project
+from engine.resource import ResourceScopeRef
 from engine.runtime_composition import discover_run_resources
 
 log = logging.getLogger(__name__)
@@ -58,6 +59,7 @@ class Plan(BaseModel):
     check: Check | None = None
     watch_files: bool = False
     files: list[str] = Field(default_factory=list, max_length=32)
+    projections: dict[str, list[str]] = Field(default_factory=dict, max_length=32)
     folder: str | None = Field(None, max_length=512)
     notify: Literal["important", "always"] = "important"
 
@@ -69,8 +71,15 @@ class Plan(BaseModel):
             raise ValueError("minutes only for intervals")
         if any(not path or len(path) > 512 for path in self.files):
             raise ValueError("Invalid file")
-        if self.watch_files and not self.files:
-            raise ValueError("File watch needs explicit text sources")
+        for path, fields in self.projections.items():
+            if (not path.endswith((".parquet", ".ipc", ".arrow")) or len(path) > 512
+                    or any(p in ("", ".", "..") or not p.isprintable() for p in path.split("/"))
+                    or any(c in path for c in ("\\", ":")) or path in self.files
+                    or not 1 <= len(fields) <= 12 or len(set(fields)) != len(fields)
+                    or any(not f.strip() or not f.isprintable() or len(f) > 256 for f in fields)):
+                raise ValueError("Specify an exact columnar file and distinct columns")
+        if self.watch_files and not (self.files or self.projections):
+            raise ValueError("File watch needs explicit sources")
         conditions = sum((self.check is not None, self.folder is not None, self.watch_files))
         if self.repeat == "once" and conditions:
             raise PydanticCustomError("once_polling", "Polling requires a repeat cadence")
@@ -144,6 +153,7 @@ def describe(task):
         run=task.run_id,
         last=state.get("last"),
         summary=state.get("summary"),
+        handoff=state.get("handoff"),
         project=load_object(task.scope)["project"],
         project_name=state.get("project_name"),
         model=state["model"],
@@ -171,21 +181,29 @@ def authorized(db, run, snapshot):
 def read_source(db, run_id, args, snapshot):
     run = db.get(AgentRun, run_id)
     task = authorized(db, run, snapshot)
-    if (
-        not task
-        or run.status != "running"
-        or run.cancel_requested
-        or args["path"] not in Plan.model_validate_json(task.definition).files
-    ):
+    if not task or run.status != "running" or run.cancel_requested:
         raise ValueError("Not an approved source")
     scope = load_object(task.scope)
+    plan = Plan.model_validate_json(task.definition)
+    path = args["path"]
+    if path in plan.projections:
+        name = "files.page"
+        page = args.get("page", 1)
+        if (page != 1 and not args.get("version")) or args.get("offset") or args.get("sha256"):
+            raise ValueError("Continue with page and version")
+        params = dict(fields=plan.projections[path], page=page, page_size=20, version=args.get("version"))
+    elif path in plan.files and not args.get("page") and not args.get("version"):
+        name = "files.read"
+        params = dict(offset=args.get("offset", 0))
+    else:
+        raise ValueError("Not an approved source")
     generation = next(v for k, _, v in scope["resources"] if k == "dbfox.workspace.root")
-    spec = snapshot.get_operation("dbfox.workspace", "files.read").spec
-    context = DlcOperationContext("dbfox.workspace", "files.read", project_id=scope["project"])
-    request = spec.input_model.model_validate(
-        dict(path=args["path"], offset=args.get("offset", 0), binding_generation=generation)
-    )
+    spec = snapshot.get_operation("dbfox.workspace", name).spec
+    context = DlcOperationContext("dbfox.workspace", name, project_id=scope["project"])
+    request = spec.input_model.model_validate(dict(path=path, binding_generation=generation, **params))
     output = spec.handler(request, context)
+    if name == "files.page":
+        return dict(path=path, page=page, page_size=20, **output.model_dump(mode="json"))
     if args.get("sha256") and args["sha256"] != output.sha256:
         raise ValueError("File changed")
     return output.model_dump(mode="json")
@@ -216,9 +234,14 @@ def manage(db, run_id, args, snapshot):
     if own:
         if action == "report" and not args.get("summary"):
             raise ValueError("A report needs a summary")
-        if action not in ("report", "finish", "pause", "defer"):
+        if action not in ("report", "finish", "pause", "defer", "handoff"):
             raise ValueError("Cannot change background scope")
         state = load_object(own.progress)
+        if action == "handoff":
+            note = args.get("note")
+            if not isinstance(note, str) or len(note) > 1600 or args.get("summary"):
+                raise ValueError("Use note for a quiet handoff")
+            state["pending_handoff"] = note.strip()
         if action == "defer":
             until = datetime.fromisoformat(args["until"]).timestamp()
             if until <= now or Plan.model_validate_json(own.definition).repeat == "once":
@@ -243,7 +266,7 @@ def manage(db, run_id, args, snapshot):
             k == "dbfox.data.database" and i == plan.check.database for k, i, _ in scope["resources"]
         ):
             raise ValueError("Unknown database")
-        if (plan.files or plan.folder is not None) and not any(
+        if (plan.files or plan.projections or plan.folder is not None) and not any(
             k == "dbfox.workspace.root" for k, _, _ in scope["resources"]
         ):
             raise ValueError("Project folder required")
@@ -374,7 +397,7 @@ class Scheduler:
                 task.due = task.due if task.due is not None else anchor
                 if plan.until and max(now, task.due) >= plan.until.timestamp():
                     raise ValueError("Expired")
-                for name in ("report", "outcome", "defer", "waiting"):
+                for name in ("report", "outcome", "defer", "waiting", "pending_handoff"):
                     state.pop(name, None)
                 if state.pop("review_sql", None):
                     state["approval"] = state.pop("challenge")
@@ -436,6 +459,13 @@ class Scheduler:
                 ).sha256
                 for path in plan.files
             }
+            if plan.projections:
+                kind = "dbfox.workspace.root"
+                resolver = next(r.resolver for r in self.snapshot.resource_resolvers if r.kind == kind)
+                folder = resolver(ResourceScopeRef(kind=kind, id=scope["project"], version=generation))
+                for path in plan.projections:
+                    with folder.analytical_file(path) as (_, version):
+                        files[path] = version
             old = state.get("baseline")
             state["baseline"] = files
             if old is None or old == files:
@@ -507,6 +537,8 @@ class Scheduler:
         else:
             plan = Plan.model_validate_json(task.definition)
             state["last"] = run.id
+            if "pending_handoff" in state:
+                state["handoff"] = state.pop("pending_handoff") or None
             state.pop("changes", None)
             outcome = state.pop("outcome", None)
             report = state.pop("report", None)
@@ -633,6 +665,7 @@ class Scheduler:
                             "changes": state.get("changes"),
                             "previous": state.get("last"),
                             "summary": state.get("summary"),
+                            "handoff": state.get("handoff"),
                             "plan": load_object(task.definition),
                         },
                     },

@@ -21,6 +21,21 @@ from engine.tools.materialization import materialize_tools
 from verification.tests.system.test_catalog_knowledge import Catalog
 
 
+def test_reconcile_independent_inputs(tmp_path):
+    import pyarrow as pa
+
+    path = tmp_path / "source.parquet"
+    left = pa.table({"site": ["A", "B"], "id": [1, 1], "fee": [20, 10]})
+    right = pa.table({"site": ["A", "A", "B"], "id": [1, 1, 1], "fee": [10, 15, 5]})
+    pq.write_table(left, path)
+    result = dbfox.reconcile(path, right, keys=["site", "id"], amount="fee", examples=1)
+    assert result["left_total"] == result["right_total"] == 30
+    assert result["unequal_matched_totals"] == 2 and result["right_duplicate_groups"] == 1
+    assert result["examples"][0]["totals"] == [20, 25]
+    coarse = dbfox.reconcile(left, right, keys=["id"])
+    assert coarse["many_to_many_groups"] == 1 and coarse["inner_join_rows"] == 6
+
+
 def test_command_stream_and_preview(tmp_path, monkeypatch):
     catalog = Catalog(tmp_path, """
         CREATE TABLE readings(id INTEGER, label TEXT);
@@ -61,6 +76,8 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
         assert pq.ParquetFile(tmp_path / "result.parquet").metadata.num_rows == 9001
         with pytest.raises(FileExistsError):
             dbfox.query_file("sales", sql, output)
+        dbfox.query_file("sales", sql + " LIMIT 1", output, replace=True)
+        assert pq.ParquetFile(output).metadata.num_rows == 1
         with pytest.raises(RuntimeError):
             dbfox.query_file("sales", "DELETE FROM readings", tmp_path / "bad.parquet")
         assert not (tmp_path / "bad.parquet").exists()
@@ -69,6 +86,9 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
         with pytest.raises(RuntimeError):
             dbfox.query_file("sales", sql, tmp_path / "partial.parquet")
         assert not (tmp_path / "partial.parquet").exists()
+        with pytest.raises(RuntimeError):
+            dbfox.query_file("sales", sql, output, replace=True)
+        assert pq.ParquetFile(output).metadata.num_rows == 1
         available.clear()
         with pytest.raises(RuntimeError):
             dbfox.sources()

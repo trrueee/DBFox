@@ -204,7 +204,9 @@ def rank(db, database_id, version, revision, query, rows, limit, distinct):
     """Share the catalog's dictionary matcher. Never index narrative or evidence."""
     matches = db.execute("""
         WITH hits AS (
-            SELECT t.schema_name,t.table_name,n.seq,n.topic,n.revision,a.alias,
+            SELECT t.schema_name,t.table_name,n.seq,n.topic,n.applies,n.revision,a.alias,
+                   dense_rank() OVER (PARTITION BY n.table_id,n.topic ORDER BY n.applies) +
+                   dense_rank() OVER (PARTITION BY n.table_id,n.topic ORDER BY n.applies DESC) - 1 AS scopes,
                    json_extract(n.body,'$.kind') AS kind, json_extract(q.value,'$[1]') AS tier,
                    row_number() OVER (PARTITION BY n.table_id ORDER BY json_extract(q.value,'$[1]') DESC,
                         length(a.alias) DESC,n.seq DESC,a.alias) AS position
@@ -229,7 +231,8 @@ def rank(db, database_id, version, revision, query, rows, limit, distinct):
         hit["matched_fields"].append("agent_note")
         hit["reasons"].append("unverified_agent_note")
         hit["agent_note"] = dict(note_id=match["seq"], topic=match["topic"], kind=match["kind"],
-                                 revision=match["revision"], alias=match["alias"])
+                                 revision=match["revision"], alias=match["alias"], applies_to=match["applies"],
+                                 matching_scopes=match["scopes"])
     return sorted(rows, key=lambda r: (-r["score"], r["schema_name"], r["name"], r["type"], r["table_name"]))[:limit]
 
 

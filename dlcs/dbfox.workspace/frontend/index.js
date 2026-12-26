@@ -259,15 +259,19 @@ function FilePreview({ view, context, binding, bindingReady, refreshKey, refresh
 
   if (!draft && !result) return React.createElement("p", { className: error ? "dbfox-workspace__error" : "dbfox-workspace__status", role: error ? "alert" : "status" }, error || "正在读取文件…");
   const loadedCharacters = result ? Array.from(result.content).length : 0;
+  const ask = context?.onAsk && bindingMatches ? message => context.onAsk({
+    label: state.path.split("/").pop(), authority: { kind: "dbfox.workspace.root", id: state.binding.id },
+    object: { kind: "dbfox.workspace.file", id: state.path, version: state.binding.binding_generation }, locator: state.path,
+  }, message) : undefined;
   return React.createElement("article", { className: "dbfox-workspace-file", "aria-busy": refreshing || undefined },
     refreshing ? React.createElement("p", { className: "dbfox-workspace__status", role: "status" }, "正在读取最新内容…") : null,
-    draft ? React.createElement(ProjectFileEditor, { draftKey, draft, state, result, complete, lineEnding, bindingMatches, refreshFiles }) : null,
+    draft ? React.createElement(ProjectFileEditor, { draftKey, draft, state, result, complete, lineEnding, bindingMatches, refreshFiles, ask }) : null,
     !draft ? React.createElement("div", { className: "dbfox-workspace-file__actions" },
       React.createElement("button", { type: "button", disabled: !lineEnding || startingEdit, onClick: startEditing }, startingEdit ? "正在打开编辑器…" : "编辑文件"),
       !lineEnding && complete ? React.createElement("small", null, "此文件的换行格式仅支持预览。") : null) : null,
     !draft ? React.createElement(host.ui.FileContent, { name: state.path, content: result.content, complete, htmlSourceByDefault: true,
       workspace: { projectId: state.projectId, generation: state.binding.binding_generation, sha256: result.sha256 },
-      onAsk: context?.onAsk ? message => context.onAsk({ label: state.path.split("/").pop(), authority: { kind: "dbfox.workspace.root", id: state.binding.id }, object: { kind: "dbfox.workspace.file", id: state.path, version: state.binding.binding_generation }, locator: state.path }, message) : undefined }) : null,
+      onAsk: ask }) : null,
     error && (!draft || bindingMatches) ? React.createElement("p", { className: "dbfox-workspace__error", role: "alert" }, error) : null,
     result?.content_truncated ? React.createElement("div", { className: "dbfox-workspace__read-more" },
       React.createElement("span", null, `已显示 ${loadedCharacters.toLocaleString()} 字符`),
@@ -286,11 +290,20 @@ function FilePreview({ view, context, binding, bindingReady, refreshKey, refresh
   );
 }
 
-function ProjectFileEditor({ draftKey, draft, state, result, complete, lineEnding, bindingMatches, refreshFiles }) {
+function ProjectFileEditor({ draftKey, draft, state, result, complete, lineEnding, bindingMatches, refreshFiles, ask }) {
   const inputId = React.useId();
+  const input = React.useRef(null);
   const dirty = draft.text !== draft.baseText;
   const diskChanged = Boolean(result && result.sha256 !== draft.baseSha);
   const canSave = complete && dirty && !draft.saving && !diskChanged;
+  function shareSelection() {
+    const { selectionStart: start, selectionEnd: end, value } = input.current;
+    const line = value.slice(0, start).split("\n").length;
+    const excerpt = value.slice(start, Math.min(start + 3000, end));
+    const status = dirty ? "未保存草稿" : "编辑器版本";
+    ask(`请结合 ${state.path} 第 ${line} 行附近的${status}${diskChanged ? "（磁盘版本已变化）" : ""}继续工作。` +
+      (excerpt ? "\n选中内容" + (end - start > excerpt.length ? "（已截取）" : "") + "：\n" + excerpt : ""));
+  }
 
   async function save() {
     if (!canSave || fileDrafts.get(draftKey) !== draft) return;
@@ -322,6 +335,7 @@ function ProjectFileEditor({ draftKey, draft, state, result, complete, lineEndin
     React.createElement("div", { className: "dbfox-workspace-file__actions" },
       React.createElement("button", { type: "button", className: "dbfox-workspace-editor__save", disabled: !canSave, onClick: save }, draft.saving ? "正在保存…" : "保存"),
       React.createElement("button", { type: "button", disabled: draft.saving, onClick: () => updateFileDraft(draftKey, null) }, dirty ? "放弃草稿" : "返回预览"),
+      ask ? React.createElement("button", { type: "button", onClick: shareSelection }, "选区或行号加入对话草稿") : null,
       draft.error && bindingMatches ? React.createElement("button", { type: "button", onClick: refreshFiles }, "刷新磁盘版本") : null,
       React.createElement("span", { role: "status" }, draft.saving ? "正在写入文件" : dirty ? "未保存" : draft.savedSha ? "已保存" : "")),
     !bindingMatches ? React.createElement("p", { role: "alert", className: "dbfox-workspace__error" }, "项目文件夹已变化。草稿可复制，保存已停用。") : null,
@@ -331,7 +345,7 @@ function ProjectFileEditor({ draftKey, draft, state, result, complete, lineEndin
       React.createElement("pre", null, result.content),
       React.createElement("button", { type: "button", disabled: !complete || !lineEnding || draft.saving, onClick: useDiskVersion }, "保留草稿，以此版本为保存基准")) : null,
     React.createElement("label", { htmlFor: inputId }, state.path),
-    React.createElement("textarea", { id: inputId, value: draft.text, readOnly: Boolean(draft.saving), spellCheck: false,
+    React.createElement("textarea", { id: inputId, ref: input, value: draft.text, readOnly: Boolean(draft.saving), spellCheck: false,
       autoCapitalize: "off", autoComplete: "off", wrap: "off", maxLength: 1_048_576,
       onChange: event => {
         if (fileDrafts.get(draftKey) === draft && !draft.saving) {

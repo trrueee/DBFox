@@ -231,6 +231,7 @@ class ContinuingTaskView(BaseModel):
     run: str | None
     last: str | None
     summary: str | None
+    handoff: str | None = None
     waiting: str | None
 
 

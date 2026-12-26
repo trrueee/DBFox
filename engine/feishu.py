@@ -239,6 +239,21 @@ def receive(db, key, kind, event, snapshot):
     checked(db, link, snapshot)
     item = exchange(link, receipt)
     db.add(item)
+    if content == "/tasks":
+        # Only task bindings approved for this exact plan, never goals or private working notes.
+        lines = []
+        for key, origin in cfg["tasks"].items():
+            task = db.get(ContinuingTask, key)
+            if (not task or task.origin != origin or task.session_id != link.session_id
+                    or task.scope != link.scope or task.status == "cancelled"):
+                continue
+            status = load_object(task.progress).get("waiting") or task.status
+            due = time.strftime(" · %Y-%m-%d %H:%M", time.localtime(task.due)) if (
+                task.status == "scheduled" and task.due) else ""
+            lines.append(f"{key[:8]} · {status}{due}")
+        item.state = "pending"
+        item.body = ("已绑定任务（DBFox 本机时间）\n" + "\n".join(lines))[:3000] if lines else "没有已绑定的任务。"
+        return
     if content == "/status":
         active = db.scalar(
             select(AgentRun.status).where(

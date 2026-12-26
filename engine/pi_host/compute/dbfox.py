@@ -1,6 +1,6 @@
 """Client for the current confirmed DBFox command. Uses only stdlib until Arrow is requested."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -139,21 +139,109 @@ def query_arrow(source, sql):
         raw.close()
 
 
-def query_file(source, sql, output):
+def query_file(source, sql, output, *, replace=False):
     path = Path(output)
     format = {".parquet": "parquet", ".arrow": "arrow"}.get(path.suffix.lower())
     if format is None:
         raise ValueError("Use .parquet or .arrow (IPC stream).")
-    if os.path.lexists(path):
+    if os.path.lexists(path) and not replace:
         raise FileExistsError("Output already exists.")
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with tmp:
             for block in _query(source, sql, format):
                 tmp.write(block)
-        os.link(tmp.name, path)
+        if replace:
+            os.replace(tmp.name, path)
+        else:
+            os.link(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
+
+
+def reconcile(left, right, *, keys, amount=None, examples=0):
+    """Compare two independent inputs at a common grain without materializing their join.
+
+    Pass Arrow tables/readers or Parquet and IPC paths. Align column names and units
+    first. Null keys never match. Amounts must be exact integers or decimals.
+    """
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    if isinstance(keys, str) or not keys or len(set(keys)) != len(keys) or amount in keys:
+        raise ValueError("Choose distinct key columns and a separate optional amount.")
+    if not isinstance(examples, int) or examples < 0:
+        raise ValueError("examples must be a nonnegative integer")
+    columns = [*keys, *([amount] if amount is not None else [])]
+    aliases = [f"k{i}" for i in range(len(keys))]
+    by = ", ".join(aliases)
+    missing = " OR ".join(f"{k} IS NULL" for k in aliases)
+    with ExitStack() as stack:
+        db = stack.enter_context(duckdb.connect(config={"enable_external_access": "false"}))
+        types = None
+        for side, source in (("lhs", left), ("rhs", right)):
+            if isinstance(source, (str, os.PathLike)):
+                path = Path(source)
+                file = stack.enter_context(path.open("rb"))
+                if path.suffix.lower() == ".parquet":
+                    parquet = pq.ParquetFile(file)
+                    schema = pa.schema([field for field in parquet.schema_arrow if field.name in columns])
+                    source = pa.RecordBatchReader.from_batches(schema, parquet.iter_batches(columns=schema.names))
+                else:
+                    magic = file.read(6)
+                    file.seek(0)
+                    if magic == b"ARROW1":
+                        reader = pa.ipc.open_file(file)
+                        source = pa.RecordBatchReader.from_batches(
+                            reader.schema, (reader.get_batch(i) for i in range(reader.num_record_batches)))
+                    else:
+                        source = pa.ipc.open_stream(file)
+            if len(set(n.casefold() for n in source.schema.names)) != len(source.schema.names):
+                raise ValueError("Ambiguous column names")
+            if not set(columns).issubset(source.schema.names):
+                raise ValueError(f"Check {side} columns: {columns}")
+            current = [source.schema.field(k).type for k in columns]
+            if types is not None and types != current:
+                raise ValueError(f"Align key and amount types explicitly: {types} vs {current}")
+            types = current
+            if amount is not None and not (pa.types.is_integer(types[-1]) or pa.types.is_decimal128(types[-1])):
+                raise ValueError("Use integer minor units or Decimal128 for exact reconciliation.")
+            # Fixed SQL names only. DuckDB projects columns and groups each input once.
+            db.register(side, source)
+            projected = db.table(side).select(*[duckdb.ColumnExpression(k).alias(f"k{i}")
+                                                 for i, k in enumerate(columns)])
+            projected.create_view(side + "_values")
+            value = f"k{len(keys)}" if amount is not None else "0"
+            db.execute(f"""CREATE TEMP TABLE {side}_groups AS
+                SELECT {by}, count(*) n, sum({value}) total, count(*)-count({value}) unknowns
+                FROM {side}_values GROUP BY {by}""")
+        joined = f"FROM lhs_groups a FULL OUTER JOIN rhs_groups b USING ({by})"
+        mismatch = "a.n IS NOT NULL AND b.n IS NOT NULL AND a.total IS DISTINCT FROM b.total"
+        result = db.execute(f"""SELECT
+            coalesce(sum(a.n),0) left_rows, coalesce(sum(b.n),0) right_rows,
+            count(*) FILTER (a.n>1) left_duplicate_groups, count(*) FILTER (b.n>1) right_duplicate_groups,
+            coalesce(sum(a.n) FILTER ({missing}),0) left_null_key_rows,
+            coalesce(sum(b.n) FILTER ({missing}),0) right_null_key_rows,
+            coalesce(sum(a.n) FILTER (b.n IS NULL),0) left_unmatched_rows,
+            coalesce(sum(b.n) FILTER (a.n IS NULL),0) right_unmatched_rows,
+            count(*) FILTER (a.n>1 AND b.n>1) many_to_many_groups,
+            coalesce(sum(a.n::HUGEINT*b.n),0) inner_join_rows,
+            sum(a.total) left_total, sum(b.total) right_total,
+            coalesce(sum(a.unknowns),0) left_missing_amounts, coalesce(sum(b.unknowns),0) right_missing_amounts,
+            count(*) FILTER ({mismatch}) unequal_matched_totals {joined}""")
+        report = dict(zip([col[0] for col in result.description], result.fetchone()))
+        if amount is None:
+            for key in ("left_total", "right_total", "left_missing_amounts", "right_missing_amounts", "unequal_matched_totals"):
+                del report[key]
+        if examples:
+            rows = db.execute(f"""SELECT {by}, a.n, b.n, a.total, b.total {joined}
+                WHERE a.n IS NULL OR b.n IS NULL OR a.n>1 OR b.n>1 OR a.unknowns+b.unknowns>0 OR ({mismatch})
+                ORDER BY ({mismatch}) DESC, a.n IS NULL OR b.n IS NULL DESC, {by} LIMIT ?""", [examples])
+            report["examples"] = [dict(key=dict(zip(keys, row)), rows=list(row[-4:-2]),
+                                       **({"totals": list(row[-2:])} if amount is not None else {}))
+                                  for row in rows.fetchall()]
+        return report
 
 
 def main():
@@ -186,6 +274,12 @@ def main():
     fields = cmd.add_mutually_exclusive_group()
     fields.add_argument("--column", dest="column_terms", action="append")
     fields.add_argument("--structure-only", dest="column_terms", action="store_const", const=[])
+    cmd = commands.add_parser("reconcile", help="Check join multiplicity and totals in local Parquet/Arrow inputs")
+    cmd.add_argument("left")
+    cmd.add_argument("right")
+    cmd.add_argument("--key", dest="keys", action="append", required=True)
+    cmd.add_argument("--amount", help="Exact amount column in the same unit on both sides")
+    cmd.add_argument("--examples", type=int, default=0, help="Include this many exceptional keys (default none)")
     cmd = commands.add_parser("query")
     cmd.add_argument("source")
     sql = cmd.add_mutually_exclusive_group(required=True)
@@ -194,6 +288,7 @@ def main():
     target = cmd.add_mutually_exclusive_group(required=True)
     target.add_argument("--format", choices=["arrow", "parquet"], help="binary stdout")
     target.add_argument("--output", help="new .parquet or .arrow file")
+    cmd.add_argument("--replace", action="store_true", help="Atomically refresh an existing output after success")
     args = parser.parse_args()
     if args.action == "setup":
         env = os.environ.copy()
@@ -203,7 +298,7 @@ def main():
         sys.exit(subprocess.call(["uv", "sync", "--locked", "--inexact", "--no-config", "--project",
                                   str(Path(__file__).resolve().parent)], env=env))
     if args.action != "query":
-        handlers = dict(sources=sources, overview=overview, tables=tables, search=search,
+        handlers = dict(sources=sources, overview=overview, tables=tables, search=search, reconcile=reconcile,
                         discover=discover, inspect=inspect)
         if args.action == "search" and args.source is None:
             if args.cursor:
@@ -211,14 +306,16 @@ def main():
             result = search_sources(args.term, distinct_tables=args.distinct_tables)
         else:
             result = handlers[args.action](**{k: v for k, v in vars(args).items() if k != "action"})
-        sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False).encode() + b"\n")
+        sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, default=str).encode() + b"\n")
         return
     statement = args.sql if args.sql is not None else (
         sys.stdin.buffer.read().decode("utf-8-sig") if args.sql_file == "-"
         else Path(args.sql_file).read_text(encoding="utf-8-sig"))
     if args.output:
-        query_file(args.source, statement, args.output)
+        query_file(args.source, statement, args.output, replace=args.replace)
     else:
+        if args.replace:
+            parser.error("--replace requires --output")
         if sys.stdout.isatty():
             parser.error("Pipe binary output to a program or use --output.")
         for block in _query(args.source, statement, args.format):

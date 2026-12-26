@@ -208,6 +208,10 @@ dbfox query SOURCE --sql-file - --format arrow
 
 #### 固定输入与离线复用
 
+项目命令可用 `dbfox query … --output model/current.parquet --replace` 在查询成功后原子替换同路径文件，默认仍拒绝覆盖。并发写入不保证顺序。Python 对应 `dbfox.query_file(..., replace=True)`。
+
+`dbfox reconcile input.parquet model/current.arrow --key site --key id --amount cents` 使用 PyArrow 和 DuckDB 分别按键聚合后全外连接。返回重复键组数、空键行数、未匹配行数、预期内连接行数和可选的逐键金额差异计数。空键不匹配，金额使用整数或 Decimal128，缺失值单列计数。需要核对异常键时加 `--examples 5`。Python 的 `dbfox.reconcile` 还接受 Arrow 表与批读取器。调用方负责对齐类型、期间、口径和单位，并保证来源独立。目录检索中的 agent_note 带适用范围和命中范围数，仍需按 note_id 读原始依据。
+
 通过 `project_resource_search` 查找会话已有输入。工具 `catalog_overview` 的 `dataset` 字段提供行列数和创建时间，并按来源给出附件、工作表、查询结果或程序输入引用。多源 SQL 仍可直接使用 `dataset_compose`。只需要本机程序时，Pi 可以在已授权目录中保留脚本、数据和交付文件。
 
 内置 Data 和 Workspace 同时启用时，Pi 可按需搜索 [dataset_exchange](../../dlcs/dbfox_data/backend/parquet_exchange.py)。每次交换都需要审批。目录必须由本次运行显式授权且版本不变。工具只接受项目根目录内的单个 Parquet 文件名。

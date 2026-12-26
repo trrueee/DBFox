@@ -47,6 +47,7 @@ export function PiConfirmDialog({ runId }: { runId: string }) {
             : "请核对本次操作。本机命令可以访问项目以外的文件和网络。"}</DialogDescription>
         </DialogHeader>
         <pre className="pi-confirm-content" dir="ltr">{data.message}
+          {preview?.fixtures && "\n仅使用以下模拟结果，不运行查询或读取绑定文件\n" + preview.fixtures}
           {preview && "\n" + preview.width + " px · " + (preview.actions.map(action =>
             action.target + (action.value == null ? "" : " → " + action.value) +
             (action.expect_text ? "，应显示「" + action.expect_text + "」" : "")).join("、") || "仅观察")}</pre>

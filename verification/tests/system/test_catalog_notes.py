@@ -57,6 +57,7 @@ def test_scope_and_drift(source):
     for index in range(6):
         note(source, applies_to=f"team {index}")
     page = source.inspect()["agent_notes"]
+    assert source.search("实际收入")[0]["agent_note"]["matching_scopes"] > 1
     tail = source.inspect(notes_before=page["next_notes_before"])["agent_notes"]
     assert len(page["items"] + tail["items"]) == 6
     old = source.scope["catalog_revision"]

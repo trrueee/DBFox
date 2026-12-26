@@ -132,18 +132,29 @@ def test_file_watch_and_declared_read(db_session, tmp_path, monkeypatch):
         DlcOperationContext("dbfox.workspace", "binding.create", project_id="ours"),
     )
     db = db_session
-    service, key, due = setup_task(db, snapshot, files=["signal.txt"], watch_files=True)
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    (root / "reports").mkdir()
+    report = "reports/current.parquet"
+    pq.write_table(pa.table({"x": [1], "other": [9]}), root / report)
+    service, key, due = setup_task(db, snapshot, files=["signal.txt"], projections={report:["x"]}, watch_files=True)
     service.tick(key, due)
     service.coordinator.wake.assert_not_called()
     db.expire_all()
     task = db.get(ContinuingTask, key)
-    path.write_text("final", encoding="utf8")
+    pq.write_table(pa.table({"x": range(21), "other": range(21)}), root / report)
     service.tick(key, task.due)
     service.coordinator.wake.assert_called_once_with("s")
     db.expire_all()
     run = db.get(AgentRun, task.run_id)
     run.status = "running"
-    assert manage(db, run.id, {"action": "read", "path": "signal.txt"}, snapshot)["content"] == "final"
+    assert manage(db, run.id, {"action": "read", "path": "signal.txt"}, snapshot)["content"] == "first"
+    read = dict(action="read", path=report)
+    first = manage(db, run.id, read, snapshot)
+    assert first["total"] == 21 and first["rows"][0] == {"x": 0}
+    with pytest.raises(ValueError):
+        manage(db, run.id, dict(read, page=2), snapshot)
+    assert manage(db, run.id, dict(read, page=2, version=first["version"]), snapshot)["rows"] == [{"x":20}]
     with pytest.raises(ValueError):
         manage(db, run.id, {"action": "read", "path": "other.txt"}, snapshot)
     run.status = "failed"
