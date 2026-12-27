@@ -17,34 +17,7 @@ from .audit import audit, read_rows
 from .export import file_hash, write_json, write_rows
 from .render import render_one
 from .scenarios import digest
-
-
-TOOL_START = "<tool_call>"
-TOOL_END = "</tool_call>"
-
-
-def tool_call(text):
-    """Strict Qwen-style JSON tool payload; do not try to execute predictions."""
-    if text.count(TOOL_START) != 1 or text.count(TOOL_END) != 1:
-        return None
-    before, suffix = text.split(TOOL_START)
-    payload, after = suffix.split(TOOL_END)
-    if before.strip() or after.strip():
-        return None
-    def unique_keys(pairs):
-        if len({key for key, _ in pairs}) != len(pairs):
-            raise ValueError("Duplicate keys")
-        return dict(pairs)
-    def reject_constant(token):
-        raise ValueError(f"Nonfinite literal: {token}")
-    try:
-        value = json.loads(payload, object_pairs_hook=unique_keys, parse_constant=reject_constant)
-    except (ValueError, RecursionError):
-        return None
-    if (not isinstance(value, dict) or set(value) != {"name", "arguments"}
-            or not isinstance(value["name"], str) or not isinstance(value["arguments"], dict)):
-        return None
-    return value
+from .qwen import tool_call
 
 
 def collate(samples, pad, torch):
@@ -139,13 +112,15 @@ def load_base(path):
     return tok, model
 
 
-def fit_adapter(base, rows, out, *, pad, seed, steps, device, bf16=False, grad_accum=1):
+def fit_adapter(base, rows, out, *, pad, seed, steps, device, bf16=False, grad_accum=1,
+                trainable_tokens=None):
     import torch
     from peft import LoraConfig, get_peft_model
     from transformers import Trainer, TrainingArguments, set_seed
     set_seed(seed)
     model = get_peft_model(base, LoraConfig(task_type="CAUSAL_LM", r=8, lora_alpha=16,
-                                          lora_dropout=0.0, target_modules="all-linear"))
+                                          lora_dropout=0.0, target_modules="all-linear",
+                                          trainable_token_indices=trainable_tokens))
     # Validation is held apart from fitting. No truncation, packing or repeated template application.
     class Examples(torch.utils.data.Dataset):
         def __init__(self, inputs):

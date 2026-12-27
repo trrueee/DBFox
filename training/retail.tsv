@@ -1,0 +1,26 @@
+lines	商品明细里有多少行记录？	SELECT count(*) FROM retail.line_items
+bills	一共开出多少张单据？包括撤销单。	SELECT count(*) FROM retail.invoices
+cancelled	被撤销的单据有几张？	SELECT count(*) FROM retail.invoices WHERE cancelled
+anonymous	未关联客户记录的单据数量是多少？	SELECT count(*) FROM retail.invoices WHERE NOT known_buyer
+known_sales	有客户信息且未被撤销的单据数是多少？	SELECT count(*) FROM retail.invoices WHERE known_buyer AND NOT cancelled
+fr_bills	法国（France）共有多少单据？	SELECT count(*) FROM retail.invoices WHERE market = 'France'
+de_cancel	德国（Germany）的撤销单据有多少张？	SELECT count(*) FROM retail.invoices WHERE market = 'Germany' AND cancelled
+non_uk	国家不是 United Kingdom 的单据有几张？	SELECT count(*) FROM retail.invoices WHERE market <> 'United Kingdom'
+markets	单据来自几个不同国家？	SELECT count(DISTINCT market) FROM retail.invoices
+lines_skus	明细涉及多少种不同的商品代码？	SELECT count(DISTINCT sku) FROM retail.line_items
+units	将所有明细件数按原符号相加，结果是多少？	SELECT sum(units) FROM retail.line_items
+gross_units	仅汇总件数大于零的行，件数合计多少？	SELECT sum(units) FROM retail.line_items WHERE units > 0
+negative_qty	件数小于零的明细有几行？	SELECT count(*) FROM retail.line_items WHERE units < 0
+negative_price	单价为负的记录多少条？	SELECT count(*) FROM retail.line_items WHERE price_mills < 0
+zero_price	多少行明细单价恰好为零？	SELECT count(*) FROM retail.line_items WHERE price_mills = 0
+free_units	零单价且件数为正的商品一共多少件？	SELECT sum(units) FROM retail.line_items WHERE price_mills = 0 AND units > 0
+max_units	单行交易的件数最大是多少？	SELECT max(units) FROM retail.line_items
+max_price	最高单价是多少千分之一英镑？	SELECT max(price_mills) FROM retail.line_items
+net_value	每行的件数乘单价后求和，保留负数，按千分之一英镑计算。	SELECT sum(units * price_mills) FROM retail.line_items
+dec_2010	2010年12月共几行明细？	SELECT count(*) FROM retail.line_items WHERE issued_day >= '2010-12-01' AND issued_day < '2011-01-01'
+autumn_units	2011年9月至11月的净件数是多少？	SELECT sum(units) FROM retail.line_items WHERE issued_day >= '2011-09-01' AND issued_day < '2011-12-01'
+cancel_units	已撤销单据上的带符号件数合计多少？	SELECT sum(units) FROM retail.invoices JOIN retail.line_items USING (invoice_id) WHERE cancelled
+known_lines	有关联客户记录的单据覆盖多少行明细？	SELECT count(*) FROM retail.invoices JOIN retail.line_items USING (invoice_id) WHERE known_buyer
+fr_value	France 所有单据的净金额是多少千分之一英镑？按明细带符号件数乘单价。	SELECT sum(units * price_mills) FROM retail.invoices JOIN retail.line_items USING (invoice_id) WHERE market = 'France'
+uk_sales	United Kingdom 未撤销单据对应几行商品明细？	SELECT count(*) FROM retail.invoices JOIN retail.line_items USING (invoice_id) WHERE market = 'United Kingdom' AND NOT cancelled
+de_units	Germany 未撤销单据覆盖的净件数合计多少？	SELECT sum(units) FROM retail.invoices JOIN retail.line_items USING (invoice_id) WHERE market = 'Germany' AND NOT cancelled

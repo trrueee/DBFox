@@ -1,0 +1,9 @@
+.office {display:grid;gap:12px;line-height:1.6;min-width:0}
+.office fieldset {border:0;padding:0;margin:0;min-width:0;display:grid;gap:10px}
+.office textarea,.office input {width:100%}
+.office textarea {min-height:95px;resize:vertical}
+.office article {white-space:pre-wrap;overflow-wrap:anywhere;padding:10px 0;border-top:1px solid var(--line)}
+.office [role=status] {position:sticky;top:0;background:#fff5d5;color:#593a0e;padding:10px}
+.office button {justify-self:start}
+.office button[aria-pressed=true] {background:var(--mint);color:var(--teal);font-weight:600}
+.office>.row {flex-wrap:wrap}

@@ -6,16 +6,42 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "keywords": ["pi-package"],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
-    "skills": ["./skills"]
+    "skills": [
+      "./skills"
+    ],
+    "extensions": [
+      "./src/extension.ts"
+    ]
   },
   "scripts": {
     "pi": "pi -e .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --experimental-strip-types --test --test-concurrency=1 tests/*.test.mjs",
+    "build": "vite build web",
+    "start": "node --experimental-strip-types src/server.ts",
+    "workspace": "npm run build && npm start --"
   },
   "dependencies": {
+    "@codemirror/lang-json": "6.0.2",
+    "@codemirror/lang-python": "6.2.1",
+    "@codemirror/lang-sql": "6.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@larksuiteoapi/node-sdk": "1.78.0",
+    "@uiw/react-codemirror": "4.25.14",
+    "croner": "11.1.0",
+    "decimal.js": "10.6.0",
+    "lucide-react": "1.92.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
+    "vega": "6.4.2",
+    "vega-interpreter": "2.3.2",
+    "vega-lite": "6.5.0",
     "zod": "4.6.7"
   },
   "peerDependencies": {
@@ -28,6 +54,12 @@
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
-    "typescript": "6.0.3"
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "playwright-core": "1.66.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.4"
   }
 }

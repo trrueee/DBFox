@@ -106,6 +106,10 @@ Thumbs.db
 .codex/
 .codex-temp/
 .codex-remote-attachments/
+/.codex-attachments/
+/jiti/
+/node-compile-cache/
+/pytest-of-*/
 .cursor/
 .agents/
 .superpowers/

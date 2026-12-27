@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { DataPage } from "../types.js";
 
-const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/);
+const id = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).refine(value=>value!=="constructor");
 const source = z.string().regex(/^result_[a-f0-9]{32}$/);
 const field = z.string().min(1).max(256);
 const title = z.string().trim().min(1).max(100);
@@ -45,6 +45,10 @@ export const surfaceBlock = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     ...bound, type: z.literal("table"), fields: z.array(field).min(1).max(16),
+  }),
+  z.strictObject({
+    ...bound, type:z.literal("vega"), fields:z.array(field).min(1).max(64),
+    grammar:z.string().max(32000).describe("Vega-Lite JSON string. Use layer, facet, concat, params, brush and transforms. Omit data and URLs. Only listed fields are provided."),
   }),
   z.strictObject({
     ...bound, type: z.literal("pivot"), rows: field, columns: field, field, aggregate, ...display,
@@ -110,7 +114,10 @@ export const surfaceSchema = z.strictObject({
         error("Choose one row for select, two endpoints for range, or distinct rows for multi.");
       }
     }
-    if (block.type === "table" && new Set(block.fields).size !== block.fields.length) error("Duplicate table fields.");
+    if ((block.type === "table" || block.type === "vega") && new Set(block.fields).size !== block.fields.length) error("Duplicate fields.");
+    if (block.type === "vega") {
+      try { parseGrammar(block.grammar); } catch { error("Use a local Vega-Lite specification with no embedded data, URLs or external bindings."); }
+    }
     if (!("source" in block) || block.type === "filter") return;
     const controls = block.where ?? [];
     if (new Set(controls).size !== controls.length || controls.some(key => !filters.has(key))) {
@@ -143,10 +150,22 @@ export const surfaceSchema = z.strictObject({
   });
   if (sources.size > 6 || filters.size > 8) fail("Use up to six sources and eight filters.");
   if (!spec.blocks.some(b => b.type === "metric" || b.type === "table" || b.type === "pivot" ||
-      b.type === "chart" || b.type === "formula")) fail("Add at least one analytical output.");
+      b.type === "chart" || b.type === "vega" || b.type === "formula")) fail("Add at least one analytical output.");
 });
 
 export type SurfaceSpec = z.infer<typeof surfaceSchema>;
+
+export function parseGrammar(text:string) {
+  const spec = JSON.parse(text, (key,value)=>{
+    if (["data","datasets","url","href","element","__proto__","constructor","prototype"].includes(key)
+        || (key === "mark" && (value === "image" || value?.type === "image")))
+      throw new Error("Only workspace data and local marks are supported");
+    return value;
+  });
+  if (!spec || typeof spec !== "object" || !["mark","layer","facet","concat","hconcat","vconcat","repeat"].some(key=>key in spec))
+    throw new Error("Missing Vega-Lite view");
+  return spec;
+}
 
 export function sourceIds(spec: SurfaceSpec): string[] {
   return [...new Set(spec.blocks.flatMap(block => "source" in block ? [block.source] : []))];
@@ -189,7 +208,7 @@ export function validateBindings(spec: SurfaceSpec, pages: DataPage[]): void {
       if (block.selected?.some(n => n > page.total)) throw new Error("Filter row lies outside its source.");
       continue;
     }
-    if (block.type === "table") block.fields.forEach(name => column(block, name));
+    if (block.type === "table" || block.type === "vega") block.fields.forEach(name => column(block, name));
     if (block.type === "metric" || block.type === "pivot") {
       if (requiresNumber(block.aggregate)) numeric(block, block.field);
       else column(block, block.field);

@@ -21,14 +21,14 @@
 3. **给 Agent 开放能力，给用户可复核的结果。** 按任务发现资产、查结构、选算法、编写程序、验证假设、生成交互界面。不要把示例题变成产品工作流。数据权限、密钥、源库写保护、外发确认放在实际操作边界。旧候选的单库、固定工具名单、每轮调用数、强制提交动作均无须照搬。
 4. **让电商知识进入日常分析。** Skill 提供通用方法，项目知识记录经确认的业务语义，实际计算支持数值结论。不要恢复独立电商模块或固定指标系统。模型微调是独立研发方向，数据与工具改进可以同步推进。
 
-## 当前能运行什么
+## 保留的实验代码
 
 | 范围 | 已有事实 | 尚缺什么 |
 | --- | --- | --- |
-| [原生 Pi 包](package.json) | 本地 `pi -e .` 加载 [五个 Skill](skills/)，覆盖分析、诊断、建模、质量和复盘。SDK 已核验五个都可由模型发现 | 当前包只声明 Skills。尚未注册 V2 数据工具、桌面、定时任务或飞书服务 |
-| [交互应用草案](src/surfaces/index.ts) | Zod 校验筛选、参数、指标、公式、图表、透视和表格的组合关系，按 [DataPage](src/types.ts) 核对字段、类型与行号，可导出 JSON Schema | 只有协议与绑定校验。没有运行中的渲染器、发布工具、成果库或版本编辑。校验不授予读取权限 |
+| [原生 Pi 包](package.json) | 注册[五个 Skill](skills/) 和[数据扩展](src/extension.ts)，本地工作区入口为 [server.ts](src/server.ts) | 实验配置独立于正式桌面，不承诺迁移会话或数据 |
+| [交互应用草案](src/surfaces/index.ts) | Zod 校验组合关系，配有[工作区渲染器](web/Surface.tsx)和[数据处理进程](data/README.md) | 类型检查、单元测试与前端构建不覆盖真实模型或线上飞书连接 |
 | [真实电商数据准备](../training/commerce_data.py) | 从两份固定摘要的 UCI 压缩包生成 Parquet，用 Python 原始记录汇总与 DuckDB 连接复算核对。[复现方法](../training/README.md) | 数据准备完成。尚未用这些数据完成 SFT、LoRA、真实 Pi 推理或泛化对照 |
-| 原桌面和旧 Pi 候选 | `engine/`、`desktop/`、`dlcs/` 的既有工作台仍在。原 `DBFOX_PI_CHAT` 入口仍是旧架构里的可选实验 | 运行 `./dev.ps1` 看到的是原桌面。旧版功能和测试结果不能计入新主干交付 |
+| 桌面产品 | 正式入口见 [Pi Harness](../docs/quality/pi-harness.md) | 实验结果单独记录，不能计入桌面验收 |
 
 ### 从干净检出复核
 
@@ -40,6 +40,8 @@ npm --prefix v2 run typecheck
 npm --prefix v2 test
 npm --prefix v2 run pi -- --version
 ```
+
+桌面主链见 [Pi Harness](../docs/quality/pi-harness.md)。V2 工作区使用用户 Pi 配置。离线对照服务的固定参数仅属于实验。需要复现实验时，启动 v2.local_model，设置 DBFOX_LAB_PORT，通过 `npm --prefix v2 run pi -- -e ./src/lab.ts` 加载实验提供方。仅设置端口不会在普通数据扩展中注册模型。
 
 `npm --prefix v2 run pi` 会以 `v2/` 为工作目录启动上游 Pi。已有 Pi 的用户也可以在自己的可信分析目录执行 `pi -e <本仓库的绝对路径>/v2`。按 Pi 自身方式选择模型后，可使用 `/skill:commerce-diagnostics` 附上真实问题。交互式使用会调用所选模型，可能产生费用。上面四条核验命令无需模型推理。原生 Pi 的文件和终端能力使用当前用户权限，工作目录本身不构成隔离。
 
