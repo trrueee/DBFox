@@ -17,7 +17,13 @@ import {
 } from "../lib/desktopHost";
 import "./TitleBar.css";
 
-export default function TitleBar({ title, titleHint, actions, leading }: { title?: string; titleHint?: string; actions?: ReactNode; leading?: ReactNode }) {
+export default function TitleBar({ title, titleHint, actions, leading, workspaceAction }: {
+  title?: string;
+  titleHint?: string;
+  actions?: ReactNode;
+  leading?: ReactNode;
+  workspaceAction?: ReactNode;
+}) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -46,6 +52,7 @@ export default function TitleBar({ title, titleHint, actions, leading }: { title
       <div className="titlebar-controls" onDoubleClick={(event) => event.stopPropagation()}>
         <Feishu />
         <ContinuingWork />
+        {workspaceAction}
         {isEngineDesktopHost() && (
           <div className="titlebar-window-controls">
             <button

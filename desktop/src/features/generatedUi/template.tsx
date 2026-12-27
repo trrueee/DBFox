@@ -1,4 +1,4 @@
-import { createElement, type ReactNode, type ChangeEvent, type KeyboardEvent } from "react";
+import { createElement, useInsertionEffect, type ReactNode, type ChangeEvent, type KeyboardEvent } from "react";
 import { Chart } from "./Chart";
 import { localId, paint, presentation } from "./appearance";
 import { parseFragment, type DefaultTreeAdapterMap } from "parse5";
@@ -167,6 +167,20 @@ const camel = (key: string) => key === "viewbox" ? "viewBox" : key.startsWith("a
 
 export class CollectionBindingError extends Error {}
 
+// Keep the host CSP intact. Each mounted document owns its sanitized rules;
+// generated attributes and row keys never become selectors.
+function TemplateRules({ rules }: { rules: string }) {
+  useInsertionEffect(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(rules);
+    document.adoptedStyleSheets = [...(document.adoptedStyleSheets ?? []), sheet];
+    return () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(item => item !== sheet);
+    };
+  }, [rules]);
+  return null;
+}
+
 export function compileTemplate(html: string) {
   const tree = parseFragment(html);
   const cache = new Map<string, (row: unknown, params: object) => unknown>();
@@ -204,6 +218,7 @@ export function compileTemplate(html: string) {
           String(a.order).localeCompare(String(b.order))));
       params["$" + key] = projected.map(entry => entry.value);
     }
+    const styles = new Map<string, string>();
     let count = 0;
     let chars = 0;
     function visit(node: Node, key: string, datum?: unknown, i = 0, repeated = false): ReactNode {
@@ -236,7 +251,15 @@ export function compileTemplate(html: string) {
       const svg = node.namespaceURI.endsWith("svg");
       if (!svg && tag === "title") return null;
       if (svg && a.id) props.id = localId(prefix, a.id);
-      if (a.style || a[":style"]) props.style = presentation(String(a[":style"] ? value(a[":style"]) : a.style));
+      if (a.style || a[":style"]) {
+        const allowed = presentation(String(a[":style"] ? value(a[":style"]) : a.style));
+        const rule = Object.entries(allowed).map(([property, val]) => property + ":" + val).join(";");
+        if (rule) {
+          const id = styles.get(rule) ?? prefix.replace(/[^A-Za-z0-9_-]/g, "") + "-" + styles.size;
+          styles.set(rule, id);
+          props["data-gui-rule"] = id;
+        }
+      }
       if (tag === "img") {
         if (!/^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(a.src)) return null;
         props.src = a.src;
@@ -324,6 +347,11 @@ export function compileTemplate(html: string) {
         node.childNodes.map((child, n) => visit(child, key + "." + n, datum, i));
       return createElement(tag, props, children);
     }
-    return tree.childNodes.map((n, i) => visit(n, String(i)));
+    const content = tree.childNodes.map((n, i) => visit(n, String(i)));
+    if (styles.size) {
+      const rules = Array.from(styles, ([rule, id]) => `[data-gui-rule="${id}"]{${rule}}`).join("\n");
+      content.push(<TemplateRules key="rules" rules={rules} />);
+    }
+    return content;
   };
 }

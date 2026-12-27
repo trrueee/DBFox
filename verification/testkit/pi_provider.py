@@ -40,7 +40,7 @@ def pi_provider(script):
                         text=result.display_text, ids=[c.id for c in calls],
                     )
                     data = "".join(f"data: {json.dumps(item)}\n\n" for item in chunks).encode()
-                self.send_response(200)
+                self.send_response(response.status_code if hasattr(script, "respond") else 200)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Content-Length", str(len(data)))
                 self.end_headers()

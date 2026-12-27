@@ -63,9 +63,14 @@ def preflight(source: AttachmentResourceHandle, cancelled: Callable[[], bool], d
         raise ToolInputError("第一版仅支持.xlsx工作簿。")
     if not source.path.is_file() or hashlib.sha256(source.path.read_bytes()).hexdigest() != source.content_sha256:
         raise ToolInputError("原始附件缺失或完整性检查失败。")
+    return check_archive(source.path, cancelled, deadline)
+
+
+def check_archive(file, cancelled: Callable[[], bool], deadline: float) -> dict[str, dict[str, int]]:
+    """Preflight an attachment path or the already opened, authorized project file."""
     statistics = {}
     try:
-        with zipfile.ZipFile(source.path) as archive:
+        with zipfile.ZipFile(file) as archive:
             entries = archive.infolist()
             names = [e.filename for e in entries]
             if len(entries) > 10_000 or len(names) != len(set(names)):
@@ -168,6 +173,74 @@ def _decimal(value, row: int, column: str) -> Decimal:
         raise ToolInputError(f"第{row}行「{column}」不是可可靠计算的数值；请澄清或明确排除该行。") from None
 
 
+def inspect_sheets(workbook, stats, sheet, cell_range, cancelled, deadline):
+    visible = [ws for ws in workbook if ws.sheet_state == "visible"]
+    if sheet is not None and sheet not in workbook.sheetnames:
+        raise ToolInputError("指定工作表不存在，请使用检视返回的完整名称。")
+    chosen = workbook[sheet] if sheet else visible[0] if len(visible) == 1 else None
+    if cell_range is not None and chosen is None:
+        raise ToolInputError("检视单元格范围前，请先指定工作表的完整名称。")
+    result = {"sheets": [{"name": ws.title, "state": ws.sheet_state,
+                          **stats.get(ws._worksheet_path, {})} for ws in workbook],
+              "full_data_scanned": False, "table": None,
+              "warnings": ["检视样本不代表全量统计；分析包括隐藏行和筛选隐藏的明细。公式不重算，计算涉及公式列时需要值副本。"]}
+    if chosen is not None:
+        if chosen.sheet_state != "visible":
+            raise ToolInputError("第一版分析仅支持可见工作表。")
+        extent = stats[chosen._worksheet_path]
+        bounds = _bounds(cell_range) if cell_range else (1, 1, max(1, min(extent["columns"], 8)), max(1, min(extent["rows"], 32)))
+        left, top, right, bottom = bounds
+        if bottom - top >= 64 or right - left >= 16:
+            raise ToolInputError("每次最多检视64行、16列，请缩小cell_range后分段读取。")
+        if top > max(1, extent["rows"]) or left > max(1, extent["columns"]):
+            raise ToolInputError("检视范围位于工作表实际数据边界之外。")
+        chosen.reset_dimensions()
+        samples: list[dict[str, object]] = []
+        candidates: list[dict[str, object]] = []
+        sensitive_positions: set[int] = set()
+        table = {"sheet": chosen.title, "cell_range": _address(bounds), "first_column": left,
+                 "candidate_headers": candidates, "samples": samples,
+                 "scanned_through_row": top - 1, "next_range": None}
+        result["table"] = table
+        # Start at row 1 to retain sensitivity labels above a later page.
+        # No unbounded data rows enter the response or durable facts.
+        for row_number, row in enumerate(chosen.iter_rows(min_row=1, max_row=bottom, max_col=right), 1):
+            checkpoint(cancelled, deadline)
+            values = [_cell_value(c) for c in row]
+            fields = [(i, v.strip()) for i, v in enumerate(values) if isinstance(v, str) and _field_name(v.strip()) and not v.startswith("=")]
+            # A value containing a word like "email" is still data when a
+            # preceding label already marked this column as sensitive.
+            window = ["[REDACTED]" if i in sensitive_positions and value is not None else value
+                      for i, value in enumerate(values[left - 1:right], left - 1)]
+            sensitive_positions.update(i for i, value in fields if is_sensitive_name(value))
+            if row_number < top:
+                continue
+            populated = [v for v in window if v is not None]
+            candidate = None
+            if (len(candidates) < 8 and len(populated) >= 2
+                    and all(isinstance(v, str) and _field_name(v.strip()) and not v.startswith("=") for v in populated)
+                    and len(populated) == len({v.strip().casefold() for v in populated})):
+                candidate = {"row": row_number, "headers": [
+                    str(v)[:80] if v is not None else None for v in window],
+                             "columns": [f"{get_column_letter(i + left)}{row_number}" for i, v in enumerate(window) if v is not None]}
+                candidates.append(candidate)
+            if populated:
+                samples.append({"row": row_number, "values": [
+                    str(_json_value(v))[:120] if v is not None else None for v in window
+                ], "truncated_columns": [get_column_letter(i + left) for i, v in enumerate(window) if v is not None and len(str(_json_value(v))) > 120]})
+            if len(json.dumps(result, ensure_ascii=False).encode()) > INSPECT_MAX_BYTES:
+                if populated:
+                    samples.pop()
+                if candidate is not None:
+                    candidates.pop()
+                break
+            table["scanned_through_row"] = row_number
+        scanned = table["scanned_through_row"]
+        if scanned < extent["rows"]:
+            table["next_range"] = _address((left, scanned + 1, right, min(scanned + bottom - top + 1, extent["rows"])))
+    return result
+
+
 class WorkbookService:
     def __init__(self, store: DataStateStore):
         self.store = store
@@ -178,72 +251,8 @@ class WorkbookService:
         stats = preflight(source, cancelled, deadline)
         workbook = load_workbook(BytesIO(source.path.read_bytes()), read_only=True, data_only=False, keep_links=False)
         try:
-            visible = [ws for ws in workbook if ws.sheet_state == "visible"]
-            if sheet is not None and sheet not in workbook.sheetnames:
-                raise ToolInputError("指定工作表不存在，请使用检视返回的完整名称。")
-            chosen = workbook[sheet] if sheet else visible[0] if len(visible) == 1 else None
-            if cell_range is not None and chosen is None:
-                raise ToolInputError("检视单元格范围前，请先指定工作表的完整名称。")
-            result = {"attachment_id": source.id, "content_sha256": source.content_sha256,
-                      "sheets": [{"name": ws.title, "state": ws.sheet_state,
-                                  **stats.get(ws._worksheet_path, {})} for ws in workbook],
-                      "full_data_scanned": False, "table": None,
-                      "warnings": ["检视样本不代表全量统计；分析包括隐藏行和筛选隐藏的明细。公式不重算，计算涉及公式列时需要值副本。"]}
-            if chosen is not None:
-                if chosen.sheet_state != "visible":
-                    raise ToolInputError("第一版分析仅支持可见工作表。")
-                extent = stats[chosen._worksheet_path]
-                bounds = _bounds(cell_range) if cell_range else (1, 1, max(1, min(extent["columns"], 8)), max(1, min(extent["rows"], 32)))
-                left, top, right, bottom = bounds
-                if bottom - top >= 64 or right - left >= 16:
-                    raise ToolInputError("每次最多检视64行、16列，请缩小cell_range后分段读取。")
-                if top > max(1, extent["rows"]) or left > max(1, extent["columns"]):
-                    raise ToolInputError("检视范围位于工作表实际数据边界之外。")
-                chosen.reset_dimensions()
-                samples: list[dict[str, object]] = []
-                candidates: list[dict[str, object]] = []
-                sensitive_positions: set[int] = set()
-                table = {"sheet": chosen.title, "cell_range": _address(bounds), "first_column": left,
-                         "candidate_headers": candidates, "samples": samples,
-                         "scanned_through_row": top - 1, "next_range": None}
-                result["table"] = table
-                # Start at row 1 to retain sensitivity labels above a later page.
-                # No unbounded data rows enter the response or durable facts.
-                for row_number, row in enumerate(chosen.iter_rows(min_row=1, max_row=bottom, max_col=right), 1):
-                    checkpoint(cancelled, deadline)
-                    values = [_cell_value(c) for c in row]
-                    fields = [(i, v.strip()) for i, v in enumerate(values) if isinstance(v, str) and _field_name(v.strip()) and not v.startswith("=")]
-                    sensitive_positions.update(i for i, value in fields if is_sensitive_name(value))
-                    if row_number < top:
-                        continue
-                    window = values[left - 1:right]
-                    populated = [v for v in window if v is not None]
-                    candidate = None
-                    if (len(candidates) < 8 and len(populated) >= 2
-                            and all(isinstance(v, str) and _field_name(v.strip()) and not v.startswith("=") for v in populated)
-                            and len(populated) == len({v.strip().casefold() for v in populated})):
-                        candidate = {"row": row_number, "headers": [
-                            "[REDACTED]" if i + left - 1 in sensitive_positions and v is not None and not is_sensitive_name(str(v))
-                            else str(v)[:80] if v is not None else None for i, v in enumerate(window)],
-                                     "columns": [f"{get_column_letter(i + left)}{row_number}" for i, v in enumerate(window) if v is not None]}
-                        candidates.append(candidate)
-                    if populated:
-                        samples.append({"row": row_number, "values": [
-                            "[REDACTED]" if i + left - 1 in sensitive_positions and v is not None and not is_sensitive_name(str(v))
-                            else str(_json_value(v))[:120] if v is not None else None
-                            for i, v in enumerate(window)
-                        ], "truncated_columns": [get_column_letter(i + left) for i, v in enumerate(window) if v is not None and len(str(_json_value(v))) > 120]})
-                    if len(json.dumps(result, ensure_ascii=False).encode()) > INSPECT_MAX_BYTES:
-                        if populated:
-                            samples.pop()
-                        if candidate is not None:
-                            candidates.pop()
-                        break
-                    table["scanned_through_row"] = row_number
-                scanned = table["scanned_through_row"]
-                if scanned < extent["rows"]:
-                    table["next_range"] = _address((left, scanned + 1, right, min(scanned + bottom - top + 1, extent["rows"])))
-            return result
+            view = inspect_sheets(workbook, stats, sheet, cell_range, cancelled, deadline)
+            return {"attachment_id": source.id, "content_sha256": source.content_sha256, **view}
         finally:
             workbook.close()
 

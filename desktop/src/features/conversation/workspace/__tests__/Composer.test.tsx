@@ -26,7 +26,7 @@ describe("Composer", () => {
 
     expect(container.querySelector(".conv-composer-rail")).toBeTruthy();
     expect(container.querySelector(".dbfox-composer")).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "继续提问" }).getAttribute("placeholder")).toBe("");
+    expect(screen.getByRole("textbox", { name: "继续提问" }).getAttribute("placeholder")).toBe("继续提问或补充要求…");
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(screen.getByRole("button", { name: "发送：立即执行" })).toBeTruthy();
   });
@@ -39,7 +39,7 @@ describe("Composer", () => {
     fireEvent.change(input, { target: { value: "  分析订单趋势  " } });
     fireEvent.click(screen.getByRole("button", { name: "发送：立即执行" }));
 
-    expect(onSend).toHaveBeenCalledWith("分析订单趋势", "queue", []);
+    expect(onSend).toHaveBeenCalledWith("分析订单趋势", "queue", [], {});
     await waitFor(() => expect(input.value).toBe(""));
   });
 
@@ -168,6 +168,7 @@ describe("Composer", () => {
       "统计总金额",
       "queue",
       [reference, { label: "分析结果", artifactId: "artifact_result" }],
+      {},
     );
     await waitFor(() => expect(onClearReferences).toHaveBeenCalledOnce());
   });
@@ -197,7 +198,7 @@ describe("Composer", () => {
 
     fireEvent.keyDown(input, { key: "Enter", isComposing: false });
 
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("分析中文输入", "queue", []));
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith("分析中文输入", "queue", [], {}));
   });
 
   it("keeps Shift+Enter available for multiline input", () => {

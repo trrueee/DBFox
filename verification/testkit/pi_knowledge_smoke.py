@@ -7,10 +7,13 @@ from contextlib import closing
 from hashlib import sha256
 from http.server import ThreadingHTTPServer
 import json
+import logging
 import os
 from pathlib import Path
 from secrets import token_hex
 import sqlite3
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 from types import SimpleNamespace
@@ -42,7 +45,54 @@ SAMPLES = {
 }
 
 
+def memory_turn(server, names, replies):
+    step = server.case
+    facts = next(part["text"] for entry in server.requests[-1]["input"] if entry.get("role") == "user"
+                 for part in entry["content"] if part["text"].startswith("Current DBFox project facts"))
+    fragments = json.loads(facts.split("\n", 1)[1])["context_fragments"]
+    memory = next((json.loads(f["content"]) for f in fragments if f["source_id"] == "dbfox.data.catalog_memory"), {})
+    if not replies:
+        assert bool(memory.get("project_knowledge_leads")) == (step in {"memory_correct", "memory_retire"}), step
+        assert "basis-private-to-inspection" not in facts
+        return names["schema_inspect"], {"targets": ["receipts"]}
+    inspection = replies[0]["facts"]
+    revision = {"memory_record": 0, "memory_correct": 1, "memory_retire": 2, "memory_absent": 0}[step]
+    if revision:
+        prior, = inspection["agent_notes"]["items"]
+        assert prior["revision"] == revision and not prior["needs_recheck"]
+        if revision == 1:
+            assert prior["finding"]["query_structure"]["grouped_by"] == [["main", "receipts", "state"]]
+    else:
+        assert "agent_notes" not in inspection
+    if len(replies) == 1:
+        return names["sql_validate"], {"sql": "SELECT state, COUNT(*) AS n FROM receipts GROUP BY state"}
+    if len(replies) == 2:
+        return names["sql_execute_readonly"], {"validation_artifact_id": replies[1]["facts"]["validation_artifact_id"]}
+    result_id = replies[2]["facts"]["artifact_id"]
+    if step != "memory_absent" and len(replies) == 3:
+        candidate = memory["learning_candidates"][0]
+        assert candidate["result_artifact_id"] == result_id
+        assert candidate["plan"] == ("compare" if revision else "consider_record")
+        if revision:
+            assert candidate["prior"]["note_id"] == prior["note_id"]
+        args = {key: inspection[key] for key in ("database_id", "resource_version", "catalog_revision")}
+        args.update(table="receipts", topic="收据分组", applies_to="收据", expected_revision=revision, action="retire")
+        if step != "memory_retire":
+            args.update(action="record", result_artifact_id=result_id, structure=memory["learning_candidates"][0]["structure"], finding={
+                "kind": "observation" if revision else "hypothesis", "statement": "按状态分组检查收据",
+                "basis": "basis-private-to-inspection", "columns": ["state"], "aliases": ["收据分类"]})
+        return names["catalog_note"], args
+    if step in {"memory_absent", "memory_retire"}:
+        assert not memory.get("learning_candidates")
+    if step != "memory_absent":
+        assert replies[3]["facts"]["items"][0]["revision"] == revision + 1
+    server.checked = True
+    return "submit_answer", {"parts": [{"text": "收据有两种状态。", "citations": [result_id]}]}
+
+
 def script(server, names, replies):
+    if server.case.startswith("memory_"):
+        return memory_turn(server, names, replies)
     if not replies:
         # No table, project instructions or method body in the initial request.
         assert server.definition["source_id"] not in json.dumps(server.requests[-1])
@@ -105,6 +155,29 @@ def run(root, server):
             with closing(sqlite3.connect(path)) as db, db:
                 db.executescript(ddl)
             source = c.bind_existing(path, {table} if not index else {table, "bills"})
+            if not index:
+                for stage, expected_kind in (("record", "hypothesis"), ("correct", "observation"),
+                                             ("retire", None), ("absent", None)):
+                    server.case = "memory_" + stage
+                    server.requests, server.checked, server.rejections = [], False, []
+                    url = "/api/v1/conversations"
+                    response = client.post(url, json={"project_id": c.project, "resource_intents": [
+                        {"kind": "dbfox.data.database", "id": source.database_id},
+                    ]}).raise_for_status()
+                    route = url + "/" + response.json()["session"]["id"]
+                    run_id = client.post(route + "/inputs", json={
+                        "content": "检查收据分类", "idempotency_key": server.case,
+                        "answer_requirements": {"evidence": "when_observed"}, "delivery_mode": "queue",
+                        "workspace_context": {}, "selected_artifact_ids": [],
+                    }).raise_for_status().json()["run_id"]
+                    report = smoke.settled(client, route, run_id)
+                    assert server.checked and report["status"] == "completed", (stage, server.rejections, report["status"])
+                    items = c.operation("catalog.table", database_id=source.database_id, table=table)["memory"]
+                    assert [item["kind"] for item in items] == ([expected_kind] if expected_kind else [])
+                    with SessionLocal() as db:
+                        evidence = list(db.scalars(select(AgentEvidenceRecord).where(AgentEvidenceRecord.run_id == run_id)))
+                        assert len(evidence) == 1
+                    print(server.case, "completed", flush=True)
             listing = c.operation("catalog.tables", database_id=source.database_id)
             scope = {"database_id": source.database_id, "resource_version": source.version,
                      "catalog_revision": listing["catalog_revision"], "term": "门店到账额",
@@ -135,7 +208,7 @@ def run(root, server):
                 route = url + "/" + response.json()["session"]["id"]
                 run_id = client.post(route + "/inputs", json={
                     "content": "按当前确认口径，门店到账额是多少分？", "idempotency_key": table + "_" + case,
-                    "answer_requirements": {"evidence": "when_observed"}, "delivery_mode": "queue",
+                    "answer_requirements": {"evidence": "required"}, "delivery_mode": "queue",
                     "workspace_context": {}, "selected_artifact_ids": [],
                 }).raise_for_status().json()["run_id"]
                 report = smoke.settled(client, route, run_id)
@@ -155,10 +228,17 @@ def run(root, server):
 
 
 if __name__ == "__main__":
-    with TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), smoke.Fixture) as http:
+    if "--worker" not in sys.argv:
+        with TemporaryDirectory() as tmp:
+            code = subprocess.call([sys.executable, "-m", "verification.testkit.pi_knowledge_smoke", "--worker", tmp])
+        sys.exit(code)
+    with ThreadingHTTPServer(("127.0.0.1", 0), smoke.Fixture) as http:
         with patch.object(smoke, "catalog_call", script):
             Thread(target=http.serve_forever, daemon=True).start()
             try:
-                run(Path(tmp), http)
+                run(Path(sys.argv[-1]), http)
             finally:
                 http.shutdown()
+                from engine.db import engine
+                engine.dispose()
+                logging.shutdown()

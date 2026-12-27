@@ -63,8 +63,11 @@ class WorkbookProvider:
             self.source_id = re.search(r"att_[0-9a-f]{32}", text).group()
         if self.followup and self.database_id is None:
             self.database_id = re.search(r"wb_[0-9a-f]{32}", text).group()
+        searches = {item["call_id"] for item in payload["input"]
+                    if item.get("type") == "function_call" and item["name"] == "tool_search"}
         for item in payload["input"]:
-            if item.get("type") != "function_call_output" or item["call_id"] in self.outputs:
+            if (item.get("type") != "function_call_output" or item["call_id"] in searches
+                    or item["call_id"] in self.outputs):
                 continue
             result = json.loads(item["output"])
             self.outputs[item["call_id"]] = result
@@ -82,30 +85,24 @@ class WorkbookProvider:
                 self.rows = facts["rows"]
                 self.result_id = facts["artifact_id"]
         plan = self.plan()
-        items = []
+        from verification.testkit.pi_chat_smoke import events
         if self.step < len(plan):
             name, arguments = plan[self.step]
             wire_name = self.registry.provider_name_for_key(ToolKey(owner_id="dbfox.data", local_name=name))
-            definition = next(t for t in payload["tools"] if t.get("name") == wire_name)
-            if definition.get("defer_loading"):
-                items += [
-                    {"id": f"search_{self.step}", "type": "tool_search_call", "execution": "server", "call_id": None,
-                     "status": "completed", "arguments": {"paths": [wire_name]}},
-                    {"id": f"loaded_{self.step}", "type": "tool_search_output", "execution": "server", "call_id": None,
-                     "status": "completed", "tools": [definition]},
-                ]
-            items.append({"id": f"call_{self.step}", "type": "function_call", "status": "completed",
-                          "call_id": f"workbook-{self.step}", "name": wire_name, "arguments": json.dumps(arguments)})
-            self.step += 1
+            available = {tool.get("name") for tool in payload["tools"]}
+            if wire_name not in available:
+                # Discover deferred tools through the same native Pi path as the desktop.
+                call_id = f"search-{self.step}"
+                assert "tool_search" in available and call_id not in searches, (name, available)
+                events = events(len(self.requests), "tool_search", {"query": name, "limit": 1},
+                                False, ids=[call_id])
+            else:
+                events = events(len(self.requests), wire_name, arguments, False, ids=[f"workbook-{self.step}"])
+                self.step += 1
         else:
             assert self.rows is not None
-            items.append({"id": "answer", "type": "message", "role": "assistant", "status": "completed",
-                "phase": "final_answer", "content": [{"type": "output_text", "annotations": [], "logprobs": [],
-                "text": self.answer() + "{{cite:" + self.result_id + "}}"}]})
-        from verification.testkit.pi_chat_smoke import events
-        item = items[-1]
-        events = list(events(len(self.requests), item.get("name"), json.loads(item.get("arguments", "{}")),
-                             False, text=item.get("content", [{}])[0].get("text", ""), ids=[item.get("call_id")]))
+            events = events(len(self.requests), None, {}, False,
+                            text=self.answer() + "{{cite:" + self.result_id + "}}")
         body = "".join(f"data: {json.dumps(e)}\n\n" for e in events)
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=body)
 

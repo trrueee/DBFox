@@ -1,7 +1,7 @@
 .dbfox-message {
   display: flex;
   width: 100%;
-  max-width: 95%;
+  min-width: 0;
   flex-direction: column;
   gap: 8px;
 }
@@ -36,6 +36,7 @@
 }
 
 .dbfox-message__actions {
+  color: var(--color-text-secondary);
   display: flex;
   align-items: center;
   gap: 4px;

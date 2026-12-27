@@ -9,6 +9,8 @@ import { LoadingState } from "../../components/ui";
 import { useConversationStore } from "../../stores/conversationStore";
 import type { DockViewContribution } from "./types";
 import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
+import { useDlcStore } from "../dlc/extensionStore";
+import { ProjectWorkbench } from "../resources/ProjectWorkbench";
 import { artifactKind, ResourceIcon } from "../../components/resources/resourcePresentation";
 import type { WorkspaceDockTab } from "../../types/workspace";
 
@@ -34,6 +36,14 @@ function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
 }
 
 export const coreDockViews: readonly DockViewContribution[] = [
+  {
+    viewType: CORE_DOCK_VIEW_TYPES.projectWorkbench,
+    icon: view => useDlcStore.getState().contributions.connectors.find(item => item.id === view.stateKey)?.icon,
+    resolveTitle: view => view.title,
+    isVisible: (view, context) => Boolean(view.projectId && view.stateKey) && view.projectId === context.activeProjectId,
+    render: (view, context) => view.stateKey && view.projectId === context.activeProjectId
+      ? <ProjectWorkbench connectorId={view.stateKey} projectId={view.projectId} /> : null,
+  },
   {
     viewType: CORE_DOCK_VIEW_TYPES.interactive,
     preferredWidth: 680,

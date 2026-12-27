@@ -143,6 +143,16 @@ export function WorkspaceDock({
     persistDockMutation(activeConversationId, { action: "close", surface_key: viewKey });
     void window.dbfoxDesktop?.browser?.close(viewKey).catch(() => undefined);
   }, [activeConversationId, closeDockTab, handleResourceAction]);
+  const [fullscreen, setFullscreen] = useState(false);
+  const focusConversation = useCallback((collapse: boolean) => {
+    setFullscreen(false);
+    if (collapse) setDockOpen(false);
+    requestAnimationFrame(() => {
+      if (selectActiveWorkbenchScopeId(useWorkspaceStore.getState()) !== workbenchScopeId) return;
+      const composer = document.querySelector<HTMLTextAreaElement>(".app-conversation-panel .dbfox-composer textarea:not(:disabled)");
+      if (composer && !composer.closest("[inert]")) composer.focus({ preventScroll: true });
+    });
+  }, [setDockOpen, workbenchScopeId]);
   const handleAsk = useCallback((reference: WorkbenchReference, message?: string) => {
     const current = useWorkspaceStore.getState();
     if (current.activeProjectId !== activeProjectId || selectActiveWorkbenchScopeId(current) !== workbenchScopeId) return;
@@ -151,7 +161,8 @@ export function WorkspaceDock({
       const draft = selectActiveWorkbench(current).draftInput ?? "";
       current.setDraftInput(`${draft}${draft ? "\n\n" : ""}${message}`);
     }
-  }, [activeProjectId, workbenchScopeId, addWorkbenchReference]);
+    focusConversation(Boolean(document.querySelector('.app-v3-stage[data-compact="true"] .workspace-dock')));
+  }, [activeProjectId, workbenchScopeId, addWorkbenchReference, focusConversation]);
   // Subscribe so active runtime contributions are reflected in production Dock consumers.
   const dlcDockViews = useDlcStore((s) => s.contributions.dockViews);
   useEffect(() => {
@@ -273,26 +284,9 @@ export function WorkspaceDock({
     });
   };
 
-  const [fullscreen, setFullscreen] = useState(false);
-
   if (!dockOpen) {
     return (
       <aside className="workspace-dock workspace-dock--collapsed" aria-label="工作区">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="workspace-dock__expand"
-              onClick={() => setDockOpen(true)}
-              aria-label="展开工作区"
-            >
-              <SidebarSimpleIcon size={20} mirrored aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>展开工作区</TooltipContent>
-        </Tooltip>
         {visibleTabs.slice(0, 4).map((tab) => (
           <Tooltip key={tab.viewKey}>
             <TooltipTrigger asChild>
@@ -324,13 +318,7 @@ export function WorkspaceDock({
       <header className="workspace-dock__tabbar">
         <Tooltip><TooltipTrigger asChild>
         <Button type="button" variant="ghost" size="icon-sm" className="workspace-dock__return-conversation"
-          onClick={() => {
-            const composer = document.querySelector<HTMLTextAreaElement>(".app-conversation-panel .dbfox-composer textarea:not(:disabled)");
-            setDockOpen(false);
-            requestAnimationFrame(() => {
-              if (composer?.isConnected && !composer.closest("[inert]")) composer.focus({ preventScroll: true });
-            });
-          }} aria-label="返回对话">
+          onClick={() => focusConversation(true)} aria-label="返回对话">
           <ArrowLeftIcon size={20} aria-hidden="true" />
         </Button>
         </TooltipTrigger><TooltipContent>返回对话</TooltipContent></Tooltip>

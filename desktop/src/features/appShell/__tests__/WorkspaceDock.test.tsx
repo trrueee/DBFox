@@ -172,7 +172,8 @@ describe("WorkspaceDock", () => {
     useWorkspaceStore.getState().setDockOpen(false);
     renderDock();
 
-    expect(screen.getByRole("button", { name: "展开工作区" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "工作区" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "展开工作区" })).toBeNull();
     expect(screen.queryByRole("tab", { name: "SQL 控制台" })).toBeNull();
   });
 
@@ -202,7 +203,7 @@ describe("WorkspaceDock", () => {
     expect(view.getByTestId("sql-console")).toBeTruthy();
   });
 
-  it("renders active DLC Dock views through the production WorkspaceDock", async () => {
+  it.each([true, false])("returns a DLC reference to the draft with compact=%s", async (compact) => {
     setWorkbench(true, "acme.runtime.view:1", [{
         viewKey: "acme.runtime.view:1",
         viewType: "acme.runtime.view",
@@ -234,8 +235,11 @@ describe("WorkspaceDock", () => {
       artifactViews: [],
     });
 
-    renderDock();
+    const dock = renderDock();
+    dock.container.className = "app-v3-stage";
+    dock.container.dataset.compact = String(compact);
     fireEvent.click(await screen.findByTestId("dlc-dock-view"));
+    expect(useWorkspaceStore.getState().workbenchByConversation["draft:default"].open).toBe(!compact);
     expect(
       useWorkspaceStore.getState().workbenchByConversation["draft:default"].references,
     ).toEqual([{

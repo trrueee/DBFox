@@ -38,13 +38,13 @@ def register_core_functions(registry: ToolRegistry) -> None:
 
 
 def register_dataset_exchange(registry: ToolRegistry, snapshot) -> None:
-    """Grant the built-in exchange only the intersection of two explicit resource scopes."""
+    """Only compose project table operations when both built-in owners are present."""
     owners = {item.dlc_id for item in snapshot.active_dlcs if item.builtin}
     if {"dbfox.workspace", "dbfox.data"} <= owners:
         compose = next(item for item in snapshot.tools
                        if item.owner_id == "dbfox.data" and item.tool.name == "dataset_compose")
-        registry.register(compose.tool.workspace_exchange(), owner=compose.owner_id,
-                          package_digest=compose.package_digest)
+        for tool in compose.tool.workspace_tools():
+            registry.register(tool, owner=compose.owner_id, package_digest=compose.package_digest)
 
 
 def register_conversation_functions(registry: ToolRegistry) -> None:

@@ -3,7 +3,6 @@ import {
   PulseIcon,
   BrainIcon,
   FoldersIcon,
-  HouseIcon,
   ChatCircleIcon,
   PaletteIcon,
   PlusIcon,
@@ -14,14 +13,16 @@ import type { AppSettingsSection } from "../../types/settings";
 
 export interface UseAppCommandsProps {
   conversations: ConversationSummary[];
+  projects?: readonly { id: string; name: string }[];
   showSmartQueryHome: () => void;
-  showProjectOverview: () => void;
-  openConversation: (conversationId: string) => void;
+  showProjectOverview: (projectId?: string) => void;
+  openConversation: (conversationId: string, projectId: string) => void;
   openSettings: (section?: AppSettingsSection) => void;
 }
 
 export function useAppCommands({
   conversations,
+  projects,
   showSmartQueryHome,
   showProjectOverview,
   openConversation,
@@ -32,15 +33,8 @@ export function useAppCommands({
       {
         id: "new-task",
         name: "新任务",
-        category: "新任务",
-        icon: <PlusIcon size={16} />,
-        action: () => showSmartQueryHome(),
-      },
-      {
-        id: "home",
-        name: "主页",
         category: "前往",
-        icon: <HouseIcon size={16} />,
+        icon: <PlusIcon size={16} />,
         action: () => showSmartQueryHome(),
       },
       {
@@ -73,20 +67,31 @@ export function useAppCommands({
         action: () => openSettings("diagnostics"),
       },
     ];
-    conversations.slice(0, 8).forEach((conversation) => {
+    const names = new Map(projects?.map(project => [project.id, project.name]));
+    names.forEach((name, id) => items.push({
+      id: `project-${id}`,
+      name,
+      category: "项目",
+      icon: <FoldersIcon size={16} />,
+      action: () => showProjectOverview(id),
+    }));
+    conversations.forEach((conversation) => {
+      const projectId = conversation.project_id;
+      if (!projectId || !names.has(projectId)) return;
       items.push({
         id: `conversation-${conversation.id}`,
         name: conversation.title || "新对话",
-        description: conversationCommandDescription(conversation),
-        category: "最近工作",
+        description: `${names.get(projectId)} · ${conversationCommandDescription(conversation)}`,
+        category: "对话",
         icon: <ChatCircleIcon size={16} />,
-        action: () => openConversation(conversation.id),
+        action: () => openConversation(conversation.id, projectId),
       });
     });
 
     return items;
   }, [
     conversations,
+    projects,
     showSmartQueryHome,
     showProjectOverview,
     openConversation,

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import { useConversationStore } from "../../stores/conversationStore";
+import { selectActiveConversationId, selectActiveWorkbench, useWorkspaceStore } from "../../stores/workspaceStore";
 import { readSnapshotFields, type ArtifactSnapshotBinding } from "../conversation/workspace/inlineSnapshot";
 import { ArtifactCard } from "../workspace/artifacts/ArtifactCard";
 import type { Surface } from "./protocol";
+import "./generatedSurface.css";
 
 type Rows = Awaited<ReturnType<typeof readSnapshotFields>>;
 type Scalar = Rows[number][string];
@@ -20,6 +22,7 @@ export function GeneratedPreview({ surface }: { surface: Surface }) {
 export function GeneratedSurface(props: {
   surface: Surface;
   binding: ArtifactSnapshotBinding;
+  inline?: boolean;
   onOpenSource?: () => void;
   onAsk?: (text: string) => void;
 }) {
@@ -32,7 +35,19 @@ export function GeneratedSurface(props: {
   if (scope === null || surface.fields.some(field => !binding.columns.includes(field))) {
     return <p role="status">数据源不可用，未读取数据。</p>;
   }
-  return <SurfaceContent key={JSON.stringify([scope, binding.key, surface])} {...props} />;
+  const { binding: { session, id }, surface: { title } } = props;
+  function askFromChat(text: string) {
+    const store = useWorkspaceStore.getState();
+    const detail = useConversationStore.getState().detailById[session];
+    if (selectActiveConversationId(store) !== session || !detail || detail.project_id !== store.activeProjectId
+      || JSON.stringify([detail.project_id, detail.context_epoch, detail.resource_intents]) !== scope) return;
+    const draft = selectActiveWorkbench(store).draftInput;
+    store.addWorkbenchReference({ artifactId: id, label: `${title} · 来源快照` });
+    store.setDraftInput([draft, text].filter(Boolean).join("\n\n"));
+    document.querySelector<HTMLTextAreaElement>(".app-conversation-panel .dbfox-composer textarea:not(:disabled)")?.focus();
+  }
+  return <SurfaceContent key={JSON.stringify([scope, binding.key, surface])} {...props}
+    onAsk={props.inline ? askFromChat : props.onAsk} />;
 }
 
 function SurfaceContent({ surface, binding, onOpenSource, onAsk }: Parameters<typeof GeneratedSurface>[0]) {
@@ -62,18 +77,31 @@ function SurfaceContent({ surface, binding, onOpenSource, onAsk }: Parameters<ty
     const idx = id ? selections.get(id) : undefined;
     return rows && group && idx !== undefined ? rows.filter(row => row[group.field] === group.values[idx]) : rows ?? [];
   };
-  return <ArtifactCard title={surface.title} tone="insight" compact badge={`快照 v${binding.version}`}
+  const coverage = rows && (rows.length === binding.rowCount ? `共 ${rows.length} 行`
+    : `当前视图仅使用快照前 ${rows.length} / ${binding.rowCount} 行，不代表完整结果`);
+  function followUp() {
+    const conditions = Array.from(selections, ([id, index]) => {
+      const { field, values } = groups.get(id)!;
+      const value = display(values[index]);
+      return `${JSON.stringify(field)} = ${value.length > 100 ? "（长值省略）" : value}`;
+    });
+    const filters = conditions.length ? `\n当前筛选：${conditions.join("；")}` : "";
+    onAsk?.(`请核对「${surface.title}」的数据来源、完整性和结论。快照 v${binding.version}，${coverage}。${filters}`);
+  }
+  return <ArtifactCard className="analysis-surface" title={surface.title} tone="insight" compact badge={`快照 v${binding.version}`}
     headerAccessory={<Button variant="outline" size="sm" type="button" disabled={data === "loading"}
       onClick={rows ? () => { setData(null); setSelections(new Map()); } : open}>
       {data === "loading" ? "读取中…" : rows ? "收起数据" : data === "failed" ? "重试" : "读取数据"}
     </Button>}>
     {data === "failed" && <p role="status">无法核对快照或读取权限，未展示数据。</p>}
-    {rows && <p role="status">{rows.length === binding.rowCount ? `共 ${rows.length} 行`
-      : `当前视图仅使用快照前 ${rows.length} / ${binding.rowCount} 行，不代表完整结果`}</p>}
-    <div className={surface.columns === 1 ? "grid gap-3" : "grid gap-3 md:grid-cols-2"}>
+    {rows && <div className="analysis-surface__scope"><span role="status">{coverage}</span>
+      {selections.size > 0 && <Button variant="ghost" size="sm" type="button" onClick={() => setSelections(new Map())}>清除筛选</Button>}
+    </div>}
+    <div className="analysis-surface__grid" data-columns={surface.columns}>
       {surface.nodes.map(node => {
         if (node.type === "text") return <p key={node.id}>{node.text}</p>;
         if (!rows) return <p key={node.id}>{node.title}</p>;
+        if (!rows.length && node.type !== "count") return null;
         if (node.type === "select") return <label className="flex flex-wrap items-center gap-2" key={node.id}>{node.title}
           <select className="artifact-pill max-w-full" value={selections.get(node.id) ?? ""} onChange={event => {
             const current = event.target.value;
@@ -92,20 +120,21 @@ function SurfaceContent({ surface, binding, onOpenSource, onAsk }: Parameters<ty
           const counts = new Map<Scalar, number>();
           selected.forEach(row => counts.set(row[node.field], (counts.get(row[node.field]) ?? 0) + 1));
           return <section key={node.id} aria-label={node.title}><strong>{node.title}</strong>
-            <ul>{Array.from(counts, ([v, n], i) => <li key={i}>{display(v)} <meter min={0} max={selected.length} value={n}
-              aria-label={`${node.title}：${display(v)}`} /> {n}</li>)}</ul>
+            <ul className="analysis-surface__bars">{Array.from(counts, ([v, n], i) => <li key={i}><span>{display(v)}</span><meter min={0} max={selected.length} value={n}
+              aria-label={`${node.title}：${display(v)}`} /> <span>{n}</span></li>)}</ul>
           </section>;
         }
-        return <section key={node.id} className="hifi-md-table-wrap"><table className="hifi-md-table" aria-label={node.title}>
+        return <section key={node.id} className="hifi-md-table-wrap"><strong>{node.title}</strong><table className="hifi-md-table" aria-label={node.title}>
           <thead><tr>{node.fields.map(field => <th key={field} scope="col">{field}</th>)}</tr></thead>
           <tbody>{selected.map((row, index) => <tr key={index}>{node.fields.map(field => <td key={field}>{display(row[field])}</td>)}</tr>)}</tbody>
         </table></section>;
       })}
     </div>
+    {rows?.length === 0 && <p>此快照没有数据，无法展示明细和分布。</p>}
     {(onOpenSource || (rows && onAsk)) && <div className="flex flex-wrap gap-2">
       {onOpenSource && <Button variant="ghost" size="sm" type="button" onClick={onOpenSource}>查看来源</Button>}
       {rows && onAsk && <Button variant="ghost" size="sm" type="button"
-        onClick={() => onAsk("请核对这个分析界面的数据来源、完整性和结论。")}>请 Agent 核对</Button>}
+        onClick={followUp}>请 Agent 核对</Button>}
     </div>}
   </ArtifactCard>;
 }

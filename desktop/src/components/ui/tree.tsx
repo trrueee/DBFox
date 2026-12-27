@@ -101,7 +101,10 @@ export function Tree<T>({
   const service = useMachine(treeView.machine, {
     id,
     collection,
-    defaultExpandedValue: loadItemChildren ? [] : [...defaultExpandedIds],
+    defaultExpandedValue: loadItemChildren ? defaultExpandedIds.filter(value => {
+      const node = baseCollection.findNode(value);
+      return node && baseCollection.getNodeChildren(node).length > 0;
+    }) : [...defaultExpandedIds],
     ...(selectedIds ? { selectedValue: [...selectedIds] } : {}),
     selectionMode: "single",
     expandOnClick: true,
@@ -171,12 +174,19 @@ export function Tree<T>({
   useEffect(() => {
     if (!loadItemChildren) return;
     if (initialExpansionRef.current?.rootItem !== rootItem) {
-      initialExpansionRef.current = { rootItem, pending: new Set(defaultExpandedIds) };
+      initialExpansionRef.current = { rootItem, pending: new Set(defaultExpandedIds.filter(id => !api.expandedValue.includes(id))) };
     }
     const pending = initialExpansionRef.current.pending;
     const available = [...pending].filter(value => api.collection.findNode(value));
-    available.forEach(value => pending.delete(value));
-    if (available.length) api.expand(available);
+    if (!available.length) return;
+    // StrictMode restarts the machine on mount. Only consume expansion for a live effect.
+    let active = true;
+    queueMicrotask(() => {
+      if (!active || currentRootRef.current !== rootItem) return;
+      available.forEach(value => pending.delete(value));
+      api.expand(available);
+    });
+    return () => { active = false; };
   }, [api, defaultExpandedIds, loadItemChildren, rootItem]);
   const collectionRoot = api.collection.rootNode as T;
   const rootChildren = api.collection.getNodeChildren(collectionRoot) as T[];

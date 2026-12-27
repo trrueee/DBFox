@@ -44,6 +44,10 @@ assert not check["unequal_matched_totals"]
 
 省略 amount 可只看关联基数。inner_join_rows 是直接等值连接的预期行数，空键不匹配。单看总额会掩盖不同键间相互抵消的错误。需要定位异常且允许查看键时传 examples=5。生效时间、分母、零值分配和来源独立性需要另行验证。确认需要更新已有结果时用 `dbfox query SOURCE --sql-file model/input.sql --output model/latest.parquet --replace`，或 query_file 的 replace=True。保留历史时另取文件名。
 
+在分析过程中自行规划和整理项目知识。按来源、表、主题和适用范围组织，别名用于下次检索。无需用户建库、挑选条目或批准笔记。只读、私密飞书上下文、用户要求不记或缺少权限时跳过写入，继续原任务。不要把笔记管理变成业务提问。
+
+先查看 project_knowledge_leads，按需核查原表。执行分组或关联后查看 learning_candidates 的 plan。consider_record 时先检查原表再判断复用价值。compare 时用 prior 指定的表和 note_id 查看旧笔记，内容相同就复用。recheck 时重验目录或到期内容。verify_again 只表示历史重复，需重新执行验证。只从 current 为真的候选原样复制 structure 和 result_artifact_id。即使结构一样，过滤范围和业务含义也可能不同。
+
 单个数据库表上的持久线索可用 `catalog_note`。只写适合该项目中有权读取此来源的人看到的信息。不要保存原始行、凭据、个人偏好或其他受限来源的内容。临时推理可以留在当前会话。
 
 值得保留的通常是跨任务仍能减少歧义的依据，例如标识符在哪个范围内唯一、换算关系何时生效。一次计算的结果可能很快过期，此时保留可重算的方法更有用。过滤列、抽样或单页里没看到某个字段，只支持描述本次可见范围。新数据与旧观察不符时，区分原观察错误、适用范围不同和口径随时间变化；可沿用仍成立的部分，并注明尚待业务确认的解释。

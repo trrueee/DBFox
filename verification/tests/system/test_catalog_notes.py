@@ -1,12 +1,17 @@
 """New product contracts for scoped, revisable agent observations."""
 from importlib import import_module
+import json
 
 import pytest
 from pydantic import ValidationError
 
 from dbfox_dlc_api import ContextContributionInput, ToolInputError
+from engine.agent.artifact import Artifact, ArtifactRelationType
+from engine.agent.context_fragment import ContextArtifactObservation
 from engine.runtime_composition import build_product_tool_registry
 from engine.tools.materialization import materialize_tools
+from engine.tools.runtime import ToolRunContext
+from verification.tests.system.test_dbfox_data_domain_model import _data_tool, _invoke
 from verification.tests.system.test_catalog_knowledge import Catalog, definition
 
 pytest_plugins = ["verification.tests.system.test_workspace_mutation_safety"]
@@ -27,6 +32,175 @@ def note(source, action="record", **options):
 def source(tmp_path):
     return Catalog(tmp_path, "CREATE TABLE incoming(ref TEXT PRIMARY KEY, fee INTEGER);"
                    "CREATE TABLE other(ref TEXT PRIMARY KEY);", "incoming")
+
+
+def recall(source, query, refs=None):
+    memory = next(c for c in (f(None) for f in source.snapshot.context_contributors)
+                  if c.id == "dbfox.data.catalog_memory")
+    items = memory.build(ContextContributionInput(session_id="new-conversation", run_id="new-run",
+        current_request=query, resource_refs=source.refs if refs is None else refs))
+    if not items:
+        return []
+    fragment, = items
+    assert fragment.lane == "resource" and len(fragment.content) <= 4000
+    assert FINDING["basis"] not in fragment.content and FINDING["statement"] not in fragment.content
+    data = json.loads(fragment.content)
+    assert data["evidence"] is False
+    return data["project_knowledge_leads"]
+
+
+def table_memory(source):
+    detail = _invoke(source.snapshot, "catalog.table", "ours", dict(database_id=source.db, table=source.leaf))
+    assert detail.resource_version == source.refs[0].version and detail.table["id"] == source.scope["table_id"]
+    return detail.memory
+
+
+def test_automatic_recall_and_table_summary_only_project_active_versions(source):
+    source.review(definition=definition())
+    assert not table_memory(source) and not recall(source, "实际收款")
+    source.review("confirm", 1, share_with_agent=True)
+    note(source)
+    assert [i["kind"] for i in table_memory(source)] == ["confirmed", "hypothesis"]
+    lead, = recall(source, "对照实际收入与实际收款")
+    assert lead["knowledge_term"] == "交易口径" and lead["agent_note"]["kind"] == "hypothesis"
+    assert lead["database_id"] == source.db and lead["table"] == source.leaf
+    assert recall(source, "检查 incoming")[0]["agent_note"] == lead["agent_note"]
+    assert recall(source, "fee") and not recall(source, "实际收入", ())
+    assert not recall(source, "实际收入", (source.refs[0].model_copy(update={"version": "9:9"}),))
+    assert not recall(source, "明天天气")
+    note(source, expected_revision=1, finding=dict(FINDING, aliases=["扣费后金额"]))
+    assert not recall(source, "实际收入") and recall(source, "扣费后金额")
+    note(source, "retire", expected_revision=2)
+    source.review("withdraw", 2)
+    assert not recall(source, "扣费后金额与实际收款") and not table_memory(source)
+
+
+def test_authorized_sources_with_the_same_table_and_term_are_independent(source):
+    from engine.runtime_composition import build_attempt_resource_resolver
+    note(source)
+    second = _invoke(source.snapshot, "profiles.create", "ours", {
+        "name": "second", "provider": "sqlite", "is_read_only": True,
+        "initial_database_name": str(source.path),
+    }).databases[0].id
+    rev = _invoke(source.snapshot, "catalog.refresh", "ours", {"database_id": second}).catalog_revision
+    refs = tuple(d.to_scope_ref() for d in source.snapshot.resource_providers[0](None, "ours"))
+    other = next(ref for ref in refs if ref.id == second)
+    assert not recall(source, "实际收入", (other,))
+    tool = _data_tool(source.registry, "catalog_note")
+    ctx = ToolRunContext.for_invocation(request=None, tool_name=tool.name, invocation_id="second",
+        idempotency_key="second", scope_refs=refs,
+        resources=build_attempt_resource_resolver(snapshot=source.snapshot).resolve(refs))
+    tool.run(tool.input_model.model_validate(dict(action="record", database_id=second, table="incoming",
+        topic="第二个来源", applies_to="业务部门", finding=FINDING, catalog_revision=rev,
+        resource_version=other.version)), ctx)
+    assert {i["database_id"] for i in recall(source, "实际收入", refs)} == {source.db, second}
+    assert recall(source, "实际收入", (other,))[0]["agent_note"]["topic"] == "第二个来源"
+    assert recall(source, "实际收入")[0]["agent_note"]["topic"] == "净收款"
+
+
+def test_due_notes_and_inventory_drift_are_recheck_only(source, monkeypatch):
+    note(source, finding=dict(FINDING, revisit_on="2099-01-01"))
+    module = import_module(_data_tool(source.registry, "catalog_note").__class__.__module__)
+    memory = import_module(module.__package__ + ".catalog_memory")
+    with monkeypatch.context() as patch:
+        for m in (module, memory):
+            patch.setattr(m, "_today", lambda: "2099-01-01")
+        assert not recall(source, "实际收入") and not table_memory(source)
+        assert source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
+    source.refresh()
+    assert not recall(source, "实际收入") and not table_memory(source)
+    assert source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
+    note(source, expected_revision=1)
+    assert recall(source, "实际收入") and not source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
+
+
+def test_private_values_and_unpaired_structure_rejected(source):
+    for text in ("secret: example", "密钥：example", "sk-" + "x" * 32):
+        with pytest.raises(ToolInputError):
+            note(source, finding=dict(FINDING, basis=text))
+    with pytest.raises(ValidationError):
+        note(source, result_artifact_id="missing")
+    assert not table_memory(source)
+
+
+def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
+    artifacts = {}
+
+    def invocation(name):
+        return ToolRunContext.for_invocation(request=None, tool_name=name, invocation_id=name,
+            idempotency_key=name, scope_refs=source.refs, resources=source.resources,
+            artifact_loader=artifacts.get, artifact_relation_loader=lambda *_: ())
+
+    for name, args in (("sql_validate", {"sql": "SELECT a.ref, SUM(a.fee) FROM incoming a "
+                           "JOIN other b ON a.ref=b.ref WHERE b.ref != 'private-filter' GROUP BY a.ref"}),
+                       ("sql_execute_readonly", {"validation_artifact_id": "sql"})):
+        tool = _data_tool(source.registry, name)
+        outcome = tool.run(tool.input_model.model_validate(args), invocation(name))
+        for a in outcome.artifacts:
+            artifacts[a.key] = Artifact(id=a.key, session_id="s", run_id="r", type=a.type, title=a.title,
+                payload=a.payload, resource_refs=a.resource_refs, schema_version=a.schema_version,
+                relations=[dict(relation=ArtifactRelationType.VALIDATED_BY, artifact_id="safety")] if a.key == "sql"
+                else [dict(relation=ArtifactRelationType.DERIVED_FROM, artifact_id="sql")] if a.key == "result" else [])
+    memory = next(c for c in (f(None) for f in source.snapshot.context_contributors)
+                  if c.id == "dbfox.data.catalog_memory")
+    recent = tuple(ContextArtifactObservation(artifact_id=a.id, artifact_type=a.type, observation_id=a.id,
+        schema_version=a.schema_version, payload=a.payload, resource_refs=a.resource_refs, run_status="running")
+        for a in artifacts.values())
+    context = ContextContributionInput(session_id="s", run_id="r", current_request="关联检查",
+                                       resource_refs=source.refs, recent_artifacts=recent)
+    fragment, = memory.build(context)
+    assert "private-filter" not in fragment.content and "SELECT" not in fragment.content
+    candidate, = json.loads(fragment.content)["learning_candidates"]
+    assert candidate["plan"] == "consider_record" and candidate["current"]
+    assert candidate["catalog_revision"] == source.scope["catalog_revision"]
+    structure = candidate["structure"]
+    assert structure["join_equalities"] == [[[["main", "incoming", "ref"], ["main", "other", "ref"]]]]
+    assert structure["grouped_by"] == [["main", "incoming", "ref"]] and structure["filtered"]
+    assert not memory.build(context.model_copy(update={"resource_refs": ()}))
+    older = tuple(a.model_copy(update={"run_status": "completed"}) for a in recent)
+    assert not memory.build(context.model_copy(update={"recent_artifacts": older}))
+    repeated = next(a for a in older if a.artifact_id == "result").model_copy(update={"artifact_id": "second"})
+    summary, = memory.build(context.model_copy(update={"recent_artifacts": (*older, repeated)}))
+    historical = json.loads(summary.content)["learning_candidates"][0]
+    assert historical["executions"] == 2 and historical["plan"] == "verify_again"
+    assert not memory.build(context.model_copy(update={"recent_artifacts": (*older, older[-1])}))
+    current = repeated.model_copy(update={"run_status": "running", "artifact_id": "live"})
+    plan, = memory.build(context.model_copy(update={"recent_artifacts": (*older, current)}))
+    assert json.loads(plan.content)["learning_candidates"][0]["result_artifact_id"] == "live"
+    tool = _data_tool(source.registry, "catalog_note")
+    req = tool.input_model.model_validate(dict(action="record", table="incoming", topic="关联方式",
+        resource_version=source.refs[0].version, catalog_revision=source.scope["catalog_revision"],
+        applies_to="Finance", finding=FINDING, structure=structure, result_artifact_id="result"))
+    ctx = invocation(tool.name)
+    assert tool.admit(req, ctx).status == "allowed"
+    forged = req.model_copy(update={"structure": req.structure.model_copy(update={"filtered": False})})
+    assert tool.admit(forged, ctx).status == "blocked"
+    assert tool.admit(req.model_copy(update={"result_artifact_id": "unavailable"}), ctx).status == "blocked"
+    tool.run(req, ctx)
+    found = source.inspect()["agent_notes"]["items"][0]
+    assert found["finding"]["query_structure"] == structure and "private-filter" not in json.dumps(found)
+    assert recall(source, "查看 other")[0]["table"] == "incoming"
+
+    # Match the structure even if a new business phrase misses the text index.
+    fragment, = memory.build(context)
+    assert FINDING["statement"] not in fragment.content and FINDING["basis"] not in fragment.content
+    plan, = json.loads(fragment.content)["learning_candidates"]
+    assert plan["plan"] == "compare"
+    assert plan["prior"] == {"schema": "main", "table": "incoming", "note_id": found["note_id"]}
+    # Retiring a separate scope must not hide the still-active method.
+    other = req.model_copy(update={"applies_to": "Operations"})
+    tool.run(other, ctx)
+    tool.run(other.model_copy(update={"action": "retire", "expected_revision": 1, "finding": None,
+                                      "structure": None, "result_artifact_id": None}), ctx)
+    fragment, = memory.build(context)
+    assert json.loads(fragment.content)["learning_candidates"][0]["prior"] == plan["prior"]
+    source.refresh()
+    fragment, = memory.build(context)
+    stale, = json.loads(fragment.content)["learning_candidates"]
+    assert stale["plan"] == "recheck" and stale["prior"] == plan["prior"]
+    note(source, "retire", topic="关联方式", expected_revision=1)
+    assert not memory.build(context)
+    assert not memory.build(context.model_copy(update={"recent_artifacts": (*older, repeated)}))
 
 
 def test_note_search_revision_and_review_independence(source):

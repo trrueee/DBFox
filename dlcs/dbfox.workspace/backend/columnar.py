@@ -67,7 +67,7 @@ def _cell(value) -> Cell:
 def _batches(source, request: PageRequest):
     import pyarrow as pa
 
-    if request.path.endswith(".parquet"):
+    if request.path.lower().endswith(".parquet"):
         import pyarrow.parquet as pq
         parquet = pq.ParquetFile(source)
         schema = parquet.schema_arrow

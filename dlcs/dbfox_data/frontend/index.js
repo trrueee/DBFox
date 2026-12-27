@@ -13,12 +13,12 @@ let React;
 let openWorkbookSource;
 let openComputeWorkbench;
 let openTabularFileSource;
-let dialogProjectId = null;
+let pendingConnectionScope = null;
 const groupsByProject = new Map();
 const loadedProjects = new Set();
 const profileLoads = new Map();
 const catalogByDatabase = new Map();
-const catalogLoading = new Set();
+const catalogLoading = new Map();
 const catalogErrors = new Map();
 const tableStateByKey = new Map();
 const sqlStateByKey = new Map();
@@ -73,6 +73,10 @@ function providerLabel(provider) {
   return "MySQL";
 }
 
+function availableResource(item) {
+  return Boolean(item && (!item.status || item.status === "active"));
+}
+
 function databaseKey(projectId, databaseId) {
   for (const group of groupsByProject.get(projectId) || []) {
     const database = (group.databases || []).find(item => item.id === databaseId);
@@ -83,15 +87,26 @@ function databaseKey(projectId, databaseId) {
   return `${projectId}:${databaseId}:unavailable`;
 }
 
-async function loadCatalog(projectId, databaseId, options = {}) {
-  const { refresh = false, cursor = null, append = false } = options;
+function loadCatalog(projectId, databaseId, options = {}) {
   const key = databaseKey(projectId, databaseId);
-  catalogLoading.add(key);
-  catalogErrors.delete(key);
+  if (catalogLoading.has(key)) return catalogLoading.get(key);
+  const request = readCatalog(projectId, databaseId, key, options).finally(() => {
+    if (catalogLoading.get(key) === request) catalogLoading.delete(key);
+    emit();
+  });
+  catalogLoading.set(key, request);
   emit();
+  return request;
+}
+
+async function readCatalog(projectId, databaseId, key, options) {
+  const { refresh = false, cursor = null, append = false } = options;
+  catalogErrors.delete(key);
+  let refreshed;
   try {
     if (refresh) {
-      await host.operations.invoke("catalog.refresh", { database_id: databaseId }, { projectId });
+      refreshed = await host.operations.invoke("catalog.refresh", { database_id: databaseId }, { projectId });
+      if (key !== databaseKey(projectId, databaseId)) return;
     }
     const result = await host.operations.invoke("catalog.tables", {
       database_id: databaseId,
@@ -99,29 +114,27 @@ async function loadCatalog(projectId, databaseId, options = {}) {
       cursor,
     }, { projectId });
     if (key !== databaseKey(projectId, databaseId)) return;
-    if (append) {
-      const previous = catalogByDatabase.get(key);
-      const previousTables = Array.isArray(previous?.tables) ? previous.tables : [];
-      catalogByDatabase.set(key, {
-        ...result,
-        tables: [...previousTables, ...(Array.isArray(result?.tables) ? result.tables : [])],
-      });
-    } else {
-      catalogByDatabase.set(key, result);
-    }
-  } catch (reason) {
+    const previous = catalogByDatabase.get(key);
+    if (append && previous?.catalog_revision !== result.catalog_revision) return readCatalog(projectId, databaseId, key, {});
+    catalogByDatabase.set(key, {
+      ...result,
+      refreshedAt: refreshed?.refreshed_at ?? (previous?.catalog_revision === result.catalog_revision ? previous?.refreshedAt : null),
+      treeRevision: (previous?.treeRevision || 0) + (append || refresh ? 1 : 0),
+      tables: append ? [...previous.tables, ...result.tables] : result.tables,
+    });
+  } catch {
     if (key !== databaseKey(projectId, databaseId)) return;
-    catalogErrors.set(key, reason instanceof Error ? reason.message : "读取数据库目录失败。");
-    throw reason;
-  } finally {
-    catalogLoading.delete(key);
-    emit();
+    const message = refresh && !refreshed ? "刷新失败，请检查连接和读取权限。" : "读取数据库目录失败。";
+    catalogErrors.set(key, message);
+    throw new Error(message);
   }
 }
 
 function openDatabaseWorkbench(projectId) {
+  const stateKey = `${host.workbench.currentScopeId()}:${projectId}`;
   host.dockViews.open({ viewKey: `database-explorer:${projectId}`, viewType: EXPLORER_VIEW_TYPE,
-    title: "数据库", closeable: true, projectId, stateKey: `${host.workbench.currentScopeId()}:${projectId}` });
+    title: "数据库", closeable: true, projectId, stateKey });
+  return stateKey;
 }
 
 function openSqlConsole(projectId, database) {
@@ -170,9 +183,8 @@ function openTable(projectId, database, table) {
   });
 }
 
-function ConnectionDialog({ projectId, embedded = false }) {
-  const dialogRef = React.useRef(null);
-  const [provider, setProvider] = React.useState("mysql");
+function ConnectionDialog({ projectId, group, onClose, onSaved }) {
+  const [provider, setProvider] = React.useState(group?.profile.provider || "mysql");
   const [name, setName] = React.useState("");
   const [hostName, setHostName] = React.useState("");
   const [port, setPort] = React.useState("3306");
@@ -183,30 +195,29 @@ function ConnectionDialog({ projectId, embedded = false }) {
   const [readOnly, setReadOnly] = React.useState(false);
   const [advanced, setAdvanced] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [picking, setPicking] = React.useState(false);
+  const busy = saving || picking;
   const [error, setError] = React.useState("");
 
-  React.useEffect(() => {
-    if (embedded) return;
-    const element = dialogRef.current;
-    if (element && !element.open) element.showModal();
-    return () => {
-      if (element?.open) element.close();
-    };
-  }, []);
-
-  function syncClosed() {
-    if (dialogProjectId !== projectId) return;
-    dialogProjectId = null;
-    emit();
+  function close() {
+    if (!busy) onClose();
   }
 
-  function close() {
-    if (saving) return;
-    if (dialogRef.current?.open) dialogRef.current.close();
-    syncClosed();
+  async function chooseFile() {
+    setPicking(true);
+    setError("");
+    try {
+      const file = await host.nativeDialogs.pickFile({ title: "选择 SQLite 数据库", accept: ["sqlite", "sqlite3", "db", "db3"] });
+      if (file) {
+        setDatabase(file.path);
+        if (!group && !name.trim()) setName(file.name.slice(0, 128));
+      }
+    } catch { setError("无法选择文件，请手动输入 SQLite 文件路径。"); }
+    finally { setPicking(false); }
   }
 
   function selectProvider(value) {
+    if (value === "sqlite" || provider === "sqlite") { setDatabase(""); setPassword(""); }
     setProvider(value);
     setPort(value === "postgresql" ? "5432" : value === "mysql" ? "3306" : "");
     setError("");
@@ -214,19 +225,32 @@ function ConnectionDialog({ projectId, embedded = false }) {
 
   async function save(event) {
     event.preventDefault();
+    if (busy) return;
     const profileName = name.trim();
     const databaseName = database.trim();
-    if (!profileName || !databaseName) {
-      setError("请填写连接名称和数据库。");
+    const displayName = (databaseName.split(/[\\/]/).pop() || databaseName).slice(0, 128);
+    if ((!group && !profileName) || !databaseName) {
+      setError(group ? "请填写数据库名称或文件路径。" : "请填写连接名称和数据库。");
       return;
     }
-    if (provider !== "sqlite" && (!hostName.trim() || !username.trim() || !password)) {
+    if (group?.databases.some(item => item.database_name === databaseName)) {
+      setError("这个数据库已在当前连接中。");
+      return;
+    }
+    if (!group && provider !== "sqlite" && (!hostName.trim() || !username.trim() || !password)) {
       setError("网络数据库需要 Host、用户名和密码。");
       return;
     }
     setSaving(true);
     setError("");
     try {
+      if (group) {
+        const added = await host.operations.invoke("databases.add", {
+          profile_id: group.profile.id, database_name: databaseName, display_name: profileName || displayName,
+        }, { projectId });
+        onSaved(added.id);
+        return;
+      }
       let passwordRef = null;
       let leaseId;
       if (provider !== "sqlite") {
@@ -236,7 +260,7 @@ function ConnectionDialog({ projectId, embedded = false }) {
         passwordRef = enrollment.credentials[0]?.id || null;
         leaseId = enrollment.lease_id;
       }
-      await host.operations.invoke("profiles.create", {
+      const created = await host.operations.invoke("profiles.create", {
         name: profileName,
         provider,
         host: provider === "sqlite" ? null : hostName.trim(),
@@ -246,13 +270,11 @@ function ConnectionDialog({ projectId, embedded = false }) {
         is_read_only: readOnly,
         environment,
         initial_database_name: databaseName,
-        initial_database_display_name: databaseName.split(/[\\/]/).pop() || databaseName,
+        initial_database_display_name: displayName,
       }, { projectId, credentialLeaseId: leaseId });
-      await loadProfiles(projectId);
-      if (dialogRef.current?.open) dialogRef.current.close();
-      syncClosed();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "保存连接失败。");
+      onSaved(created.databases[0]?.id);
+    } catch {
+      setError(group ? "未能确认添加结果。请核对当前连接的数据库列表。" : "未能确认保存结果。请核对连接列表及凭据设置。");
     } finally {
       setSaving(false);
     }
@@ -261,26 +283,30 @@ function ConnectionDialog({ projectId, embedded = false }) {
   const field = (label, input) => React.createElement("label", { className: "dbfox-data-dialog__field" },
     React.createElement("span", null, label), input);
   const input = (props) => React.createElement("input", { className: "dbfox-data-dialog__input", ...props });
+  const sqliteField = React.createElement("div", { className: "dbfox-data-dialog__file" },
+    field("SQLite 文件", input({ value: database, autoFocus: Boolean(group), maxLength: 1024,
+      onChange: event => setDatabase(event.target.value), placeholder: "D:\\data\\sales.sqlite" })),
+    host.nativeDialogs.canPickFile ? React.createElement("button", { type: "button", className: "dbfox-data-dialog__button",
+      onClick: () => void chooseFile() }, picking ? "选择中…" : "选择文件") : null);
 
-  return React.createElement(embedded ? "section" : "dialog", {
-    ref: dialogRef,
-    className: `dbfox-data-dialog${embedded ? " dbfox-data-dialog--embedded" : ""}`,
-    closedby: "any",
+  return React.createElement("section", {
+    className: "dbfox-data-dialog dbfox-data-dialog--embedded",
     "aria-labelledby": "dbfox-data-dialog-title",
     "aria-describedby": "dbfox-data-dialog-description",
-    onCancel: (event) => {
-      event.preventDefault();
-      close();
-    },
-    onClose: syncClosed,
+    onKeyDown: event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); close(); } },
   },
     React.createElement("form", { className: "dbfox-data-dialog__form", onSubmit: (event) => void save(event) },
       React.createElement("header", { className: "dbfox-data-dialog__header" },
         React.createElement("div", null,
-          React.createElement("h2", { id: "dbfox-data-dialog-title" }, "新建数据库连接"),
-          React.createElement("p", { id: "dbfox-data-dialog-description" }, "连接配置保存在当前 Project；密码只进入系统凭据库。")),
-        React.createElement("button", { type: "button", className: "dbfox-data-dialog__close", onClick: close, "aria-label": "关闭" }, React.createElement(host.ui.Icon, { name: "x", size: 16 }))),
-      React.createElement("div", { className: "dbfox-data-dialog__body" },
+          React.createElement("h2", { id: "dbfox-data-dialog-title" }, group ? "添加已有数据库" : "新建数据库连接"),
+          React.createElement("p", { id: "dbfox-data-dialog-description" }, group ? `${group.profile.name} · ${providerLabel(provider)}` : "连接属于当前项目，密码保存在系统凭据库。")),
+        React.createElement("button", { type: "button", disabled: busy, className: "dbfox-data-dialog__close", onClick: close, "aria-label": "关闭" }, React.createElement(host.ui.Icon, { name: "x", size: 16 }))),
+      React.createElement("fieldset", { className: "dbfox-data-dialog__body", disabled: busy },
+        group ? React.createElement(React.Fragment, null,
+          provider === "sqlite" ? sqliteField : field("数据库名称", input({ value: database, autoFocus: true, maxLength: 1024,
+            placeholder: "sales", onChange: event => setDatabase(event.target.value) })),
+          field("显示名称（可选）", input({ value: name, maxLength: 128, onChange: event => setName(event.target.value) })))
+        : React.createElement(React.Fragment, null,
         React.createElement("fieldset", { className: "dbfox-data-dialog__providers" },
           React.createElement("legend", { className: "dbfox-data-dialog__sr-only" }, "数据库类型"),
           ["mysql", "postgresql", "sqlite"].map((value) => React.createElement("label", { key: value },
@@ -292,13 +318,13 @@ function ConnectionDialog({ projectId, embedded = false }) {
               onChange: () => selectProvider(value),
             }),
             React.createElement("span", null, providerLabel(value))))),
-        field("连接名称", input({ value: name, onChange: (event) => setName(event.target.value), placeholder: "Production MySQL", autoFocus: true })),
+        field("连接名称", input({ value: name, maxLength: 128, onChange: (event) => setName(event.target.value), placeholder: "销售分析", autoFocus: true })),
         provider === "sqlite"
-          ? field("SQLite 文件", input({ value: database, onChange: (event) => setDatabase(event.target.value), placeholder: "D:\\data\\app.sqlite3" }))
+          ? sqliteField
           : React.createElement(React.Fragment, null,
               React.createElement("div", { className: "dbfox-data-dialog__grid dbfox-data-dialog__grid--host" },
                 field("主机地址", input({ value: hostName, onChange: (event) => setHostName(event.target.value), placeholder: "db.example.com" })),
-                field("端口", input({ value: port, onChange: (event) => setPort(event.target.value), inputMode: "numeric" }))),
+                field("端口", input({ value: port, onChange: (event) => setPort(event.target.value), type: "number", required: true, min: 1, max: 65535, inputMode: "numeric" }))),
               React.createElement("div", { className: "dbfox-data-dialog__grid" },
                 field("数据库", input({ value: database, onChange: (event) => setDatabase(event.target.value), placeholder: "billing" })),
                 field("用户名", input({ value: username, onChange: (event) => setUsername(event.target.value), placeholder: "analyst" }))),
@@ -307,11 +333,11 @@ function ConnectionDialog({ projectId, embedded = false }) {
         advanced ? React.createElement("div", { className: "dbfox-data-dialog__advanced" },
           field("环境", React.createElement("select", { className: "dbfox-data-dialog__input", value: environment, onChange: (event) => setEnvironment(event.target.value) },
             [["dev", "开发"], ["test", "测试"], ["staging", "预发布"], ["prod", "生产"]].map(([value, label]) => React.createElement("option", { key: value, value }, label)))),
-          React.createElement("label", { className: "dbfox-data-dialog__check" }, input({ type: "checkbox", checked: readOnly, onChange: (event) => setReadOnly(event.target.checked) }), "只读模式")) : null,
+          React.createElement("label", { className: "dbfox-data-dialog__check" }, input({ type: "checkbox", checked: readOnly, onChange: (event) => setReadOnly(event.target.checked) }), "只读模式")) : null),
         error ? React.createElement("p", { className: "dbfox-data-dialog__error", role: "alert" }, error) : null),
       React.createElement("footer", { className: "dbfox-data-dialog__footer" },
-        React.createElement("button", { type: "button", className: "dbfox-data-dialog__button", onClick: close }, "取消"),
-        React.createElement("button", { type: "submit", className: "dbfox-data-dialog__button is-primary", disabled: saving }, saving ? "正在保存…" : "保存连接")))
+        React.createElement("button", { type: "button", className: "dbfox-data-dialog__button", disabled: busy, onClick: close }, "取消"),
+        React.createElement("button", { type: "submit", className: "dbfox-data-dialog__button is-primary", disabled: busy }, saving ? "正在保存…" : group ? "添加数据库" : "保存连接")))
   );
 }
 
@@ -662,7 +688,7 @@ function CatalogTableDock({ view, context }) {
       table: state.table.qualified_name,
     }, { projectId: state.projectId })
       .then((value) => active && setDetail(value))
-      .catch((reason) => active && setError(reason instanceof Error ? reason.message : "读取表结构失败。"));
+      .catch(() => active && setError("读取表结构失败，请检查目录是否已更新。"));
     return () => { active = false; };
   }, [state?.projectId, state?.database?.id, state?.table?.qualified_name, reload]);
 
@@ -679,8 +705,8 @@ function CatalogTableDock({ view, context }) {
         limit: 20,
       }, { projectId: state.projectId });
       setPreview(value);
-    } catch (reason) {
-      setPreviewError(reason instanceof Error ? reason.message : "读取数据样例失败。");
+    } catch {
+      setPreviewError("读取数据样例失败，请检查连接和读取权限。");
     } finally {
       setPreviewLoading(false);
     }
@@ -694,11 +720,12 @@ function CatalogTableDock({ view, context }) {
   return React.createElement("article", { className: "dbfox-data-table", "aria-label": state.table.qualified_name },
     React.createElement("header", { className: "dbfox-data-table__header" },
       React.createElement("div", null,
-        React.createElement("small", null, databaseLabel)),
+        React.createElement("small", { title: databaseLabel }, databaseLabel),
+        React.createElement("small", null, `${columns.length} 个字段 · 目录 v${detail.catalog_revision}`)),
       React.createElement("div", { className: "dbfox-data-table__header-actions" },
-        React.createElement("span", null, `${columns.length} 个字段`),
         React.createElement("button", {
           type: "button",
+          className: "dbfox-data-dialog__button",
           onClick: () => context.onAsk({
             label: `${databaseLabel} · ${state.table.qualified_name}`,
             authority: { kind: "dbfox.data.database", id: state.database.id },
@@ -712,10 +739,12 @@ function CatalogTableDock({ view, context }) {
         }, "加入对话"))),
     React.createElement("nav", { className: "dbfox-data-table__tabs", "aria-label": "表视图" },
       React.createElement("button", { type: "button", className: tab === "schema" ? "is-active" : "", onClick: () => setTab("schema") }, "结构"),
-      React.createElement("button", { type: "button", className: tab === "data" ? "is-active" : "", onClick: () => void loadPreview() }, "数据样例"),
-      React.createElement("button", { type: "button", className: tab === "knowledge" ? "is-active" : "",
-        onClick: () => setTab("knowledge") }, "项目知识")),
+      React.createElement("button", { type: "button", className: tab === "data" ? "is-active" : "", onClick: () => void loadPreview() }, "数据样例")),
     tab === "schema" ? React.createElement("div", { className: "dbfox-data-table__scroll" },
+      detail.memory?.length ? React.createElement(CatalogKnowledgePanel, {
+        key: `${state.projectId}:${detail.database_id}:${detail.table.id}:${detail.catalog_revision}`,
+        React, host, projectId: state.projectId, detail, onChange: () => setReload(value => value + 1),
+      }) : null,
       React.createElement("table", null,
         React.createElement("thead", null, React.createElement("tr", null,
           React.createElement("th", null, "字段"),
@@ -727,14 +756,6 @@ function CatalogTableDock({ view, context }) {
           React.createElement("td", null, column.column_type || column.data_type || "—"),
           React.createElement("td", null, [column.is_primary_key ? "PK" : "", column.is_foreign_key ? "FK" : "", column.is_nullable ? "NULL" : "NOT NULL"].filter(Boolean).join(" · ")),
           React.createElement("td", null, column.column_default ?? "—"))))))
-      : tab === "knowledge" ? React.createElement(CatalogKnowledgePanel, {
-          key: `${state.projectId}:${state.database.id}:${state.table.table_id}:${detail.catalog_revision}`,
-          React, host, projectId: state.projectId, databaseId: state.database.id,
-          tableId: detail.table?.table_id || state.table.table_id, revision: detail.catalog_revision, columns,
-          onOpenAsset: item => openTable(state.projectId, { id: item.database_id, display_name: item.database_label }, {
-            table_id: item.table_id, qualified_name: `${item.schema_name}.${item.table_name}`,
-          }),
-        })
       : React.createElement("div", { className: "dbfox-data-table__preview" },
           previewLoading ? React.createElement("p", { className: "dbfox-data-table__status" }, "正在读取数据样例…") : null,
           previewError ? React.createElement("div", { className: "dbfox-data-table__status is-error", role: "alert" },
@@ -757,20 +778,111 @@ function isDatabase(item) {
     && typeof item?.id === "string" && typeof item?.display_name === "string";
 }
 
-function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable }) {
+function filterProfileGroups(groups, query) {
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return groups;
+  const matches = (...values) => values.some(value => value?.toLowerCase().includes(normalized));
+  return groups.flatMap(group => {
+    if (matches(group.profile.name, providerLabel(group.profile.provider))) return [group];
+    const databases = group.databases.filter(item => matches(item.display_name, item.database_name));
+    return databases.length ? [{ ...group, databases }] : [];
+  });
+}
+
+function SearchField({ label, query, onChange, autoFocus }) {
+  return React.createElement("label", { className: "dbfox-data-workbench__search" },
+    React.createElement(host.ui.Icon, { name: "search", size: 16 }),
+    React.createElement("input", { type: "search", value: query, maxLength: 256, autoFocus,
+      placeholder: label, "aria-label": label, onChange: event => onChange(event.target.value) }));
+}
+
+function TableSearch({ projectId, database, profile, onBack, onSelectTable, onAsk, standalone }) {
+  const key = databaseKey(projectId, database.id);
+  const catalog = catalogByDatabase.get(key);
+  const [query, setQuery] = React.useState("");
+  const [page, setPage] = React.useState(null);
+  const [pending, setPending] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  const [retry, setRetry] = React.useState(0);
+  const request = React.useRef(null);
+  const filter = query.trim();
+  const searching = filter && catalog?.catalog_status === "ready";
+  const result = searching ? page : catalog;
+  const loading = catalogLoading.has(key) || pending;
+  const error = catalogErrors.get(key) || (failed && "表名搜索失败。");
+
+  async function search(previous) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setFailed(false);
+    try {
+      const next = await host.operations.invoke("catalog.tables", { database_id: database.id,
+        name_filter: filter, cursor: previous?.next_cursor ?? null, limit: 100 }, { projectId, signal: controller.signal });
+      if (controller.signal.aborted || key !== databaseKey(projectId, database.id)) return;
+      if (next.catalog_revision !== catalog.catalog_revision) {
+        setPage(null);
+        await loadCatalog(projectId, database.id);
+        return;
+      }
+      setPage(previous ? { ...next, tables: [...previous.tables, ...next.tables] } : next);
+    } catch {
+      if (!controller.signal.aborted) setFailed(true);
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  }
+  React.useEffect(() => {
+    if (!catalog && !catalogErrors.has(key)) void loadCatalog(projectId, database.id).catch(() => undefined);
+    setPage(null);
+    setFailed(false);
+    setPending(Boolean(searching));
+    const timer = searching ? setTimeout(() => void search(null), 220) : null;
+    return () => { clearTimeout(timer); request.current?.abort(); };
+  }, [key, catalog, filter, retry]);
+  const refresh = () => void loadCatalog(projectId, database.id, { refresh: true }).catch(() => undefined);
+  const date = new Date(catalog?.refreshedAt || (database.catalog_revision === catalog?.catalog_revision && database.catalog_refreshed_at) || "");
+  const info = [providerLabel(profile.provider), profile.is_read_only && "只读", profile.environment === "prod" && "生产",
+    catalog?.catalog_revision > 0 && `目录 v${catalog.catalog_revision}`, Number.isFinite(date.getTime()) && date.toLocaleString()].filter(Boolean);
+  return React.createElement("div", { className: "dbfox-data-scope" },
+    React.createElement("div", { className: "dbfox-data-scope__title" },
+      React.createElement("strong", null, `${profile.name} / ${database.display_name}`),
+      onBack ? React.createElement("button", { type: "button", className: "dbfox-data__refresh", onClick: onBack, title: "返回全部连接", "aria-label": "返回全部连接" }, React.createElement(host.ui.Icon, { name: "x", size: 16 })) : null),
+    standalone ? React.createElement("p", { className: "dbfox-data__status" }, info.join(" · ")) : null,
+    React.createElement(SearchField, { label: "搜索当前库的数据表", query, onChange: setQuery, autoFocus: true }),
+    React.createElement("div", { className: "dbfox-data__catalog-empty" },
+      React.createElement("span", { role: "status" }, loading ? "正在读取…" : catalog?.catalog_status === "uninitialized" ? "目录尚未刷新" : result ? `${result.tables.length}${result.has_more ? "+" : ""} 张表` : ""),
+      standalone ? React.createElement("button", { type: "button", disabled: loading, onClick: refresh }, "刷新目录") : null,
+      onAsk ? React.createElement("button", { type: "button", onClick: onAsk }, "加入对话") : null),
+    error ? React.createElement("div", { role: "alert", className: "dbfox-data__catalog-error" }, error, failed ? React.createElement("button", { type: "button", className: "dbfox-data__load-more", onClick: () => setRetry(value => value + 1) }, "重试") : null) : null,
+    result?.tables.length ? React.createElement(host.ui.Tree, {
+      rootItem: result, ariaLabel: "当前库数据表", getItemId: item => item.table_id || key,
+      getItemLabel: item => item.qualified_name || database.display_name,
+      getItemChildren: item => item.tables, renderItemIcon: () => React.createElement(host.ui.ResourceIcon, { kind: "table", size: 16 }),
+      onItemSelect: item => { openTable(projectId, database, item); onSelectTable(); },
+    }) : !loading && !error && result?.catalog_status === "ready" ? React.createElement("p", { className: "dbfox-data__status" }, searching ? "没有匹配的数据表。" : "目录中没有数据表。") : null,
+    result?.has_more && result.next_cursor ? React.createElement("button", { type: "button", className: "dbfox-data__load-more", disabled: loading,
+      onClick: () => searching ? void search(page) : void loadCatalog(projectId, database.id, { cursor: result.next_cursor, append: true }).catch(() => undefined) }, "加载更多") : null);
+}
+
+function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable, onSelectDatabase, onAdd, onSearch }) {
+  const expanded = React.useRef(null);
+  const available = new Set(groups.filter(group => availableResource(group.profile))
+    .flatMap(group => group.databases.filter(availableResource).map(db => db.id)));
   const treeVersion = JSON.stringify([projectId, groups.map(group => [
-    group.profile.id, group.profile.connection_generation,
-    group.databases.map(database => [database.id, database.resource_generation]),
+    group.profile.id, group.profile.connection_generation, group.profile.status,
+    group.databases.map(database => [database.id, database.status, database.resource_generation, catalogByDatabase.get(databaseKey(projectId, database.id))?.treeRevision || 0]),
   ])]);
   const root = React.useMemo(() => ({ id: treeVersion }), [treeVersion]);
   const itemId = (item) => {
-    if (item === root) return `data-root:${projectId}`;
+    if (item.id === root.id) return `data-root:${projectId}`;
     if (isProfileGroup(item)) return `profile:${item.profile.id}`;
     if (isCatalogTable(item)) return `table:${item.table_id}`;
     return `database:${item.id}`;
   };
   const itemLabel = (item) => {
-    if (item === root) return "数据库资源";
+    if (item.id === root.id) return "数据库资源";
     if (isProfileGroup(item)) return item.profile.name;
     if (isCatalogTable(item)) {
       const database = databaseForTable(item.table_id);
@@ -780,9 +892,10 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
     return item.display_name;
   };
   const itemChildren = (item) => {
-    if (item === root) return groups;
+    if (item.id === root.id) return groups;
     if (isProfileGroup(item)) return item.databases;
     if (isDatabase(item)) {
+      if (!available.has(item.id)) return [];
       const catalog = catalogByDatabase.get(databaseKey(projectId, item.id));
       return Array.isArray(catalog?.tables) ? catalog.tables : [];
     }
@@ -807,20 +920,21 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
     getItemLabel: itemLabel,
     getItemChildren: itemChildren,
     getItemChildrenCount: (item) => {
-      if (item === root) return groups.length;
+      if (item.id === root.id) return groups.length;
       if (isProfileGroup(item)) return item.databases.length;
       if (isDatabase(item)) return itemChildren(item).length;
       return undefined;
     },
     loadItemChildren: async (item, signal) => {
-      if (!isDatabase(item)) return itemChildren(item);
+      if (!isDatabase(item) || !available.has(item.id)) return itemChildren(item);
       if (signal.aborted) throw new DOMException("Catalog load cancelled", "AbortError");
       const key = databaseKey(projectId, item.id);
       if (!catalogByDatabase.has(key)) await loadCatalog(projectId, item.id);
       if (signal.aborted) throw new DOMException("Catalog load cancelled", "AbortError");
       return itemChildren(item);
     },
-    defaultExpandedIds: [...groups.map((group) => `profile:${group.profile.id}`), ...(selectedDatabaseId ? [`database:${selectedDatabaseId}`] : [])],
+    defaultExpandedIds: expanded.current || [...groups.map((group) => `profile:${group.profile.id}`), ...(selectedDatabaseId ? [`database:${selectedDatabaseId}`] : [])],
+    onExpandedIdsChange: ids => { expanded.current = ids; },
     renderItemIcon: (item) => {
       if (isProfileGroup(item)) {
         return React.createElement(host.ui.ResourceIcon, { kind: "database", size: 16 });
@@ -828,18 +942,27 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
       return React.createElement(host.ui.ResourceIcon, { kind: isDatabase(item) ? "database" : "table", size: 16 });
     },
     renderItemMeta: (item, state) => {
-      if (isProfileGroup(item)) return item.databases.length;
+      if (isProfileGroup(item)) return item.profile.status && item.profile.status !== "active" ? "不可用" : `${providerLabel(item.profile.provider)} · ${item.databases.length}`;
       if (isCatalogTable(item)) return item.columns_count;
       if (!isDatabase(item)) return null;
+      if (!available.has(item.id)) return "不可用";
       if (state.loading || catalogLoading.has(databaseKey(projectId, item.id))) return "读取中…";
       if (state.loadError || catalogErrors.has(databaseKey(projectId, item.id))) return "读取失败，点击重试";
       return null;
     },
     renderItemActions: (item) => {
-      if (!isDatabase(item)) return null;
+      if (isProfileGroup(item)) return React.createElement("button", {
+        type: "button", className: "dbfox-data__refresh", title: "添加已有数据库", "aria-label": `添加数据库：${item.profile.name}`,
+        disabled: Boolean(item.profile.status && item.profile.status !== "active"), onClick: () => onAdd(item.profile.id),
+      }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }));
+      if (!isDatabase(item) || !available.has(item.id)) return null;
       const key = databaseKey(projectId, item.id);
       const loading = catalogLoading.has(key);
       return React.createElement(React.Fragment, null,
+        React.createElement("button", {
+          type: "button", className: "dbfox-data__refresh", title: "在此数据库中查表", "aria-label": `查找数据表：${item.display_name}`,
+          onClick: () => onSearch(item.id),
+        }, React.createElement(host.ui.Icon, { name: "search", size: 16 })),
         React.createElement("button", {
           type: "button",
           className: "dbfox-data__sql",
@@ -850,7 +973,12 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
         React.createElement("button", {
           type: "button",
           className: "dbfox-data__refresh",
-          onClick: () => void loadCatalog(projectId, item.id, { refresh: true }).catch(() => undefined),
+          onClick: () => {
+            onSelectDatabase(item.id);
+            const parent = groups.find(group => group.databases.some(db => db.id === item.id));
+            expanded.current = [...new Set([...(expanded.current || groups.map(group => `profile:${group.profile.id}`)), `profile:${parent.profile.id}`, `database:${item.id}`])];
+            void loadCatalog(projectId, item.id, { refresh: true }).catch(() => undefined);
+          },
           disabled: loading,
           title: "刷新数据库目录",
           "aria-label": `刷新数据库目录：${item.display_name}`,
@@ -862,14 +990,14 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
           ? React.createElement("p", { className: "dbfox-data__status" }, "这个连接还没有数据库。")
           : null;
       }
-      if (!isDatabase(item)) return null;
+      if (!isDatabase(item) || !available.has(item.id)) return null;
       const key = databaseKey(projectId, item.id);
       const catalog = catalogByDatabase.get(key);
       const tables = Array.isArray(catalog?.tables) ? catalog.tables : [];
       const loading = state.loading || catalogLoading.has(key);
       const error = state.loadError || catalogErrors.get(key);
       if (loading) return React.createElement("p", { className: "dbfox-data__status", role: "status" }, "正在读取目录…");
-      if (error) return React.createElement("p", { className: "dbfox-data__catalog-error", role: "alert" }, "数据库目录暂时不可用。收起后重新展开即可重试。");
+      if (error) return React.createElement("p", { className: "dbfox-data__catalog-error", role: "alert" }, catalogErrors.get(key) || "读取数据库目录失败。", tables.length ? " 显示上次读取的目录。" : "");
       if (catalog?.catalog_status === "uninitialized") {
         return React.createElement("div", { className: "dbfox-data__catalog-empty" },
           React.createElement("span", null, "目录尚未刷新。"),
@@ -894,6 +1022,7 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
       return null;
     },
     onItemSelect: (item) => {
+      if (isDatabase(item)) onSelectDatabase(item.id);
       if (!isCatalogTable(item)) return;
       const database = databaseForTable(item.table_id);
       if (database) { openTable(projectId, database, item); onSelectTable?.(); }
@@ -901,12 +1030,46 @@ function DataResourceTree({ projectId, groups, selectedDatabaseId, onSelectTable
   });
 }
 
-function DataConnector({ projectId, view, context }) {
+function DatabaseOverview({ projectId, database, profile, onSearch, onAsk, compact }) {
+  const key = databaseKey(projectId, database.id);
+  const catalog = catalogByDatabase.get(key);
+  const version = catalog?.catalog_revision ?? database.catalog_revision;
+  const updatedAt = catalog?.refreshedAt || (version === database.catalog_revision && database.catalog_refreshed_at);
+  const date = new Date(updatedAt || "");
+  const error = catalogErrors.get(key);
+  const busy = catalogLoading.has(key);
+  const environment = { dev: "开发", staging: "预发布", test: "测试", prod: "生产" }[profile.environment];
+  const available = [profile, database].every(availableResource);
+  return React.createElement("div", { className: `dbfox-data-overview${compact ? " dbfox-data-overview--compact" : ""}` },
+    React.createElement("small", null, [profile.name, providerLabel(profile.provider), environment, profile.is_read_only && "只读"].filter(Boolean).join(" · ")),
+    React.createElement("h2", null, database.display_name),
+    React.createElement("p", { role: "status" }, !available ? "资源不可用" : busy ? "正在读取目录…" : version ?
+      [`目录 v${version}`, Number.isFinite(date.getTime()) && date.toLocaleString()].filter(Boolean).join(" · ") : "目录尚未刷新"),
+    error && !compact ? React.createElement("p", { role: "alert" }, error) : null,
+    available ? React.createElement("div", { className: "dbfox-data-overview__actions" },
+      !compact || error ? React.createElement("button", { type: "button", className: "dbfox-data-dialog__button", disabled: busy,
+        onClick: () => void loadCatalog(projectId, database.id, { refresh: true }).catch(() => undefined) }, "刷新目录") : null,
+      version && onSearch ? React.createElement("button", { type: "button", className: "dbfox-data-dialog__button", onClick: () => onSearch(database.id) }, "查找数据表") : null,
+      onAsk ? React.createElement("button", { type: "button", className: "dbfox-data-dialog__button is-primary", onClick: onAsk }, "加入对话") : null) : null);
+}
+
+function DataConnector({ projectId, view, context, explorerScope, reference }) {
   useVersion();
   const [explorerOpen, setExplorerOpen] = React.useState(true);
   const rootRef = React.useRef(null);
   const [compact, setCompact] = React.useState(false);
   const [pane, setPane] = React.useState(view ? "detail" : "browser");
+  const [resourceQuery, setResourceQuery] = React.useState("");
+  const [addProfile, setAddProfile] = React.useState(null);
+  const [creating, setCreating] = React.useState(false);
+  React.useEffect(() => {
+    if (!explorerScope || pendingConnectionScope !== explorerScope) return;
+    pendingConnectionScope = null;
+    setAddProfile(null);
+    setCreating(true);
+  });
+  const [selectedId, setSelectedId] = React.useState(null);
+  const [scopeId, setScopeId] = React.useState(null);
   React.useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -922,32 +1085,68 @@ function DataConnector({ projectId, view, context }) {
     setLoading(true);
     setError("");
     loadProfiles(projectId)
-      .catch((reason) => active && setError(reason instanceof Error ? reason.message : String(reason)))
+      .catch(() => active && setError("数据库资源暂时不可用。"))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
   }, [projectId]);
 
   const groups = groupsByProject.get(projectId) || [];
-  const dialog = dialogProjectId === projectId
-    ? React.createElement(ConnectionDialog, { projectId, embedded: true })
-    : null;
-  async function retryProfiles() {
+  const visibleGroups = filterProfileGroups(groups, resourceQuery);
+  const databaseCount = groups.reduce((count, group) => count + (Array.isArray(group.databases) ? group.databases.length : 0), 0);
+  const adding = groups.find(group => group.profile.id === addProfile && availableResource(group.profile));
+  const closeDialog = () => {
+    setAddProfile(null);
+    setCreating(false);
+  };
+  const dialog = creating || adding
+    ? React.createElement(ConnectionDialog, { key: addProfile || projectId, projectId, group: adding, onClose: closeDialog,
+        onSaved: id => {
+          closeDialog();
+          setResourceQuery(""); setScopeId(null); setSelectedId(id); setPane("browser"); setExplorerOpen(true);
+          void retryProfiles(true);
+        } }) : null;
+  async function retryProfiles(saved = false) {
     setLoading(true);
     setError("");
     try {
       await loadProfiles(projectId);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+    } catch {
+      setError(saved ? "已保存，暂时无法更新数据库列表。" : "数据库资源暂时不可用。");
     } finally {
       setLoading(false);
     }
   }
-  const browser = loading && groups.length === 0
+  const targetId = reference?.object?.id || scopeId || selectedId || view?.target?.authority?.id;
+  const group = visibleGroups.find(item => item.databases.some(db => db.id === targetId))
+    ?? (reference ? undefined : visibleGroups.find(item => item.databases.length));
+  const database = group?.databases.find(item => item.id === targetId) || group?.databases[0];
+  const version = database?.resource_generation != null && group.profile.connection_generation != null
+    ? `${group.profile.connection_generation}:${database.resource_generation}` : undefined;
+  if (reference && !loading && !error && (reference.object?.kind !== "dbfox.data.database" || !availableResource(database)
+    || !availableResource(group.profile) || (reference.object.version != null && reference.object.version !== version)
+    || (reference.authority && (reference.authority.kind !== reference.object.kind || reference.authority.id !== database.id)))) {
+    return React.createElement("p", { role: "status", className: "dbfox-data__status" }, "原数据库不可用或版本已变化，请从项目中重新选择。");
+  }
+  const scoped = availableResource(database) && availableResource(group.profile) && scopeId === database.id;
+  const onSearch = id => { setScopeId(id); setSelectedId(id); setExplorerOpen(true); };
+  const onSelectTable = () => setPane("detail");
+  const onAsk = context?.onAsk && database ? () => {
+    const authority = { kind: "dbfox.data.database", id: database.id };
+    context.onAsk({ label: `${group.profile.name} · ${database.display_name}`, authority, object: { ...authority, version } });
+  } : undefined;
+  const browser = loading
     ? React.createElement("p", { className: "dbfox-data__status" }, "正在读取数据库资源…")
-    : error ? React.createElement("div", { className: "dbfox-data__empty" }, React.createElement("p", { role: "alert" }, "数据库资源暂时不可用。"), React.createElement("button", { type: "button", onClick: () => void retryProfiles() }, "重试"))
-    : groups.length ? React.createElement(DataResourceTree, { projectId, groups, selectedDatabaseId: view?.target?.authority?.id, onSelectTable: () => setPane("detail") })
-    : React.createElement("p", { className: "dbfox-data__status" }, "尚未配置数据库连接");
-  const connect = () => { dialogProjectId = projectId; emit(); };
+    : error ? React.createElement("div", { className: "dbfox-data__empty" }, React.createElement("p", { role: "alert" }, error), React.createElement("button", { type: "button", onClick: () => void retryProfiles() }, "重试"))
+    : scoped || reference ? React.createElement(TableSearch, { key: databaseKey(projectId, database.id), projectId, database, profile: group.profile,
+        onBack: reference ? undefined : () => setScopeId(null), onSelectTable, standalone: compact || Boolean(view || reference), onAsk: compact || view || reference ? onAsk : undefined })
+    : React.createElement(React.Fragment, null,
+        React.createElement(SearchField, { label: "搜索连接或数据库", query: resourceQuery, onChange: setResourceQuery }),
+        visibleGroups.length ? React.createElement(DataResourceTree, { projectId, groups: visibleGroups,
+          key: JSON.stringify(visibleGroups.map(item => item.profile.id)), selectedDatabaseId: selectedId || view?.target?.authority?.id,
+          onSelectTable, onSelectDatabase: setSelectedId, onSearch, onAdd: setAddProfile })
+        : React.createElement("p", { className: "dbfox-data__status", role: "status" }, "没有匹配的连接或数据库。"));
+  if (reference) return React.createElement("section", { className: "dbfox-data-workbench__explorer dbfox-data-workbench__reference", "aria-label": "引用的数据库" }, browser);
+  const connect = () => setCreating(true);
   const computeButton = context?.activeConversationId ? React.createElement("button", {
     type: "button", className: "dbfox-data-workbench__connect",
     onClick: () => openComputeWorkbench(projectId, context.activeConversationId),
@@ -955,23 +1154,27 @@ function DataConnector({ projectId, view, context }) {
   const empty = !groups.length && !dialog && !view;
   const showBrowser = !empty && !dialog && (compact ? pane === "browser" : explorerOpen);
   const showDetail = !showBrowser || !compact;
-  return React.createElement("section", { ref: rootRef, className: `dbfox-data-workbench${showBrowser && !compact ? "" : " dbfox-data-workbench--collapsed"}${empty ? " dbfox-data-workbench--empty" : ""}` },
-    !empty ? React.createElement("div", { className: "dbfox-data-workbench__toolbar", role: "toolbar", "aria-label": "数据库操作" },
-      groups.length ? React.createElement("button", { type: "button", "aria-label": showBrowser ? "收起数据库列表" : "显示数据库列表", "aria-expanded": showBrowser, onClick: () => {
-        if (dialogProjectId === projectId) { dialogProjectId = null; emit(); }
+  const compactOverview = compact && !loading && !error && !scoped && database && database.id === selectedId;
+  return React.createElement("section", { ref: rootRef, className: `dbfox-data-workbench${showBrowser && !compact ? "" : " dbfox-data-workbench--collapsed"}${empty || dialog ? " dbfox-data-workbench--empty" : ""}` },
+    !empty && !dialog ? React.createElement("div", { className: "dbfox-data-workbench__toolbar", role: "toolbar", "aria-label": "数据库操作" },
+      groups.length && (!compact || view) ? React.createElement("button", { type: "button", "aria-label": showBrowser ? "收起数据库列表" : "显示数据库列表", "aria-expanded": showBrowser, onClick: () => {
         if (compact) setPane(showBrowser && view ? "detail" : "browser");
         else setExplorerOpen(value => !value);
       } }, React.createElement(host.ui.ResourceIcon, { kind: "database", size: 16 }), compact && !showBrowser ? "返回列表" : "数据库列表") : null,
+      groups.length ? React.createElement("span", { className: "dbfox-data-workbench__summary" }, `${groups.length} 个连接 · ${databaseCount} 个数据库`) : null,
       React.createElement("button", { type: "button", className: "dbfox-data-workbench__connect", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建连接"), computeButton) : null,
-    showBrowser ? React.createElement("aside", { className: "dbfox-data-workbench__explorer", "aria-label": "数据库浏览器" }, browser) : null,
+    showBrowser ? React.createElement("aside", { className: "dbfox-data-workbench__explorer", "aria-label": "数据库浏览器" },
+      React.createElement("div", { className: "dbfox-data-workbench__browser" }, browser),
+      compactOverview ? React.createElement(DatabaseOverview, { projectId, database, profile: group.profile, onSearch, onAsk, compact: true }) : null) : null,
     showDetail ? React.createElement("div", { className: "dbfox-data-workbench__detail" }, dialog || (view
       ? React.createElement(CatalogTableDock, { key: view.stateKey, view, context })
-      : loading || error ? browser
+      : loading || error ? showBrowser ? null : browser
+      : database ? React.createElement(DatabaseOverview, { projectId, database, profile: group.profile, onSearch: scoped ? null : onSearch, onAsk })
       : React.createElement("div", { className: "dbfox-data-workbench__welcome" }, React.createElement(host.ui.ResourceIcon, { kind: "database", size: 20 }),
-        React.createElement("strong", null, groups.length ? "选择一个数据表" : "连接你的数据库"),
-        React.createElement("p", null, groups.length ? "在左侧选择数据表，查看结构与数据样例。" : "连接后即可浏览数据表，并在对话中分析。"),
-        empty ? computeButton : null,
-        !groups.length ? React.createElement("button", { type: "button", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建数据库连接") : null))) : null);
+        React.createElement("strong", null, groups.length ? "未选择数据库" : "连接你的数据库"),
+        empty ? React.createElement("p", null, "MySQL · PostgreSQL · SQLite") : null,
+        empty ? React.createElement("button", { type: "button", onClick: connect }, React.createElement(host.ui.Icon, { name: "plus", size: 16 }), "新建数据库连接") : null,
+        empty ? computeButton : null))) : null);
 }
 
 function parseSqlArtifact(payload) {
@@ -1022,10 +1225,15 @@ function renderSourceSqlArtifact(artifact, _payload, context) {
     ? artifact.payload.sourceSqlArtifactId
     : "";
   const source = sourceId && context.resolveArtifact ? context.resolveArtifact(sourceId) : null;
-  if (!source || source.type !== "dbfox.data.sql") {
+  if (!source || source.id !== sourceId || source.type !== "dbfox.data.sql" || !artifact.session_id || source.session_id !== artifact.session_id) {
     throw new Error("The source SQL Artifact is unavailable");
   }
-  return renderSqlArtifact(source, source.payload, context);
+  const date = new Date(artifact.payload.capturedAt || artifact.payload.executedAt || "");
+  const details = [Number.isFinite(date.getTime()) && `${artifact.payload.capturedAt ? "快照时间" : "执行时间"} ${date.toLocaleString()}`,
+    Number.isFinite(artifact.payload.latencyMs) && `耗时 ${artifact.payload.latencyMs} ms`, source.version && `SQL 版本 ${source.version}`];
+  return React.createElement(React.Fragment, null,
+    details.some(Boolean) ? React.createElement("p", { className: "dbfox-data__status" }, details.filter(Boolean).join(" · ")) : null,
+    renderSqlArtifact(source, source.payload, context));
 }
 
 export function register(extensionHost) {
@@ -1043,8 +1251,7 @@ export function register(extensionHost) {
     addLabel: "新建数据库连接",
     onOpen: ({ projectId }) => openDatabaseWorkbench(projectId),
     onAdd: ({ projectId }) => {
-      openDatabaseWorkbench(projectId);
-      dialogProjectId = projectId;
+      pendingConnectionScope = openDatabaseWorkbench(projectId);
       emit();
     },
     listResources: async ({ projectId }) => {
@@ -1069,15 +1276,16 @@ export function register(extensionHost) {
       await host.operations.invoke("databases.delete", { database_id: resource.id }, { projectId });
       await loadProfiles(projectId);
     },
-    render: ({ projectId }) => React.createElement(DataConnector, { projectId }),
+    render: ({ projectId }) => React.createElement(DataConnector, { key: projectId, projectId }),
   });
   host.dockViews.register({
     viewType: EXPLORER_VIEW_TYPE,
     preferredWidth: 560,
+    objectKinds: ["dbfox.data.database"],
     icon: () => React.createElement(host.ui.ResourceIcon, { kind: "database", size: 16 }),
-    resolveTitle: () => "数据库",
+    resolveTitle: view => view.target ? view.title : "数据库",
     isVisible: (view, context) => view.projectId === context.activeProjectId,
-    render: (view, context) => React.createElement(DataConnector, { projectId: view.projectId || context.activeProjectId, context }),
+    render: (view, context) => React.createElement(DataConnector, { key: view.stateKey, explorerScope: view.stateKey, reference: view.target, projectId: view.projectId || context.activeProjectId, context }),
   });
   host.dockViews.register({
     viewType: TABLE_VIEW_TYPE,
@@ -1086,7 +1294,7 @@ export function register(extensionHost) {
     icon: () => React.createElement(host.ui.ResourceIcon, { kind: "table", size: 16 }),
     resolveTitle: (view) => tableStateByKey.get(view.stateKey || "")?.table.qualified_name || view.title,
     isVisible: (view, context) => !view.projectId || view.projectId === context.activeProjectId,
-    render: (view, context) => React.createElement(DataConnector, { projectId: view.projectId || context.activeProjectId, view, context }),
+    render: (view, context) => React.createElement(DataConnector, { key: view.stateKey, projectId: view.projectId || context.activeProjectId, view, context }),
   });
   host.dockViews.register({
     viewType: SQL_VIEW_TYPE,
@@ -1121,7 +1329,7 @@ export function register(extensionHost) {
 }
 
 export function deactivate() {
-  dialogProjectId = null;
+  pendingConnectionScope = null;
   groupsByProject.clear();
   loadedProjects.clear();
   profileLoads.clear();

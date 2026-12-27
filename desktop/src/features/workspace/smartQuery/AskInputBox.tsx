@@ -34,7 +34,7 @@ export function AskInputBox({
       onSubmit={onSubmit}
       context={context}
       submitting={submitting}
-      placeholder=""
+      placeholder="提出问题，或描述要处理的数据和文件…"
       ariaLabel="新任务"
       references={references}
       onRemoveReference={onRemoveReference}

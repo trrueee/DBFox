@@ -316,7 +316,7 @@ class SchemaSearchTool(
                 expected_resource_version=handle.scope_version,
             )
         except ValueError as exc:
-            raise ToolInputError("Search scope changed or cursor is invalid. Repeat the search without cursor.") from exc
+            raise ToolInputError("Search scope or version changed, or cursor is invalid. Check the source and repeat without cursor.") from exc
         searches: list[SearchResultSet] = []
         candidates: dict[tuple[str, str, str, str], dict[str, Any]] = {}
         for (query, tokens), results in zip(queries, batches, strict=True):

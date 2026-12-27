@@ -1,6 +1,10 @@
 # 桌面 Pi 运行时实施设计
 
-状态：已接受
+> 文档类型：架构决策
+>
+> 状态：已接受
+>
+> 最后核验：2026-12-18
 
 基线为 main 的 f0c4ac9f、已安装的 @earendil-works/pi-coding-agent 1.10.0 和对应 SDK 源码。采用一个正式 SDK 入口，不复制上游。参考 [SDK](https://docs.pi.dev/latest/sdk)、[会话](https://docs.pi.dev/latest/sessions)、[扩展](https://docs.pi.dev/latest/extensions)、[安全](https://docs.pi.dev/latest/security)。
 

@@ -365,10 +365,11 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
     def __init__(self, store):
         self._store = store
 
-    def workspace_exchange(self):
+    def workspace_tools(self):
         # Constructed only by the product composition root with both owners installed.
         from .parquet_exchange import DatasetExchangeTool
-        return DatasetExchangeTool(self._store)
+        from .project_table import ProjectTableReadTool
+        return DatasetExchangeTool(self._store), ProjectTableReadTool()
 
     def run(self, tool_input: ComposeInput, context: ExtensionToolRunContext) -> ComposeOutput:
         parents = []

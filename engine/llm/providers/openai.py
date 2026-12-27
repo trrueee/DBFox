@@ -40,13 +40,16 @@ def provider_failure(
 
 def classify_openai_status_error(exc: APIStatusError) -> ProviderFailure:
     """Share SDK status semantics between Agent calls and connection diagnostics."""
-    status = exc.status_code
+    if exc.status_code == 429 and _structured_provider_error_code(exc) in _QUOTA_ERROR_CODES:
+        return provider_failure(FixedErrorCode.MODEL_PROVIDER_QUOTA_EXCEEDED, False)
+    return classify_http_status(exc.status_code, _parse_retry_after(exc.response.headers.get("Retry-After")))
+
+
+def classify_http_status(status: int, retry_after: float | None = None) -> ProviderFailure:
+    """Classify a provider status without copying its body, headers or message."""
     if status == 402:
         return provider_failure(FixedErrorCode.MODEL_PROVIDER_QUOTA_EXCEEDED, False)
-    retry_after = _parse_retry_after(exc.response.headers.get("Retry-After"))
     if status == 429:
-        if _structured_provider_error_code(exc) in _QUOTA_ERROR_CODES:
-            return provider_failure(FixedErrorCode.MODEL_PROVIDER_QUOTA_EXCEEDED, False)
         return provider_failure(FixedErrorCode.MODEL_PROVIDER_RATE_LIMITED, True, retry_after)
     if status in {408, 409, 425} or status >= 500:
         return provider_failure(FixedErrorCode.MODEL_PROVIDER_UNAVAILABLE, True, retry_after)

@@ -255,9 +255,13 @@ def admit_conversation_input(
         if payload.delivery_mode.value not in ("queue", "cancel_and_replace"):
             raise HTTPException(400, detail={"code": "INVALID_INPUT", "message": "请在新请求中选择分支和思考强度。"})
     if payload.branch_from_run_id:
+        from engine.pi_host.session import recovery_turn
+
         source = db.get(AgentRun, payload.branch_from_run_id)
-        if not source or source.session_id != conversation_id or source.status != "completed":
-            raise HTTPException(400, detail={"code": "INVALID_INPUT", "message": "请选择当前会话中已完成的请求。"})
+        if not source or source.session_id != conversation_id or not (
+            source.status == "completed" or recovery_turn(source)
+        ):
+            raise HTTPException(400, detail={"code": "INVALID_INPUT", "message": "请选择当前会话中已完成的请求或可继续的工作。"})
 
     local_model: ManagedLocalModel | None = getattr(request.app.state, "local_model", None)
     try:

@@ -6,7 +6,10 @@ import {
   PlusIcon,
   DotsThreeIcon,
   GearIcon,
+  MagnifyingGlassIcon,
+  PencilSimpleIcon,
 } from "@/components/icons";
+import { FoxIcon } from "../../components/brand/FoxIcon";
 
 import {
   Alert,
@@ -50,6 +53,7 @@ interface ProjectResourceSidebarProps {
   onToggleCollapse: () => void;
   onNewProject: () => void;
   onOpenSettings: () => void;
+  onSearch: () => void;
 }
 
 export function ProjectResourceSidebar({
@@ -58,6 +62,7 @@ export function ProjectResourceSidebar({
   onToggleCollapse,
   onNewProject,
   onOpenSettings,
+  onSearch,
 }: ProjectResourceSidebarProps) {
   const activeProjectId = useWorkspaceStore((state) => state.activeProjectId);
   const setActiveProject = useWorkspaceStore((state) => state.setActiveProject);
@@ -97,7 +102,7 @@ export function ProjectResourceSidebar({
     setExpandedProjects((current) => (
       current[activeProjectId] ? current : { ...current, [activeProjectId]: true }
     ));
-  }, [activeProjectId]);
+  }, [activeProjectId, activeConversationId]);
 
   const conversationsByProject = useMemo(() => {
     const map = new Map<string, ConversationSummary[]>();
@@ -140,7 +145,8 @@ export function ProjectResourceSidebar({
       <Sidebar className="product-sidebar product-sidebar--collapsed" aria-label="主导航">
         <SidebarHeader>
           <CollapsedAction label="展开导航" onClick={onToggleCollapse} icon={<SidebarSimpleIcon />} />
-          <CollapsedAction label="新任务" onClick={() => showSmartQueryHome()} icon={<PlusIcon />} primary />
+          <CollapsedAction label="新任务" onClick={() => showSmartQueryHome()} icon={<PencilSimpleIcon />} primary />
+          <CollapsedAction label="搜索" onClick={onSearch} icon={<MagnifyingGlassIcon />} />
           {threadCounts.waiting > 0 ? <CollapsedAction label={`${threadCounts.waiting} 个对话待介入`}
             icon={<ThreadBeacon status="waiting_input" decorative />} onClick={() => {
               const state = useConversationStore.getState();
@@ -161,7 +167,7 @@ export function ProjectResourceSidebar({
     <Sidebar className="product-sidebar" aria-label="主导航">
       <SidebarHeader>
         <div className="product-sidebar__topline">
-          <span className="product-sidebar__title">DBFox</span>
+          <span className="product-sidebar__title"><FoxIcon size={22} alt="" />DBFox</span>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button type="button" variant="ghost" size="icon-sm" onClick={onToggleCollapse} aria-label="收起导航">
@@ -173,11 +179,12 @@ export function ProjectResourceSidebar({
         </div>
         <SidebarNavRow
           className="product-sidebar__new-task"
-          icon={<PlusIcon />}
+          icon={<PencilSimpleIcon />}
           label="新任务"
-          active={mainSurface?.kind === "new-conversation"}
+          active={!mainSurface || mainSurface.kind === "new-conversation"}
           onClick={() => showSmartQueryHome()}
         />
+        <SidebarNavRow icon={<MagnifyingGlassIcon />} label="搜索" onClick={onSearch} aria-haspopup="dialog" />
         {threadCounts.running + threadCounts.waiting > 0 ? <div className="product-sidebar__thread-counts" role="status" aria-label="线程状态概览">
           {threadCounts.running > 0 ? <span><ThreadBeacon status="running" decorative />{threadCounts.running} 进行中</span> : null}
           {threadCounts.waiting > 0 ? <span><ThreadBeacon status="waiting_approval" decorative />{threadCounts.waiting} 待介入</span> : null}
@@ -294,9 +301,10 @@ function ProjectGroup({
   const orderedConversations = [...conversations].sort((left, right) => runPresentation(statuses[left.id]).priority - runPresentation(statuses[right.id]).priority);
   const activeCount = conversations.filter(conversation => runPresentation(statuses[conversation.id]).priority < 2).length;
   const waitingCount = conversations.filter(conversation => runPresentation(statuses[conversation.id]).priority === 0).length;
+  const previewSize = Math.max(CONVERSATION_PREVIEW_LIMIT, activeCount);
   const visibleConversations = showAllConversations
     ? orderedConversations
-    : orderedConversations.slice(0, Math.max(CONVERSATION_PREVIEW_LIMIT, activeCount));
+    : orderedConversations.filter((item, index) => index < previewSize || item.id === isConversationActive);
   const hiddenCount = conversations.length - visibleConversations.length;
   const actions = [
     { label: "新对话", icon: <PlusIcon size={16} aria-hidden="true" />, run: onNewConversation },

@@ -44,6 +44,8 @@ vi.mock("../../lib/llmConfig", () => ({
   getStoredApiConfig: () => ({}),
 }));
 
+vi.mock("../../features/generatedUi/workContext", () => ({ currentWork: () => undefined }));
+
 vi.mock("../workspaceStore", () => ({
   useWorkspaceStore: {
     getState: () => ({ activeProjectId: "project-1" }),

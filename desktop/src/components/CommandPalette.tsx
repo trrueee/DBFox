@@ -78,7 +78,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ open, onClose, c
         <CommandSearch>
           <MagnifyingGlassIcon size={16} className="dbfox-command-search-icon" />
           <CommandInput
-            placeholder="搜索任务、项目和操作…"
+            placeholder="搜索对话、项目和操作…"
           />
           <CommandKbd>Esc</CommandKbd>
         </CommandSearch>

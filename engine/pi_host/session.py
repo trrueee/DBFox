@@ -73,21 +73,39 @@ def restore(
     """Only reopen the contiguous native branch for the current authority scope."""
     frames: list[str] = []
     origin = load_object(str(run.request_json)).get("branch_from_run_id")
+    # Failed runs are not conversation history by default. A user may explicitly
+    # branch at a settled tool turn. Retain that prefix for its descendants too.
+    linked = {origin} if origin else set()
+    recovering: set[str] = set()
     leaf = None
     rows = db.execute(
-        select(AgentTurn.context_snapshot_json, AgentTurn.pi_entries_json, AgentTurn.run_id)
+        select(AgentTurn.context_snapshot_json, AgentTurn.pi_entries_json, AgentTurn.run_id,
+               AgentTurn.id, AgentRun.status, AgentRun.request_json)
         .join(AgentRun, AgentRun.id == AgentTurn.run_id)
         .where(AgentTurn.session_id == run.session_id, AgentTurn.pi_entries_json.is_not(None),
-               (AgentRun.status == "completed") | (AgentRun.id == run.id))
+               (AgentRun.status.in_(("completed", "failed"))) | (AgentRun.id == run.id))
         .order_by(AgentRun.session_sequence.desc(), AgentTurn.sequence.desc())
     )
     has_native_history = False
-    for snapshot, entries, owner in rows:
+    previous_owner = None
+    for snapshot, entries, owner, turn_id, status, request in rows:
+        if status == "failed" and owner not in recovering:
+            if owner not in linked:
+                continue
+            failed = db.get(AgentRun, owner)
+            if failed is None or recovery_turn(failed) != turn_id:
+                continue
+            recovering.add(owner)
         has_native_history = True
         if load_object(snapshot).get("scope") != scope:
             if owner == run.id:
                 raise ValueError("Project authority changed during suspension")
             break
+        if owner != previous_owner:
+            previous_owner = owner
+            parent = load_object(str(request or "{}")).get("branch_from_run_id")
+            if parent:
+                linked.add(parent)
         if owner == run.id:
             # A suspended run has already branched. Never reset its current leaf.
             origin = None
@@ -111,6 +129,12 @@ def restore(
         .order_by(AgentMessage.sequence)
     )
     return [], [dict(role=role, content=content) for role, content in history], None
+
+
+def recovery_turn(run: AgentRun) -> str | None:
+    if run.status != "failed" or run.cancel_requested or not str(run.error_code).startswith("MODEL_PROVIDER_"):
+        return None
+    return load_object(str(run.result_json or "{}")).get("pi_checkpoint")
 
 
 def observations(db: Session, turn_id: str) -> list[dict[str, Any]]:

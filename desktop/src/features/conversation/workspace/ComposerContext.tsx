@@ -19,6 +19,7 @@ import { detectProviderFromBaseUrl, findProvider, isLocalLlmBaseUrl, providerPre
 import { listLlmModels } from "../../../lib/api/agent";
 import { localModelQuery } from "../../../lib/api/localModel";
 import { getUserErrorMessage } from "../../../lib/api/client";
+import { useToast } from "../../../components/toastState";
 
 export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boolean; onOpenComputer?: () => void | Promise<void> }) {
   const projectId = useWorkspaceStore(state => state.activeProjectId);
@@ -31,7 +32,7 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
   const modelStatus = useQuery(localModelQuery);
   const [modelOpen, setModelOpen] = useState(false);
   const [openingComputer, setOpeningComputer] = useState(false);
-  const [computerError, setComputerError] = useState<string>();
+  const { toast } = useToast();
   const isLocalEndpoint = isLocalLlmBaseUrl(config.apiBase);
   const canListModels = Boolean(config.credentialId) || isLocalEndpoint;
   const models = useQuery({
@@ -50,13 +51,12 @@ export function ComposerContext({ busy = false, onOpenComputer }: { busy?: boole
   const ollamaProvider = findProvider("ollama");
 
   return <>
-    {onOpenComputer && <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context"
-      disabled={busy || openingComputer} title="选择浏览器或共享窗口" onClick={async event => {
-        event.stopPropagation(); setComputerError(undefined); setOpeningComputer(true);
-        try { await onOpenComputer(); } catch (error) { setComputerError(getUserErrorMessage(error, "电脑工作台暂不可用。")); }
+    {onOpenComputer && <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context dbfox-composer__computer"
+      disabled={busy || openingComputer} aria-label="电脑" aria-busy={openingComputer} title="选择浏览器或共享窗口" onClick={async event => {
+        event.stopPropagation(); setOpeningComputer(true);
+        try { await onOpenComputer(); } catch (error) { toast(getUserErrorMessage(error, "电脑工作台暂不可用。"), "error"); }
         finally { setOpeningComputer(false); }
       }}><MonitorIcon size={16} aria-hidden="true" /><span>{openingComputer ? "正在打开…" : "电脑"}</span></Button>}
-    {computerError && <span role="alert">{computerError}</span>}
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button type="button" variant="ghost" size="sm" className="dbfox-composer__context dbfox-composer__project"

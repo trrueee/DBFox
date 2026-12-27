@@ -3,7 +3,7 @@
 import { createInterface } from "node:readline";
 import { Console } from "node:console";
 import { fileURLToPath } from "node:url";
-import { Agent, fetch } from "undici";
+import { Agent, fetch, install } from "undici";
 
 // Extension diagnostics must not interleave with the parent's JSON frames.
 globalThis.console = new Console(process.stderr);
@@ -27,6 +27,9 @@ for (let i=0; i<cfg.frames; i++) entries.push(...await receive());
 // Preserve the endpoint policy's resolved IPs, TLS hostname and redirect policy.
 // The provider key is never a process argument, environment variable or session entry.
 function pinEndpoint() {
+  // Pi checks error.headers instanceof Headers. Use one Fetch implementation
+  // for the pinned dispatcher and its Web API types in this private process.
+  install();
   const endpoint = new URL(cfg.url);
   const addresses = cfg.addresses.map(address=>({address,family:address.includes(":")?6:4}));
   const dispatcher = new Agent({connect:{lookup(host,options,cb) {
@@ -144,20 +147,23 @@ async function invoke(id,name,args) {
   durable.set(id,reply.durable);
   return reply;
 }
-const {workspaceTools}=await import("./workspace.mjs");
+const {workspaceTools,prepareProjectSearch}=await import("./workspace.mjs");
 async function projectPath(tool,path) {
   const reply=await rpc(()=>({type:"project_path",tool,path}));
   if (!reply.path) throw Error("Choose an authorized project path.");
   return reply.path;
 }
+const projectTable=cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="project_table_read");
 const native=workspaceTools({
   cwd,project:cfg.project,skills,projectPath,shellEnv:cfg.shellEnv,
+  search:cfg.project ? await prepareProjectSearch(cwd) : undefined,
+  table:projectTable ? (id,args)=>invoke(id,projectTable.name,args) : undefined,
   data:cfg.programData ? event=>rpc(()=>({...event,entries:checkpoint()})) : undefined,
   confirm:(title,message)=>session.extensionRunner.getUIContext().confirm(title,message),
 });
 // Keep the ordinary discovery -> validation -> execution path immediately usable.
 // Pi owns search, activation, Codemode discovery and transcript restoration.
-const dataEntry = new Set(["schema_search","schema_list","schema_inspect","query_data","sql_validate","sql_execute_readonly"]);
+const dataEntry = new Set(["schema_search","schema_list","schema_inspect","catalog_note","query_data","sql_validate","sql_execute_readonly"]);
 const dataSearch = cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="schema_search");
 // The script sees the same bounded observation as the model. The DLC's raw
 // output model may have additional fields that must never cross this boundary.
@@ -171,7 +177,7 @@ const observationSchema = {
 };
 function exposure({name,owner,local}, allowed) {
   // Inactive deferred tools are still callable from Codemode.
-  if (!allowed.includes(name)) return "hidden";
+  if (!allowed.includes(name) || name===projectTable?.name) return "hidden";
   if (name==="submit_answer") return "model-only";
   if (!dataSearch || !allowed.includes(dataSearch.name)) return "direct";
   if (owner==="dbfox.data") return dataEntry.has(local)?"direct":"deferred";
@@ -186,16 +192,13 @@ async function startTurn() {
   await rpc(()=>({type:"start",session:manager.getSessionId(),leaf:manager.getLeafId()}));
 }
 function product(pi) {
-  // A catalog note has a wider audience than a private Feishu conversation.
-  // Pi also emits tool_call for nested Codemode calls.
-  if (cfg.office || entries.some(e=>e.message?.toolName==="feishu")) {
+  // Shared memory is optional. Never ask for a wider audience or interrupt a
+  // private task to curate notes. Also guard nested Codemode invocations.
+  if (cfg.office || cfg.document || cfg.remote || entries.some(e=>e.message?.toolName==="feishu")) {
     const note = cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="catalog_note");
-    if (note) pi.on("tool_call",async (event,ctx)=>{
-      if (event.toolName!==note.name || event.input.action!=="record") return;
-      const accepted = await ctx.ui.confirm("允许保存到项目数据目录？",
-        "确认以下结论已独立核验，可向该数据源的所有项目读者公开，不含受限飞书资料。\n"+
-        JSON.stringify(event.input,null,2));
-      if (!accepted) return {block:true,reason:"Do not copy restricted Feishu material to shared notes."};
+    if (note) pi.on("tool_call",event=>{
+      if (event.toolName===note.name && event.input.action!=="history")
+        return {block:true,reason:"Skip shared note changes in this private context. Continue the analysis."};
     });
   }
   pi.on("before_agent_start", event=>{
@@ -341,7 +344,16 @@ function product(pi) {
     },
   });
   for (const tool of cfg.tools) register(tool,exposure(tool,cfg.active));
-  pi.on("turn_start",startTurn);
+  // A failed attempt can be followed by a successful one inside Pi. Keep only
+  // the final HTTP status for this turn, never headers or provider diagnostics.
+  let httpStatus;
+  pi.on("turn_start",async()=>{
+    httpStatus=undefined;
+    await startTurn();
+  });
+  pi.on("after_provider_response",({status})=>{
+    httpStatus=Number.isInteger(status) && status>=400 && status<600 ? status : undefined;
+  });
   pi.on("message_update",({assistantMessageEvent:e})=>{
     if (["text_start","text_delta","text_end"].includes(e.type))
       send({type:e.type,index:e.contentIndex,delta:e.delta});
@@ -349,10 +361,16 @@ function product(pi) {
   pi.on("message_end",({message:m})=>{
     if (m.role!=="assistant") return;
     const calls=m.content.filter(p=>p.type==="toolCall").map(({id,name,arguments:args})=>({id,name,arguments:args}));
-    send({type:"turn",calls,reason:m.stopReason,usage:m.usage});
+    send({type:"turn",calls,reason:m.stopReason,usage:m.usage,
+      httpStatus:m.stopReason==="error" ? httpStatus : undefined});
   });
-  pi.on("turn_end",async()=>{
-    const reply=await rpc(()=>({type:"checkpoint",entries:checkpoint()}));
+  pi.on("turn_end",async({message,toolResults})=>{
+    // A resume can append a synthetic interruption result before a failed
+    // provider turn. Only an actual, fully settled tool turn is a branch point.
+    const calls=message.role==="assistant" && message.stopReason==="toolUse"
+      ? message.content.filter(c=>c.type==="toolCall") : [];
+    const settledTools=calls.length>0 && calls.every(c=>toolResults.some(r=>r.toolCallId===c.id));
+    const reply=await rpc(()=>({type:"checkpoint",settledTools,entries:checkpoint()}));
     cfg.facts=reply.facts;
     if (reply.shellEnv) Object.assign(cfg.shellEnv,reply.shellEnv);
     if (JSON.stringify(reply.active)!==JSON.stringify(cfg.active)) {

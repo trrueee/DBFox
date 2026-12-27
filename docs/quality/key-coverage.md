@@ -1,6 +1,10 @@
 # 用键覆盖和单行放大检查关联
 
-状态：当前
+> 文档类型：验证记录
+>
+> 状态：当前
+>
+> 最后核验：2026-12-18
 
 2026-12-18。在 [Schema Linking](schema-linking.md) 得到候选后，使用 `sql_validate(profile={left, right})` 或 `dataset_compose` 的两组有序列，再按原流程验证和执行。以下统计只描述本次查询的等值连接。快照只代表捕获窗口。
 

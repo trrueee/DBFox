@@ -12,6 +12,7 @@ import type {
 } from "../../resources/types";
 import type { DockViewContribution } from "../../dock/types";
 import { ProjectWorkbench } from "../../resources/ProjectWorkbench";
+import { SmartQueryHome } from "../../workspace/SmartQueryHome";
 import { WorkspaceDock } from "../WorkspaceDock";
 import type { WorkspaceDockTab } from "../../../types/workspace";
 
@@ -75,6 +76,27 @@ describe("DLC visual conformance (spec §20/§34)", () => {
       workbenchByConversation: {},
     });
     useConversationStore.setState({ summaries: [] });
+  });
+
+  it("opens registered project resources from the composer without sending a message", () => {
+    const onSubmitAsk = vi.fn();
+    const onOpen = vi.fn();
+    const connectors = [{ ...syntheticConnector(1), title: "指标", onOpen }, { ...syntheticConnector(2), title: "报表" }];
+    useDlcStore.getState().setProjectionResult("home-test", {}, { connectors, dockViews: [], artifactViews: [] });
+    render(<TooltipProvider>
+      <SmartQueryHome projectId="project-1" askInputValue="未发送" onAskInputChange={vi.fn()} onSubmitAsk={onSubmitAsk} />
+      <WorkspaceDock activeConversationId={null} showToast={vi.fn()} />
+    </TooltipProvider>);
+    fireEvent.click(screen.getByRole("button", { name: /查看指标/ }));
+    expect(onOpen).toHaveBeenCalledWith({ projectId: "project-1" });
+    fireEvent.click(screen.getByRole("button", { name: /查看报表/ }));
+    expect(useWorkspaceStore.getState().workbenchByConversation["draft:project-1"].tabs[0]).toMatchObject({
+      projectId: "project-1", stateKey: connectors[1].id, title: "报表",
+    });
+    expect(onSubmitAsk).not.toHaveBeenCalled();
+    expect(screen.getByTestId("synthetic-resource-2")).toHaveTextContent("content of project-1");
+    expect(screen.getByRole("region", { name: "报表工作台" })).not.toHaveTextContent("报表");
+    expect(screen.getByRole("textbox", { name: "新任务" })).toHaveValue("未发送");
   });
 
   it("renders registered connectors in uniform Dock workbench frames", () => {

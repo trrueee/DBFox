@@ -51,7 +51,7 @@ export function PreviewRun({ request, finish }: { request: AppPreview; finish: (
     } catch { complete("Invalid dbfox.setState patch. Check declared parameter names and types."); }
   }
   return <div className="gui-preview" inert>
-    <div style={{width:request.width}}>
+    <div data-preview-width={request.width}>
       <LiveApp title={meta.title} body={request.source.slice(first+1)} input={{state:state ?? initial,data,sources}}
         inline height={meta.height ?? 850} read={() => complete("Static preview cannot refresh or page data.")}
         patch={patch} vega={!!meta.libraries?.includes("vega")}

@@ -24,6 +24,7 @@ const base = {
 describe("AgentTimeline", () => {
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     useDlcStore.getState().reset();
   });
 
@@ -55,6 +56,28 @@ describe("AgentTimeline", () => {
     expect(timelineText.indexOf("我先检查")).toBeLessThan(timelineText.indexOf("读取订单结构"));
     expect(timelineText.indexOf("读取订单结构")).toBeLessThan(timelineText.indexOf("结构已确认"));
     expect(timelineText.indexOf("结构已确认")).toBeLessThan(timelineText.indexOf("共有 42"));
+  });
+
+  it("copies the delivered Markdown without tool activity or commentary", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const answer = "## 分析结果\n\n共 **42** 条。";
+    renderTimeline([assistant("正在检查", "commentary", 1), call(2), output(3), assistant(answer, "final_answer", 4)]);
+    fireEvent.click(screen.getByRole("button", { name: "复制回答原文" }));
+    expect(writeText).toHaveBeenCalledWith(answer);
+    expect(await screen.findByText("已复制")).toBeTruthy();
+  });
+
+  it("shows a local failure when clipboard access is denied", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: vi.fn().mockRejectedValue(new Error("denied")) } });
+    renderTimeline([assistant("分析结果", "final_answer", 1)]);
+    fireEvent.click(screen.getByRole("button", { name: "复制回答原文" }));
+    expect(await screen.findByText(/无法写入剪贴板/)).toBeTruthy();
+  });
+
+  it("does not offer a failed draft as a delivered answer", () => {
+    const { container } = renderTimeline([assistant("待核对", "final_answer", 1)], { status: "failed" });
+    expect(container.querySelector(".dbfox-message__actions")).toBeNull();
   });
 
   it("reveals real function arguments and output without tool-name presentation mappings", () => {
@@ -94,6 +117,7 @@ describe("AgentTimeline", () => {
     expect(streamingArticle?.classList.contains("dbfox-message--assistant")).toBe(true);
     expect(streamingArticle?.querySelector(".conv-answer-document")).toBeTruthy();
     expect(streamingArticle?.getAttribute("data-streaming-reveal")).toBe("true");
+    expect(screen.queryByRole("button", { name: "复制回答原文" })).toBeNull();
 
     const completed = {
       ...streaming,
@@ -114,6 +138,7 @@ describe("AgentTimeline", () => {
     expect(completedArticle?.classList.contains("dbfox-message--assistant")).toBe(true);
     expect(completedArticle?.querySelector(".conv-answer-document")).toBeTruthy();
     expect(completedArticle?.hasAttribute("data-streaming-reveal")).toBe(false);
+    expect(screen.getByRole("button", { name: "复制回答原文" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "分析结果" })).toBeTruthy();
   });
 
@@ -257,16 +282,15 @@ describe("AgentTimeline", () => {
       },
     ];
 
-    renderTimeline(
-      [answer],
-      {},
-      [resultArtifact("result-1"), resultArtifact("result-2")],
-    );
+    const draft = assistant("正在核对…", "commentary", 0);
+    draft.payload.evidence = [{ ...answer.payload.evidence[0], id: "draft", artifact_id: "result-1" }];
+    renderTimeline([draft, answer], {}, [resultArtifact("result-1"), resultArtifact("result-2")]);
 
     expect(screen.getByText("引用来源")).toBeTruthy();
     fireEvent.click(screen.getByText("引用来源").closest("summary")!);
     const sources = screen.getByText("引用来源").closest("details")!;
     expect(sources.textContent).toContain("查询结果 result-2");
+    expect(sources.textContent).toContain("版本 1 · 观测于");
     expect(sources.textContent).not.toContain("查询结果 result-1");
     expect(sources.textContent).not.toContain("已保存结果");
   });

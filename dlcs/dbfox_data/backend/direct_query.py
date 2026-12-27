@@ -116,7 +116,7 @@ class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
         facts = {k: output[k] for k in ("columns", "column_types", "warnings")}
         facts["returned_rows"] = len(output["rows"])
         facts["truncated"] = output["truncated"] or len(output["rows"]) < output["row_count"]
-        return ToolObservationProjection(summary="只读查询预览", facts=facts,
+        return ToolObservationProjection(summary="只读查询预览（行值仅本次执行可见，恢复后需重新查询）", facts=facts,
                                          provider_payload={**facts, "rows": output["rows"],
                                                            "executed_sql": output["safe_sql"]})
 

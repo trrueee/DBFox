@@ -1,10 +1,13 @@
 """Client for the current confirmed DBFox command. Uses only stdlib until Arrow is requested."""
 import argparse
 from contextlib import contextmanager, ExitStack
+from datetime import datetime, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -139,18 +142,14 @@ def query_arrow(source, sql):
         raw.close()
 
 
-def query_file(source, sql, output, *, replace=False):
-    path = Path(output)
-    format = {".parquet": "parquet", ".arrow": "arrow"}.get(path.suffix.lower())
-    if format is None:
-        raise ValueError("Use .parquet or .arrow (IPC stream).")
+@contextmanager
+def _output_file(path, replace):
     if os.path.lexists(path) and not replace:
         raise FileExistsError("Output already exists.")
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with tmp:
-            for block in _query(source, sql, format):
-                tmp.write(block)
+            yield tmp
         if replace:
             os.replace(tmp.name, path)
         else:
@@ -159,11 +158,122 @@ def query_file(source, sql, output, *, replace=False):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def reconcile(left, right, *, keys, amount=None, examples=0):
+def query_file(source, sql, output, *, replace=False):
+    path = Path(output)
+    format = {".parquet": "parquet", ".arrow": "arrow"}.get(path.suffix.lower())
+    if format is None:
+        raise ValueError("Use .parquet or .arrow (IPC stream).")
+    with _output_file(path, replace) as tmp:
+        for block in _query(source, sql, format):
+            tmp.write(block)
+
+
+def _local_file(root, name):
+    """A receipt is untrusted data. Never interpret one of its paths as a command or URL."""
+    relative = Path(name)
+    if (relative.anchor or not relative.parts or ".." in relative.parts or ":" in str(name)
+            or not str(name).isprintable()):
+        raise ValueError("Use files relative to the current project directory.")
+    path = root
+    for part in relative.parts:
+        path /= part
+        if (part.endswith((" ", ".")) or path.is_symlink() or path.is_junction()
+                or (os.name == "nt" and path.is_reserved())):
+            raise ValueError("Use ordinary project files only.")
+    if os.path.lexists(path):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Use ordinary project files only.")
+    return path
+
+
+def _fingerprint(root, name):
+    path = _local_file(root, name)
+    with path.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        value = hashlib.file_digest(stream, "sha256").hexdigest()
+        after = _local_file(root, name).stat()
+        if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
+                or before.st_size != after.st_size):
+            raise RuntimeError(f"File changed while reading: {name}")
+    return value
+
+
+def _files(root, receipt, inputs, outputs):
+    seen = {receipt}
+    result = {}
+    for role, names in (("inputs", inputs), ("outputs", outputs)):
+        if isinstance(names, (str, os.PathLike)):
+            raise ValueError(f"Pass a list of {role}.")
+        result[role] = []
+        for name in names:
+            path = _local_file(root, name)
+            if path in seen:
+                raise ValueError("Keep inputs, outputs and receipt separate.")
+            seen.add(path)
+            result[role].append(path.relative_to(root).as_posix())
+        if not result[role]:
+            raise ValueError(f"Declare at least one file in {role}.")
+    return result
+
+
+@contextmanager
+def track(receipt, *, inputs, outputs, replace=False):
+    """Record declared local file versions around a successful calculation.
+
+    Paths are relative to the working directory. Declare scripts, policies and
+    frozen extracts too. Does not verify live databases, correctness or authorship.
+    """
+    root = Path.cwd()
+    target = _local_file(root, receipt)
+    files = _files(root, target, inputs, outputs)
+    before = {name: _fingerprint(root, name) for name in files["inputs"]}
+    with _output_file(target, replace) as tmp:
+        yield
+        products = {name: _fingerprint(root, name) for name in files["outputs"]}
+        for name, digest in before.items():
+            if _fingerprint(root, name) != digest:
+                raise RuntimeError(f"Input changed during calculation: {name}")
+        _local_file(root, receipt)
+        record = dict(format="dbfox.files.v1", recorded_at=datetime.now(timezone.utc).isoformat(),
+                      inputs=before, outputs=products)
+        tmp.write(json.dumps(record, ensure_ascii=False, indent=2).encode())
+
+
+def check(receipt):
+    """Compare declared files only, without executing code or querying data sources."""
+    root = Path.cwd()
+    target = _local_file(root, receipt)
+    record = json.loads(target.read_text(encoding="utf-8-sig"))
+    if (not isinstance(record, dict) or record.get("format") != "dbfox.files.v1"
+            or any(not isinstance(record.get(role), dict) for role in ("inputs", "outputs"))):
+        raise ValueError("Expected a dbfox.track file receipt.")
+    files = _files(root, target, record["inputs"], record["outputs"])
+    changes = []
+    checked = 0
+    for role, names in files.items():
+        for name in names:
+            expected = record[role].get(name)
+            if not isinstance(expected, str) or len(expected) != 64:
+                raise ValueError("Invalid file version.")
+            try:
+                if _fingerprint(root, name) == expected:
+                    checked += 1
+                    continue
+                status = "changed"
+            except FileNotFoundError:
+                status = "missing"
+            changes.append(dict(role=role, path=name, status=status))
+    return dict(files_match=not changes, matching_files=checked, changes=changes,
+                live_data_checked=False, recorded_at=record.get("recorded_at"))
+
+
+def reconcile(left, right, *, keys, amount=None, examples=0, exceptions=None, replace=False):
     """Compare two independent inputs at a common grain without materializing their join.
 
     Pass Arrow tables/readers or Parquet and IPC paths. Align column names and units
     first. Null keys never match. Amounts must be exact integers or decimals.
+    Set exceptions to a Parquet path to retain every exceptional group for follow-up.
     """
     import duckdb
     import pyarrow as pa
@@ -173,6 +283,14 @@ def reconcile(left, right, *, keys, amount=None, examples=0):
         raise ValueError("Choose distinct key columns and a separate optional amount.")
     if not isinstance(examples, int) or examples < 0:
         raise ValueError("examples must be a nonnegative integer")
+    if replace and exceptions is None:
+        raise ValueError("Choose an exceptions file to replace.")
+    if exceptions is not None:
+        output = Path(exceptions)
+        if output.suffix.lower() != ".parquet":
+            raise ValueError("Use .parquet for exception groups.")
+        if any(isinstance(s, (str, os.PathLike)) and Path(s).resolve() == output.resolve() for s in (left, right)):
+            raise ValueError("Keep the exceptions file separate from the inputs.")
     columns = [*keys, *([amount] if amount is not None else [])]
     aliases = [f"k{i}" for i in range(len(keys))]
     by = ", ".join(aliases)
@@ -217,7 +335,8 @@ def reconcile(left, right, *, keys, amount=None, examples=0):
                 SELECT {by}, count(*) n, sum({value}) total, count(*)-count({value}) unknowns
                 FROM {side}_values GROUP BY {by}""")
         joined = f"FROM lhs_groups a FULL OUTER JOIN rhs_groups b USING ({by})"
-        mismatch = "a.n IS NOT NULL AND b.n IS NOT NULL AND a.total IS DISTINCT FROM b.total"
+        mismatch = "a.unknowns=0 AND b.unknowns=0 AND a.total<>b.total"
+        exceptional = f"a.n IS NULL OR b.n IS NULL OR a.n>1 OR b.n>1 OR a.unknowns+b.unknowns>0 OR ({mismatch})"
         result = db.execute(f"""SELECT
             coalesce(sum(a.n),0) left_rows, coalesce(sum(b.n),0) right_rows,
             count(*) FILTER (a.n>1) left_duplicate_groups, count(*) FILTER (b.n>1) right_duplicate_groups,
@@ -226,6 +345,7 @@ def reconcile(left, right, *, keys, amount=None, examples=0):
             coalesce(sum(a.n) FILTER (b.n IS NULL),0) left_unmatched_rows,
             coalesce(sum(b.n) FILTER (a.n IS NULL),0) right_unmatched_rows,
             count(*) FILTER (a.n>1 AND b.n>1) many_to_many_groups,
+            count(*) FILTER ({exceptional}) exception_groups,
             coalesce(sum(a.n::HUGEINT*b.n),0) inner_join_rows,
             sum(a.total) left_total, sum(b.total) right_total,
             coalesce(sum(a.unknowns),0) left_missing_amounts, coalesce(sum(b.unknowns),0) right_missing_amounts,
@@ -235,12 +355,26 @@ def reconcile(left, right, *, keys, amount=None, examples=0):
             for key in ("left_total", "right_total", "left_missing_amounts", "right_missing_amounts", "unequal_matched_totals"):
                 del report[key]
         if examples:
-            rows = db.execute(f"""SELECT {by}, a.n, b.n, a.total, b.total {joined}
-                WHERE a.n IS NULL OR b.n IS NULL OR a.n>1 OR b.n>1 OR a.unknowns+b.unknowns>0 OR ({mismatch})
-                ORDER BY ({mismatch}) DESC, a.n IS NULL OR b.n IS NULL DESC, {by} LIMIT ?""", [examples])
-            report["examples"] = [dict(key=dict(zip(keys, row)), rows=list(row[-4:-2]),
-                                       **({"totals": list(row[-2:])} if amount is not None else {}))
+            rows = db.execute(f"""SELECT {by}, a.n, b.n, a.total, b.total, a.unknowns, b.unknowns {joined}
+                WHERE {exceptional}
+                ORDER BY ({mismatch}) DESC NULLS LAST, (a.n IS NULL OR b.n IS NULL) DESC, {by} LIMIT ?""", [examples])
+            report["examples"] = [dict(key=dict(zip(keys, row)), rows=list(row[-6:-4]),
+                                       **({"totals": list(row[-4:-2]), "missing": list(row[-2:])}
+                                          if amount is not None else {}))
                                   for row in rows.fetchall()]
+        if exceptions is not None:
+            details = "coalesce(a.n,0) left_rows, coalesce(b.n,0) right_rows"
+            if amount is not None:
+                details += """, a.total left_total, b.total right_total,
+                    a.unknowns left_missing_amounts, b.unknowns right_missing_amounts"""
+            reader = db.execute(f"SELECT {by}, {details} {joined} WHERE {exceptional}").to_arrow_reader()
+            names = [*keys, *reader.schema.names[len(keys):]]
+            if len({name.casefold() for name in names}) != len(names):
+                raise ValueError("Rename key columns that conflict with exception fields.")
+            schema = pa.schema([field.with_name(name) for name, field in zip(names, reader.schema)])
+            with _output_file(output, replace) as tmp, pq.ParquetWriter(tmp, schema) as writer:
+                for batch in reader:
+                    writer.write_batch(batch.rename_columns(names))
         return report
 
 
@@ -248,6 +382,11 @@ def main():
     parser = argparse.ArgumentParser(prog="dbfox")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("sources")
+    cmd = commands.add_parser("check", help="Compare local file versions from dbfox.track (no live queries)",
+                              description='Run from the same project directory as the calculation. '
+                              'Python: with dbfox.track("close.dbfox.json", inputs=["orders.csv", "run.py"], '
+                              'outputs=["report.md"], replace=True): ...')
+    cmd.add_argument("receipt")
     commands.add_parser("setup", help="Install the separate locked Python environment with uv")
     commands.add_parser("overview").add_argument("source")
     cmd = commands.add_parser("tables")
@@ -280,6 +419,8 @@ def main():
     cmd.add_argument("--key", dest="keys", action="append", required=True)
     cmd.add_argument("--amount", help="Exact amount column in the same unit on both sides")
     cmd.add_argument("--examples", type=int, default=0, help="Include this many exceptional keys (default none)")
+    cmd.add_argument("--exceptions", help="Write all unmatched, repeated, incomplete or unequal groups to Parquet")
+    cmd.add_argument("--replace", action="store_true", help="Refresh the exception file atomically")
     cmd = commands.add_parser("query")
     cmd.add_argument("source")
     sql = cmd.add_mutually_exclusive_group(required=True)
@@ -298,7 +439,7 @@ def main():
         sys.exit(subprocess.call(["uv", "sync", "--locked", "--inexact", "--no-config", "--project",
                                   str(Path(__file__).resolve().parent)], env=env))
     if args.action != "query":
-        handlers = dict(sources=sources, overview=overview, tables=tables, search=search, reconcile=reconcile,
+        handlers = dict(sources=sources, overview=overview, tables=tables, search=search, reconcile=reconcile, check=check,
                         discover=discover, inspect=inspect)
         if args.action == "search" and args.source is None:
             if args.cursor:
@@ -307,6 +448,8 @@ def main():
         else:
             result = handlers[args.action](**{k: v for k, v in vars(args).items() if k != "action"})
         sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, default=str).encode() + b"\n")
+        if args.action == "check" and not result["files_match"]:
+            sys.exit(1)
         return
     statement = args.sql if args.sql is not None else (
         sys.stdin.buffer.read().decode("utf-8-sig") if args.sql_file == "-"

@@ -17,6 +17,8 @@ it("runs an isolated copy and rejects undeclared patches without accepting a lat
   const source = '{"title":"试算","state":{"n":1}}\n<button>Go</button>';
   render(<PreviewRun request={{source,width:390,actions}} finish={finish}/>);
   const frame = screen.getByTitle("试算") as HTMLIFrameElement;
+  expect(frame.closest("[data-preview-width]")?.getAttribute("data-preview-width")).toBe("390");
+  expect(frame.getAttribute("height")).toBe("850");
   vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
   fireEvent.load(frame);
   expect(port.postMessage.mock.calls[0][0]).toMatchObject({

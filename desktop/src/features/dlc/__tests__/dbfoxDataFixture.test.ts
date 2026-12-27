@@ -49,6 +49,178 @@ afterEach(() => {
 });
 
 describe("dbfox.data System DLC frontend fixture", () => {
+  it("reopens the exact database reference and never substitutes a same-name resource", async () => {
+    initExtensionHostGlobalSdk();
+    const source = await fixtureSource();
+    const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#db-preview`) as DlcModule;
+    const reads: string[] = [];
+    const staged = createStagedExtensionHost("dbfox.data", {
+      openDockTab: vi.fn(),
+      invokeOperation: async <TOutput,>(_id: string, name: string, input: unknown) => {
+        if (name === "profiles.list") return { profiles: ["a", "b"].map(id => ({
+          profile: { id, name: id, provider: "sqlite", connection_generation: 1 },
+          databases: [{ id, display_name: "Sales", resource_generation: 2 }],
+        })) } as TOutput;
+        if (name !== "catalog.tables") throw new Error(name);
+        reads.push((input as { database_id: string }).database_id);
+        return { catalog_status: "ready", catalog_revision: 1, tables: [] } as TOutput;
+      },
+    });
+    vi.stubGlobal("document", undefined);
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+    const contribution = staged.getContributions().dockViews.find(item => item.objectKinds?.includes("dbfox.data.database"))!;
+    const onAsk = vi.fn();
+    const preview = (id: string, version: string, owner = id) => React.createElement(React.Fragment, null, contribution.render({
+      viewType: contribution.viewType, projectId: "p", title: "Sales", stateKey: `${id}:${version}:${owner}`, viewKey: "test", closeable: true,
+      target: { type: "object", object: { kind: "dbfox.data.database", id, version }, authority: { kind: "dbfox.data.database", id: owner } },
+    }, { activeProjectId: "p", activeConversationId: null, onAsk, showToast: vi.fn(), workbenchScopeId: "scope" }));
+    const ui = render(preview("b", "1:2"));
+    expect(await screen.findByText("b / Sales")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "加入对话" }));
+    expect(onAsk).toHaveBeenCalledWith({ label: "b · Sales", object: { kind: "dbfox.data.database", id: "b", version: "1:2" },
+      authority: { kind: "dbfox.data.database", id: "b" } });
+    for (const target of [preview("removed", "1:2"), preview("b", "1:1"), preview("b", "1:2", "a")]) {
+      ui.rerender(target);
+      expect(await screen.findByText(/原数据库不可用/)).toBeTruthy();
+      expect(screen.queryByRole("searchbox")).toBeNull();
+    }
+    expect(reads).toEqual(["b"]);
+  });
+
+  it("hides actions for inactive resources and only takes the SQLite path from the native picker", async () => {
+    initExtensionHostGlobalSdk();
+    const source = await fixtureSource();
+    const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#picker`) as DlcModule;
+    const operations: string[] = [];
+    const pickFile = vi.fn().mockResolvedValueOnce({ path: "D:\\data\\test.db", name: "test.db" }).mockResolvedValueOnce(null);
+    const staged = createStagedExtensionHost("dbfox.data", {
+      openDockTab: vi.fn(), pickFile,
+      invokeOperation: async <TOutput,>(_id: string, name: string) => {
+        operations.push(name);
+        return { profiles: [{ profile: { id: "p", name: "Local", provider: "sqlite", status: "disabled" },
+          databases: [{ id: "d", display_name: "Archive", status: "active" }] }] } as TOutput;
+      },
+    });
+    vi.stubGlobal("document", undefined);
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    render(React.createElement(React.Fragment, null, staged.getContributions().connectors[0].render({ projectId: "picker" })));
+    fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
+    expect(screen.queryByRole("button", { name: /查找数据表|SQL Console|刷新数据库目录/ })).toBeNull();
+    expect((screen.getByRole("button", { name: "添加数据库：Local" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "新建连接" }));
+    fireEvent.click(screen.getByRole("radio", { name: "SQLite" }));
+    const pick = screen.getByRole("button", { name: "选择文件" });
+    fireEvent.click(pick);
+    expect(await screen.findByDisplayValue("D:\\data\\test.db")).toBeTruthy();
+    expect(screen.getByDisplayValue("test.db")).toBeTruthy();
+    await act(async () => { fireEvent.click(pick); });
+    expect(screen.getByDisplayValue("D:\\data\\test.db")).toBeTruthy();
+    expect(operations).toEqual(["profiles.list"]);
+  });
+
+  it("adds an existing database to the full profile and retries only the list after a saved write", async () => {
+    initExtensionHostGlobalSdk();
+    const source = await fixtureSource();
+    const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#add-existing`) as DlcModule;
+    const writes: unknown[] = [];
+    const databases = ["sales", "warehouse"].map(id => ({ id, display_name: id, database_name: id }));
+    let failList = false;
+    const staged = createStagedExtensionHost("dbfox.data", {
+      openDockTab: vi.fn(),
+      invokeOperation: async <TOutput,>(_id: string, name: string, input: unknown, options?: unknown) => {
+        if (name === "profiles.list") {
+          if (failList) { failList = false; throw new Error("private transport detail"); }
+          return { profiles: [{ profile: { id: "pg", name: "Store", provider: "postgresql" }, databases: [...databases] }] } as TOutput;
+        }
+        if (name === "databases.add") {
+          writes.push([input, options]);
+          failList = true;
+          const added = { id: "new", display_name: "Ledger", database_name: "ledger" };
+          databases.push(added);
+          return added as TOutput;
+        }
+        if (name === "catalog.tables") return { tables: [], catalog_status: "uninitialized" } as TOutput;
+        throw new Error(name);
+      },
+    });
+    vi.stubGlobal("document", undefined);
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    render(React.createElement(React.StrictMode, null, staged.getContributions().connectors[0].render({ projectId: "p" })));
+    const search = await screen.findByRole("searchbox");
+    fireEvent.change(search, { target: { value: "missing" } });
+    expect(screen.getByText("没有匹配的连接或数据库。")).toBeTruthy();
+    fireEvent.change(search, { target: { value: "SALES" } });
+    expect(await screen.findByRole("treeitem", { name: "sales" })).toBeTruthy();
+    expect(screen.queryByRole("treeitem", { name: "warehouse" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "添加数据库：Store" }));
+    const database = screen.getByLabelText("数据库名称");
+    const add = screen.getByRole("button", { name: "添加数据库" });
+    fireEvent.change(database, { target: { value: "warehouse" } });
+    fireEvent.click(add);
+    expect(screen.getByRole("alert").textContent).toContain("已在当前连接");
+    expect(writes).toHaveLength(0);
+    fireEvent.change(database, { target: { value: " ledger " } });
+    fireEvent.change(screen.getByLabelText("显示名称（可选）"), { target: { value: "Ledger" } });
+    fireEvent.click(add);
+    expect((await screen.findByRole("alert")).textContent).toContain("已保存");
+    fireEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByRole("treeitem", { name: "Ledger" })).toBeTruthy();
+    expect(writes).toEqual([[{ profile_id: "pg", database_name: "ledger", display_name: "Ledger" }, { projectId: "p" }]]);
+  });
+
+  it("pages scoped table matches and discards stale searches without replacing the full catalog", async () => {
+    initExtensionHostGlobalSdk();
+    const source = await fixtureSource();
+    const module = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(source).toString("base64")}#filter-tables`) as DlcModule;
+    const page = (name: string, more = false) => ({ catalog_status: "ready", catalog_revision: 3, has_more: more,
+      next_cursor: more ? { table_id: name } : null, tables: [{ table_id: name, qualified_name: name }] });
+    let release: (() => void) | undefined;
+    let previousSignal: AbortSignal | undefined;
+    const calls: unknown[] = [];
+    const staged = createStagedExtensionHost("dbfox.data", {
+      openDockTab: vi.fn(),
+      invokeOperation: async <TOutput,>(_id: string, name: string, input: unknown, options?: { signal?: AbortSignal }) => {
+        if (name === "profiles.list") return { profiles: [{ profile: { id: "mysql", name: "Client", provider: "mysql" },
+          databases: [{ id: "db", display_name: "Sales", database_name: "sales" }] }] } as TOutput;
+        if (name !== "catalog.tables") throw new Error(name);
+        calls.push(input);
+        const { name_filter, cursor } = input as { name_filter?: string; cursor?: unknown };
+        if (name_filter === "old") {
+          previousSignal = options?.signal;
+          return await new Promise<TOutput>(resolve => { release = () => resolve(page("late") as TOutput); });
+        }
+        return (name_filter ? page(cursor ? "order2" : "order1", !cursor) : page("original")) as TOutput;
+      },
+    });
+    vi.stubGlobal("document", undefined);
+    await module.register?.(staged.host);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    render(React.createElement(React.Fragment, null, staged.getContributions().connectors[0].render({ projectId: "scope" })));
+    fireEvent.click(await screen.findByRole("button", { name: "查找数据表：Sales" }));
+    expect(await screen.findByRole("treeitem", { name: "original" })).toBeTruthy();
+    const search = screen.getByRole("searchbox");
+    fireEvent.change(search, { target: { value: "old" } });
+    await waitFor(() => expect(release).toBeDefined());
+    fireEvent.change(search, { target: { value: "order" } });
+    expect(previousSignal?.aborted).toBe(true);
+    expect(await screen.findByRole("treeitem", { name: "order1" })).toBeTruthy();
+    await act(async () => release!());
+    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(await screen.findByRole("treeitem", { name: "order2" })).toBeTruthy();
+    expect(screen.getByRole("treeitem", { name: "order1" })).toBeTruthy();
+    expect(calls.at(-1)).toEqual({ database_id: "db", name_filter: "order", limit: 100, cursor: { table_id: "order1" } });
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.getByRole("treeitem", { name: "original" })).toBeTruthy();
+    expect(screen.queryByRole("treeitem", { name: "order1" })).toBeNull();
+    expect(calls).toHaveLength(4);
+  });
+
   it.each([false, true])("keeps catalog loading consistent when source changed=%s", async (sourceChanged) => {
     initExtensionHostGlobalSdk();
     const source = await fixtureSource();

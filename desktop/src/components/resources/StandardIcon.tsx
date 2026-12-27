@@ -18,6 +18,7 @@ import {
   XIcon,
   GameControllerIcon,
   LightbulbIcon,
+  MagnifyingGlassIcon,
   TableIcon,
   CaretRightIcon,
 } from "@/components/icons";
@@ -29,7 +30,7 @@ const ICONS = {
   music: MusicNotesIcon, "book-open": BookOpenIcon, box: CubeIcon, image: ImageIcon, clapperboard: FilmSlateIcon,
   "arrow-up": ArrowUpIcon, "arrow-down": ArrowDownIcon, "trash-2": TrashIcon,
   "game-controller": GameControllerIcon, lightbulb: LightbulbIcon, table: TableIcon,
-  "caret-right": CaretRightIcon,
+  "caret-right": CaretRightIcon, search: MagnifyingGlassIcon,
 } satisfies Record<HostIconName, typeof PlusIcon>;
 
 const FILLED_ICONS = new Set<HostIconName>(["play", "pause", "square"]);

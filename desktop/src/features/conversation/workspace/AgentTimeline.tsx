@@ -1,8 +1,10 @@
-import { lazy, Suspense, useId, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import {
   CaretDownIcon,
   ClockIcon,
+  CopyIcon,
+  CheckIcon,
 } from "@/components/icons";
 import { openWorkbenchReference } from "../../resources/openWorkbenchReference";
 import { ReferenceCard } from "../../../components/resources/ReferenceCard";
@@ -21,7 +23,8 @@ import type {
 import { AgentPlan } from "../../../components/agent-elements/AgentPlan";
 import { AgentQuestion } from "../../../components/agent-elements/AgentQuestion";
 import { AgentTool, AgentToolGroup } from "../../../components/agent-elements/AgentToolGroup";
-import { Message, MessageContent } from "../../../components/ai-elements/message";
+import { Message, MessageAction, MessageActions, MessageContent } from "../../../components/ai-elements/message";
+import { copyText } from "../../workspace/artifacts/artifactActions";
 import { Alert, AlertDescription, AlertTitle, Button, Spinner } from "../../../components/ui";
 import { MarkdownContent } from "../../workspace/queryResult/MarkdownContent";
 import { artifactEmbedIds } from "../../workspace/queryResult/remarkDbfoxCitations";
@@ -113,17 +116,12 @@ export function AgentTimeline({
   );
   const savedArtifacts = preservedArtifacts.filter(artifact => !embeddedArtifactIds.has(artifact.id)
     && !capabilityArtifacts.some(candidate => candidate.id === artifact.id));
-  const evidenceArtifactIds = new Set(
-    items
-      .filter(
-        (item): item is AssistantMessageItem =>
-          item.type === "message" && item.payload.role === "assistant",
-      )
-      .flatMap((item) => item.payload.evidence.map((evidence) => evidence.artifact_id)),
-  );
-  const evidenceArtifacts = primaryArtifacts.filter((artifact) =>
-    evidenceArtifactIds.has(artifact.id),
-  );
+  const acceptedAnswer = finalAnswer?.status === "completed" && run.status === "completed" && !run.cancel_requested
+    && run.session_id === finalAnswer.session_id && run.id === finalAnswer.run_id ? finalAnswer : undefined;
+  const citations = acceptedAnswer?.payload.evidence ?? [];
+  const sources = new Map(primaryArtifacts.filter(artifact => artifact.session_id === run.session_id)
+    .map(artifact => [artifact.id, artifact]));
+  const evidenceArtifacts = [...new Set(citations.map(item => item.artifact_id))].flatMap(id => sources.get(id) ?? []);
   const currentItem = activeItem(items);
   const renderableItems = useMemo(() => groupTimelineItems(items), [items]);
   const workingStatus = runWorkingStatus(run.status, run.phase ?? null);
@@ -151,8 +149,7 @@ export function AgentTimeline({
             <AssistantMessage
               key={item.id}
               item={item as AssistantMessageItem}
-              accepted={item === finalAnswer && run.status === "completed" && !run.cancel_requested
-                && run.session_id === item.session_id && run.id === item.run_id}
+              accepted={item === acceptedAnswer}
               unaccepted={run.status === "failed" && item.payload.phase !== "commentary"}
               artifacts={artifacts}
               onSelectArtifact={onSelectArtifact}
@@ -230,6 +227,7 @@ export function AgentTimeline({
       {finalAnswer && evidenceArtifacts.length > 0 && (
         <ArtifactSources
           artifacts={evidenceArtifacts}
+          evidence={citations}
           onSelectArtifact={onSelectArtifact}
         />
       )}
@@ -337,6 +335,23 @@ function InputReceipt({ delivery }: { delivery: UserMessageItem["payload"]["deli
   return label ? <span className="conv-input-receipt" role="status">{label}</span> : null;
 }
 
+function AnswerActions({ content }: { content: string }) {
+  const [copied, setCopied] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (copied === null) return;
+    const timer = window.setTimeout(() => setCopied(null), copied ? 1800 : 4500);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
+  return (
+    <MessageActions>
+      <MessageAction size="icon-sm" tooltip="复制回答原文" onClick={async () => setCopied(await copyText(content))}>
+        {copied ? <CheckIcon size={16} aria-hidden="true" /> : <CopyIcon size={16} aria-hidden="true" />}
+      </MessageAction>
+      {copied !== null && <span role="status">{copied ? "已复制" : "无法写入剪贴板，请选中回答后手动复制。"}</span>}
+    </MessageActions>
+  );
+}
+
 function AssistantMessage({
   item,
   accepted,
@@ -412,12 +427,15 @@ function AssistantMessage({
             if (streaming) return <GeneratedPreview surface={surface} />;
             if (!accepted) return null;
             const binding = bindCitedSnapshot(surface.source, surface.version, item, artifacts);
-            return binding ? <GeneratedSurface surface={surface} binding={binding}
+            return binding ? <GeneratedSurface inline surface={surface} binding={binding}
               onOpenSource={onSelectArtifact ? () => onSelectArtifact(binding.id) : undefined} /> : null;
           } : undefined}
           artifacts={artifacts}
         />
       </MessageContent>
+      {accepted && item.status === "completed" && item.payload.phase !== "commentary" && item.payload.content.trim() && (
+        <AnswerActions content={item.payload.content} />
+      )}
     </Message>
   );
   return unaccepted ? (

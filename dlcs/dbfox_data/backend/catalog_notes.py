@@ -6,13 +6,13 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from dbfox_dlc_api import (BaseTool, ToolExecutionSpec, ToolInputError, ToolObservationProjection,
-                           ToolOutputModel, ToolPresentation, ToolResourceRequirement)
+from dbfox_dlc_api import (BaseTool, ToolAdmissionDecision, ToolExecutionSpec, ToolInputError, ToolObservationProjection,
+                           ToolOutputModel, ToolPolicy, ToolPresentation, ToolResourceRequirement)
 from .catalog_knowledge import Word, _alias_spans, _fold, _shape_digest, _today
 from .contracts import DatabaseHandle
 from .database_selection import select_database
 from .resource_kind import DATABASE_RESOURCE_KIND
-from .tool_contracts import DatabaseTargetInput, Identifier, JsonObject
+from .tool_contracts import ArtifactId, DatabaseTargetInput, Identifier, JsonObject
 
 
 def initialize(db):
@@ -50,6 +50,14 @@ class Finding(BaseModel):
     revisit_on: date | None = None
 
 
+class QueryStructure(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tables: list[list[Identifier]] = Field(min_length=1, max_length=6)
+    grouped_by: list[list[Identifier]]
+    join_equalities: list[list[list[list[Identifier]]]]
+    filtered: bool
+
+
 class NoteInput(DatabaseTargetInput):
     table: Identifier
     schema_name: str | None = Field(default=None, max_length=256)
@@ -60,12 +68,17 @@ class NoteInput(DatabaseTargetInput):
     catalog_revision: Number
     expected_revision: int = Field(default=0, ge=0, le=2**63-1, strict=True)
     finding: Finding | None = None
+    result_artifact_id: ArtifactId | None = Field(default=None, description=(
+        "For reusable joins/grouping, supply result_artifact_id and structure from one current learning_candidate."))
+    structure: QueryStructure | None = None
     before: Number | None = None
 
     @model_validator(mode="after")
     def check_action(self):
         if (self.action == "record") != (self.finding is not None):
             raise ValueError("Only record takes a finding.")
+        if bool(self.structure) != bool(self.result_artifact_id) or (self.structure and self.action != "record"):
+            raise ValueError("Only record can attach a paired structure and result_artifact_id.")
         if self.action == "retire" and not self.expected_revision:
             raise ValueError("Retiring a note requires its current revision.")
         if self.action != "history" and self.before:
@@ -108,6 +121,7 @@ def _page(rows, revision, shape, *, live=None, budget=12000):
 
 class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
     name = "catalog_note"
+    version = "2"
     group = "catalog"
     description = (
         "Keep a reusable observation or hypothesis for one project database table. Use the version and "
@@ -118,6 +132,7 @@ class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
     )
     input_model = NoteInput
     output_model = NoteOutput
+    policy = ToolPolicy(requires_admission=True)
     presentation = ToolPresentation(title="维护数据探索笔记", category="explore")
     execution = ToolExecutionSpec(
         backend="isolated_process", capabilities=("filesystem_read", "filesystem_write"),
@@ -126,6 +141,26 @@ class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
 
     def __init__(self, store):
         self.store = store
+
+    def admit(self, tool_input, context):
+        # Only the host admission phase has an artifact loader. The isolated writer
+        # receives the frozen arguments, never an artifact reader or the original SQL.
+        from .query_context import result_structure
+        req = tool_input
+        if req.structure:
+            refs = [r for r in context.scopes(DATABASE_RESOURCE_KIND) if not req.database_id or r.id == req.database_id]
+            try:
+                ref, = refs
+                table, _ = self.store.resolve_catalog_table(ref.id, req.table,
+                    expected_resource_version=ref.version, exact_schema=req.schema_name)
+                with self.store._connect() as db:
+                    db.execute("BEGIN")
+                    result_structure(db, context, ref, table["id"], req.result_artifact_id, req.structure.model_dump())
+                if ref.version != req.resource_version:
+                    raise ValueError("Source version mismatch")
+            except (ToolInputError, ValueError, KeyError):
+                return ToolAdmissionDecision(status="blocked", reason="Use the exact current learning candidate for this table.")
+        return ToolAdmissionDecision(status="allowed", reason="No unverified query structure attached.")
 
     def run(self, tool_input, context):
         from .store import current_catalog_revision
@@ -167,7 +202,11 @@ class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
         current = previous["revision"] if previous else 0
         body = req.finding.model_dump_json(exclude_none=True) if req.finding else None
         if body:
-            if re.search(r"(?i)://[^/\s]+@|(?:password|api[_-]?key|token)\s*[:=]\s*\S+|bearer\s+\S+",
+            if req.structure:
+                body = json.dumps({**json.loads(body), "query_structure": req.structure.model_dump()},
+                                  ensure_ascii=False, separators=(",", ":"))
+            if re.search(r"(?i)://[^/\s]+@|(?:password|api[_-]?key|token|secret|密码|密钥)\s*[:=：]\s*\S+|"
+                         r"bearer\s+\S+|\bsk-[a-z0-9_-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----",
                          body + " " + key[2] + " " + key[3]):
                 raise ToolInputError("Omit credentials from catalog notes.")
             columns = {r[0] for r in db.execute("SELECT column_name FROM catalog_columns WHERE table_id=?", (table_id,))}
@@ -189,6 +228,11 @@ class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
               datetime.now(UTC).isoformat(), body, table_id)).lastrowid
         if body:
             aliases = {_fold(key[2]), *(_fold(a) for a in req.finding.aliases)}
+            # Physical identifiers are searchable alongside the model's business vocabulary.
+            aliases.update(_fold(c) for c in req.finding.columns)
+            aliases.add(_fold(db.execute("SELECT table_name FROM catalog_tables WHERE id=?", (table_id,)).fetchone()[0]))
+            if req.structure:
+                aliases.update(_fold(t[-1]) for t in req.structure.tables)
             db.executemany("INSERT INTO catalog_note_terms_v1(alias,seq) VALUES (?,?)",
                            [(a, seq) for a in aliases if a])
         row = db.execute("SELECT * FROM catalog_notes_v1 WHERE seq=?", (seq,)).fetchone()
@@ -272,6 +316,8 @@ def inspect_notes(store, handle, revision, tables, note_id, before):
             shape = _shape_digest(db, tid)
             for row in rows:
                 item = describe(row, revision, shape, live=live)
+                item["needs_recheck"] = (item["inventory_changed"] or item["shape_changed"]
+                                         or item["review_due"] or not live)
                 item.update(note_id=row["seq"], table=table.name, schema=table.schema_name)
                 items.append(item)
         db.commit()

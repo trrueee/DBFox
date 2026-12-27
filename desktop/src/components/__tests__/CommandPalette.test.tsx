@@ -38,7 +38,7 @@ describe("CommandPalette", () => {
     render(<CommandPalette open commands={makeCommands()} onClose={vi.fn()} />);
 
     expect(screen.getByRole("dialog", { name: "全局搜索" })).toBeTruthy();
-    expect(screen.getByPlaceholderText("搜索任务、项目和操作…")).toBeTruthy();
+    expect(screen.getByPlaceholderText("搜索对话、项目和操作…")).toBeTruthy();
     expect(screen.getByText("工作区")).toBeTruthy();
     expect(screen.getByText("打开 SQL 工作台")).toBeTruthy();
     expect(screen.getByText("同步表结构")).toBeTruthy();
@@ -59,7 +59,7 @@ describe("CommandPalette", () => {
     const onClose = vi.fn();
     render(<CommandPalette open commands={makeCommands()} onClose={onClose} />);
 
-    fireEvent.keyDown(screen.getByPlaceholderText("搜索任务、项目和操作…"), { key: "Escape" });
+    fireEvent.keyDown(screen.getByPlaceholderText("搜索对话、项目和操作…"), { key: "Escape" });
 
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -88,7 +88,7 @@ describe("CommandPalette", () => {
     const caller = screen.getByRole("textbox", { name: "原输入框" });
     caller.focus();
     fireEvent.click(screen.getByRole("button", { name: "打开搜索" }));
-    const search = screen.getByPlaceholderText("搜索任务、项目和操作…");
+    const search = screen.getByPlaceholderText("搜索对话、项目和操作…");
     await waitFor(() => expect(document.activeElement).toBe(search));
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

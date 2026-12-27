@@ -28,11 +28,25 @@ it("scopes SVG references and allows layout but no network or host positioning",
   const raw = `{}
 <div style="display:grid;position:fixed;color:url(https://invalid);grid-template-columns:1fr 2fr">
 <svg><defs><linearGradient id="tone"><stop stop-color="red"/></linearGradient></defs><rect fill="url(#tone)" stroke="url(//invalid)"/></svg></div>`;
-  const {container} = render(<>{documentView(raw)}{documentView(raw)}</>);
+  const before = document.adoptedStyleSheets?.length ?? 0;
+  const {container, unmount} = render(<>{documentView(raw)}{documentView(raw)}</>);
   const [a,b] = container.querySelectorAll("rect");
   expect(a.getAttribute("fill")).not.toBe(b.getAttribute("fill"));
   expect(a.getAttribute("stroke")).toBeNull();
-  expect(container.querySelector("[style]")?.getAttribute("style")).toBe("display: grid; grid-template-columns: 1fr 2fr;");
+  expect(container.querySelector("[style]")).toBeNull();
+  const ids = Array.from(container.querySelectorAll("[data-gui-rule]"), node => node.getAttribute("data-gui-rule"));
+  expect(new Set(ids).size).toBe(2);
+  const sheets = document.adoptedStyleSheets.slice(before);
+  expect(sheets).toHaveLength(2);
+  for (const [index, sheet] of sheets.entries()) {
+    const rule = sheet.cssRules[0] as CSSStyleRule;
+    expect(rule.selectorText).toBe(`[data-gui-rule="${ids[index]}"]`);
+    expect(rule.style.getPropertyValue("display")).toBe("grid");
+    expect(rule.style.getPropertyValue("grid-template-columns")).toBe("1fr 2fr");
+    expect(rule.style.length).toBe(2);
+  }
+  unmount();
+  expect(document.adoptedStyleSheets).toHaveLength(before);
   expect(header.safeParse({state:{a:1},sources:{a:{file:"x.arrow",fields:["x"]}}}).success).toBe(false);
 });
 

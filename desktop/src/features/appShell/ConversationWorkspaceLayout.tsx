@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
+import { selectActiveDockTabs, useWorkspaceStore } from "../../stores/workspaceStore";
 
 import {
   ResizableHandle,
@@ -43,6 +44,7 @@ export function ConversationWorkspaceLayout({
   onWidthChange,
 }: ConversationWorkspaceLayoutProps) {
   const stageRef = useRef<HTMLDivElement>(null);
+  const railWidth = useWorkspaceStore(state => selectActiveDockTabs(state).length ? 44 : 0);
   const dockRef = useRef<PanelImperativeHandle>(null);
   const latestWidthRef = useRef(savedWidth ?? preferredWidth);
   const [stageWidth, setStageWidth] = useState(0);
@@ -111,9 +113,9 @@ export function ConversationWorkspaceLayout({
         id="conversation-dock-panel"
         className="app-dock-panel"
         panelRef={dockRef}
-        defaultSize={dockOpen ? (savedWidth ?? `${defaultWidthPercent}%`) : 44}
-        minSize={dockOpen ? (compact ? "100%" : MIN_DOCK_WIDTH) : 44}
-        maxSize={dockOpen ? "100%" : 44}
+        defaultSize={dockOpen ? (savedWidth ?? `${defaultWidthPercent}%`) : railWidth}
+        minSize={dockOpen ? (compact ? "100%" : MIN_DOCK_WIDTH) : railWidth}
+        maxSize={dockOpen ? "100%" : railWidth}
         groupResizeBehavior="preserve-pixel-size"
         onResize={size => { if (dockOpen && !compact) latestWidthRef.current = size.inPixels; }}
       >

@@ -134,7 +134,6 @@
 .workspace-dock__close:focus-visible,
 .workspace-dock__collapse:focus-visible,
 .workspace-dock__fullscreen:focus-visible,
-.workspace-dock__expand:focus-visible,
 .workspace-dock__rail-item:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);
@@ -170,7 +169,6 @@
 .workspace-dock__close,
 .workspace-dock__collapse,
 .workspace-dock__fullscreen,
-.workspace-dock__expand,
 .workspace-dock__rail-item,
 .workspace-dock__overflow {
   display: inline-flex;
@@ -194,7 +192,6 @@
 .workspace-dock__close:hover,
 .workspace-dock__collapse:hover,
 .workspace-dock__fullscreen:hover,
-.workspace-dock__expand:hover,
 .workspace-dock__rail-item:hover,
 .workspace-dock__overflow:hover {
   background: var(--control-bg-hover);
@@ -204,7 +201,6 @@
 .workspace-dock__close:active,
 .workspace-dock__collapse:active,
 .workspace-dock__fullscreen:active,
-.workspace-dock__expand:active,
 .workspace-dock__rail-item:active,
 .workspace-dock__overflow:active {
   transform: scale(0.95);

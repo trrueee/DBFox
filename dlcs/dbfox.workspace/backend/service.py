@@ -245,9 +245,12 @@ class WorkspaceService:
         return WorkspaceDirectory(tuple(matches[:limit]), directory.truncated or len(matches) > limit)
 
     @contextmanager
-    def analytical_file(self, name: str):
+    def analytical_file(self, name: str, *, preview: bool = False):
         """Bind a read to one open file, without locking SQLite during a scan."""
-        if (not name.endswith((".parquet", ".arrow", ".ipc"))
+        extensions = (".parquet", ".arrow", ".ipc")
+        if preview:
+            extensions += (".xlsx", ".csv", ".tsv")
+        if (not name.lower().endswith(extensions)
                 or self.normalize(name) != name or any(c in name for c in ("\\", ":", "\0"))
                 or any(Path(part).is_reserved() or part.endswith((" ", ".")) for part in name.split("/"))
                 or self._check_binding is None):

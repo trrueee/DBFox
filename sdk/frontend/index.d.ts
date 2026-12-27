@@ -54,7 +54,7 @@ export interface HostCodeArtifactComponent {
 
 export type HostResourceKind = "file" | "folder" | "code" | "markdown" | "spreadsheet" | "database" | "table" | "chart" | "image" | "audio" | "video" | "document" | "archive" | "artifact" | "resource";
 
-export type HostIconName = "plus" | "x" | "refresh-cw" | "play" | "pause" | "square" | "repeat" | "terminal" | "at-sign" | "music" | "book-open" | "box" | "image" | "clapperboard" | "arrow-up" | "arrow-down" | "trash-2" | "game-controller" | "lightbulb" | "table" | "caret-right";
+export type HostIconName = "search" | "plus" | "x" | "refresh-cw" | "play" | "pause" | "square" | "repeat" | "terminal" | "at-sign" | "music" | "book-open" | "box" | "image" | "clapperboard" | "arrow-up" | "arrow-down" | "trash-2" | "game-controller" | "lightbulb" | "table" | "caret-right";
 
 export interface HostUiPrimitives {
   readonly version: "1.0.0";
@@ -351,6 +351,7 @@ export interface FrontendExtensionHost {
     register(contribution: ResourceConnectorContribution): void;
   };
   readonly nativeDialogs: {
+    readonly canPickFile: boolean;
     /** Opens the Electron-owned folder picker. Returns null when cancelled. */
     pickFolder(): Promise<string | null>;
     /** Opens a bounded Electron-owned file picker. Extensions omit the leading dot. */

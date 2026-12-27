@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
-from dbfox_dlc_api import ContextFragment, json_dumps
+from dbfox_dlc_api import ArtifactRelationType, ContextFragment, ToolInputError, json_dumps
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 from sqlglot.optimizer.scope import traverse_scope
@@ -86,6 +86,111 @@ def _mentioned(pattern, request):
             names.update(key["columns"])
     return any(re.search(r"(?<![a-z0-9_])" + re.escape(fold(name)) + r"(?![a-z0-9_])", request)
                for name in names if name)
+
+
+def _executed_patterns(ref, sql, result):
+    if (not ref.version or sql.get("source") or result.get("source") or sql.get("keyProfile")
+            or result.get("datasourceGeneration") != ref.version or not result.get("executedAt")
+            or result.get("backend") != "sql_reexecution" or result.get("evidenceKind") != "query_result"
+            or not sql.get("safeSql") or sql.get("queryFingerprint") != result.get("queryFingerprint")
+            or query_fingerprint(ref, sql["safeSql"], sql.get("parameters")) != result.get("queryFingerprint")):
+        return []
+    try:
+        return _patterns(sql)
+    except (SqlglotError, ValueError, KeyError, RecursionError):
+        return []
+
+
+def _catalog_pattern(db, database_id, pattern):
+    """Resolve each identifier exactly. Do not persist derived names or SQL literals."""
+    tables = {}
+    for parts in pattern["tables"]:
+        if len(parts) not in (1, 2):
+            return None
+        rows = db.execute("""SELECT id, schema_name, table_name FROM catalog_tables
+            WHERE database_resource_id=? AND table_name=? AND (? OR schema_name=?) LIMIT 2""",
+            (database_id, parts[-1], len(parts) == 1, parts[0])).fetchall()
+        if len(rows) != 1 or tuple(parts) in tables:
+            return None
+        tables[tuple(parts)] = rows[0]
+
+    def field(col):
+        table = tables[tuple(col[:-1])]
+        if not db.execute("SELECT 1 FROM catalog_columns WHERE table_id=? AND column_name=?",
+                          (table["id"], col[-1])).fetchone():
+            raise ValueError("Column not in inventory")
+        return [table["schema_name"], table["table_name"], col[-1]]
+
+    try:
+        groups = [field(col) for col in pattern.get("grouped_by", [])]
+        joins = [[[field(a), field(b)] for a, b in group] for group in pattern.get("join_equalities", [])]
+    except (KeyError, ValueError):
+        return None
+    if not groups and not joins:
+        return None
+    scope = {"tables": [[t["schema_name"], t["table_name"]] for t in tables.values()],
+             "grouped_by": groups, "join_equalities": joins, "filtered": bool(pattern.get("filtered"))}
+    if len(json_dumps(scope).encode()) <= 1400:
+        return scope
+    return None
+
+
+def result_structure(db, context, ref, table_id, result_id, requested):
+    """Only a tool with a live, run-scoped artifact loader may attach a durable pattern."""
+    try:
+        result = context.artifact(result_id)
+        if result.type != RESULT_VIEW_ARTIFACT_TYPE or result.resource_refs != (ref,):
+            raise ToolInputError("Select an executed result from this source.")
+        sql = context.artifact(result.payload["sourceSqlArtifactId"])
+    except (RuntimeError, KeyError) as exc:
+        raise ToolInputError("Query or result unavailable in this run.") from exc
+    if (sql.type != SQL_ARTIFACT_TYPE or sql.resource_refs != (ref,) or sql.session_id != result.session_id
+            or not any(edge.relation == ArtifactRelationType.DERIVED_FROM and edge.artifact_id == sql.id
+                       for edge in result.relations)):
+        raise ToolInputError("Result is not bound to this query and source.")
+    row = db.execute("SELECT schema_name,table_name FROM catalog_tables WHERE id=? AND database_resource_id=?",
+                     (table_id, ref.id)).fetchone()
+    if not row or list(row) not in requested["tables"]:
+        raise ToolInputError("Select a table from this query structure.")
+    for pattern in _executed_patterns(ref, sql.payload, result.payload):
+        scope = _catalog_pattern(db, ref.id, pattern)
+        if scope == requested:
+            return
+    raise ToolInputError("No matching cataloged join or grouping. Omit result_artifact_id for a narrative note.")
+
+
+def learning_candidates(db, input, refs):
+    """Propose structures during exploration, without writing from a read-only query or checkpoint."""
+    sources = {a.artifact_id: a for a in input.recent_artifacts if a.artifact_type == SQL_ARTIFACT_TYPE
+               and a.run_status in ("running", "completed")}
+    proposals = {}
+    counted = set()
+    for result in input.recent_artifacts:
+        if (result.artifact_type != RESULT_VIEW_ARTIFACT_TYPE or result.run_status not in ("running", "completed")
+                or len(result.resource_refs) != 1 or result.resource_refs[0] not in refs):
+            continue
+        source = sources.get(result.payload.get("sourceSqlArtifactId"))
+        if not source or source.resource_refs != result.resource_refs:
+            continue
+        ref, = result.resource_refs
+        for pattern in _executed_patterns(ref, source.payload, result.payload):
+            if not (pattern.get("grouped_by") or pattern.get("join_equalities")):
+                continue
+            scope = _catalog_pattern(db, ref.id, pattern)
+            if not scope:
+                continue
+            # Repeated scopes in one UNION do not count as independent executions.
+            key = ref, json_dumps(scope)
+            if (key, result.artifact_id) in counted:
+                continue
+            counted.add((key, result.artifact_id))
+            entry = proposals.setdefault(key, dict(
+                database_id=ref.id, resource_version=ref.version, structure=scope,
+                result_artifact_id=result.artifact_id, executions=0, current=False))
+            entry["executions"] += 1
+            if result.run_status == "running" and not entry["current"]:
+                entry.update(current=True, result_artifact_id=result.artifact_id)
+    return [p for p in proposals.values() if p["current"] or p["executions"] > 1]
 
 
 class QueryContext:

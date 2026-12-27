@@ -6,16 +6,19 @@
 
 .dbfox-composer__prompt-input {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
   background-image: var(--surface-sheen);
   transition: border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-normal) var(--ease-out);
 }
 
 .dbfox-composer__prompt-input:focus-within {
-  box-shadow: var(--shadow-md), 0 0 0 3px color-mix(in srgb, var(--color-primary) 8%, transparent);
+  border-color: color-mix(in srgb, var(--control-border-focus) 40%, var(--control-border));
+  box-shadow: var(--shadow-md), 0 0 0 2px color-mix(in srgb, var(--color-primary) 5%, transparent);
 }
 
 .dbfox-composer textarea {
+  padding-inline: var(--space-2);
   max-height: 160px;
   field-sizing: content;
   overflow-y: auto;
@@ -37,12 +40,14 @@
   display: flex;
   min-width: 0;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: var(--space-1);
 }
 
-.dbfox-composer__spacer {
-  min-width: 0;
-  flex: 1 1 auto;
+.dbfox-composer__project,
+.dbfox-composer__toolbar:not(:has(.dbfox-composer__project)) .dbfox-composer__attachment-action {
+  margin-inline-end: auto;
 }
 
 .dbfox-composer__context,
@@ -51,18 +56,35 @@
 }
 
 .dbfox-composer__context { min-width: 0; max-width: 168px; gap: var(--space-1); padding-inline: var(--space-2); font-weight: 400; }
+.dbfox-composer__project { max-width: 220px; }
+.dbfox-composer__options:has(span) { color: var(--color-primary); background: var(--color-primary-soft); }
 .dbfox-composer__context > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbfox-composer__context > svg { flex: 0 0 auto; }
 .dbfox-composer__context-menu { min-width: 220px; max-width: min(360px, calc(100vw - 32px)); max-height: 360px; overflow-y: auto; }
 .dbfox-composer__context-menu [role="menuitem"] > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dbfox-composer__model-status { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--color-text-muted); font-size: var(--ui-font-caption); }
 
+@container (max-width: 660px) {
+  .dbfox-composer__computer > span { display: none; }
+  .dbfox-composer__project { max-width: 192px; }
+  .dbfox-composer__model { max-width: 132px; }
+}
+
 @container (max-width: 520px) {
   .dbfox-composer__prompt-input { padding: var(--space-2); }
-  .dbfox-composer__project { max-width: 96px; }
+  .dbfox-composer__toolbar { gap: 2px; }
+  .dbfox-composer__context { padding-inline: var(--space-1); }
   .dbfox-composer__model { max-width: 112px; }
-  .dbfox-composer:has(.dbfox-composer__mode) .dbfox-composer__project > span,
-  .dbfox-composer__mode > span { display: none; }
+  .dbfox-composer__project { max-width: 148px; }
+  .dbfox-composer__toolbar:has(.dbfox-composer__mode) .dbfox-composer__project > span,
+  .dbfox-composer__options > span { display: none; }
+  .dbfox-composer__mode { padding-inline: var(--space-1); }
+}
+
+@container (max-width: 440px) {
+  .dbfox-composer__project > span { display: none; }
+  .dbfox-composer__model { max-width: 88px; }
+  .dbfox-composer__toolbar:has(.dbfox-composer__mode) .dbfox-composer__model { max-width: 72px; }
 }
 
 .dbfox-composer__attachment-action,

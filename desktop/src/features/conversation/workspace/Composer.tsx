@@ -88,7 +88,7 @@ export function Composer({
           context={<>{context}{newRequest && runs && <PiOptions runs={runs} value={options}
             onChange={setOptions} disabled={Boolean(disabled || submitting || attachment.busy)} />}</>}
           onSubmit={submit}
-          placeholder=""
+          placeholder="继续提问或补充要求…"
           ariaLabel="继续提问"
           references={references}
           onRemoveReference={(ref) => { attachment.remove(ref, conversationId); onRemoveReference?.(ref); }}

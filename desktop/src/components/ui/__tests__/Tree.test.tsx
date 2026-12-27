@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Tree } from "../tree";
 
@@ -27,6 +28,13 @@ afterEach(() => {
 });
 
 describe("Host Tree primitive", () => {
+  it("keeps known branches expanded after the StrictMode machine restart", async () => {
+    render(<StrictMode><Tree rootItem={root} ariaLabel="Resources"
+      getItemId={node => node.id} getItemLabel={node => node.label}
+      getItemChildren={node => node.children} loadItemChildren={async () => []}
+      defaultExpandedIds={["src"]} /></StrictMode>);
+    expect(await screen.findByRole("treeitem", { name: "app.tsx" })).toBeTruthy();
+  });
   it("loads default-expanded lazy ancestors through Zag and keeps selection visible", async () => {
     const nestedRoot = { id: "root", label: "", children: [{ id: "src", label: "src" }] };
     const loadItemChildren = vi.fn(async (node: Node) => node.id === "src"

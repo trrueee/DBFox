@@ -23,6 +23,13 @@ describe("dock view registry", () => {
     expect(getDockView("future-webview")).toBeNull();
   });
 
+  it("only shows a connector workbench inside its owning project", () => {
+    const view = getDockView("core.project-workbench")!;
+    const projectTab = tab({ viewType: view.viewType, projectId: "p1", stateKey: "connector" });
+    expect(view.isVisible(projectTab, { activeProjectId: "p1", activeConversationId: null })).toBe(true);
+    expect(view.isVisible(projectTab, { activeProjectId: "p2", activeConversationId: null })).toBe(false);
+  });
+
   it("keeps artifact views scoped to the active conversation", () => {
     const artifacts = getDockView("core.artifacts");
     expect(

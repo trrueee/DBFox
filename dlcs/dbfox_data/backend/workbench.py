@@ -8,6 +8,7 @@ from typing import Any
 from dbfox_dlc_api import ToolInputError
 
 from .catalog_reflection import DataCatalogReflector
+from .catalog_memory import table_memory
 from .connection import DataConnectionBoundary
 from .contracts import QUERY_SOURCE_CAPABILITIES, DatabaseHandle, QuerySourceHandle, FileDatasetHandle
 from .inventory import InspectedColumn, InspectedColumnObject, InspectedTable
@@ -114,6 +115,9 @@ class DataCatalogWorkbench:
         state = self._store.catalog_state(handle.id, expected_resource_version=handle.scope_version)
         return CatalogTableDetail(
             database_id=handle.id,
+            resource_version=handle.scope_version,
+            memory=table_memory(self._store, handle, int(state["catalog_revision"]), table["id"])
+                   if isinstance(handle, DatabaseHandle) else [],
             table={key: value for key, value in table.items() if key != "database_resource_id"},
             columns=[dict(column) for column in columns],
             catalog_revision=int(state["catalog_revision"]),

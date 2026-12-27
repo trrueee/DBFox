@@ -5,4 +5,10 @@
 .office-panel small, .office-panel details { font-size: var(--ui-font-caption); color: var(--color-text-secondary); }
 .office-panel summary { cursor: pointer; }
 .office-panel input[type="checkbox"] { margin-right: var(--space-2); }
-.office-panel fieldset { border: 1px solid var(--line-subtle); margin-block: var(--space-3); }
+.office-panel fieldset { min-inline-size: 0; border: 0; margin-block: var(--space-3); padding: 0; }
+.office-panel legend { font-weight: 600; }
+.office-panel h3 span { margin-inline-start: var(--space-2); color: var(--color-primary); font-size: var(--ui-font-caption); }
+.office-panel p { margin-block: var(--space-2); }
+.office-panel input:not([type="checkbox"]) { margin-top: var(--space-1); }
+.office-panel [role="alert"], .office-panel label:has([aria-invalid="true"]) + small { color: var(--color-danger); }
+.office-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }

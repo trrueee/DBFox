@@ -1,4 +1,6 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TitleBar from "../TitleBar";
 import {
@@ -18,6 +20,11 @@ vi.mock("../../lib/desktopHost", () => ({
   subscribeDesktopWindowState: vi.fn().mockReturnValue(() => {}),
   toggleMaximizeDesktopWindow: vi.fn().mockResolvedValue(true),
 }));
+
+function render(view: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+  return renderView(<QueryClientProvider client={client}>{view}</QueryClientProvider>);
+}
 
 describe("workspace window chrome", () => {
   beforeEach(() => {
@@ -50,9 +57,12 @@ describe("workspace window chrome", () => {
 
   it("leaves new-task chrome free of a duplicate brand and browser window buttons", () => {
     vi.mocked(isEngineDesktopHost).mockReturnValue(false);
-    render(<TitleBar />);
+    render(<TitleBar workspaceAction={<button>展开工作区</button>} />);
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "展开工作区" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "持续任务" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "飞书" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
     expect(getDesktopWindowMaximized).not.toHaveBeenCalled();
   });
 

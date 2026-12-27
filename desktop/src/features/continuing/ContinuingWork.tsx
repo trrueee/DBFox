@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ClockIcon } from "@/components/icons";
 import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui";
 import { useToast } from "../../components/toastState";
 import { piTasks, piTaskDecision } from "../../lib/api/generated/sdk.gen";
@@ -76,8 +77,8 @@ export function ContinuingWork() {
     } catch { toast("暂时无法打开任务对话。","error"); }
   }
   return <>
-    <Button className="work-trigger" variant="ghost" size="sm" onClick={()=>{setOpen(true); void refetch();}}>
-      持续任务{count>0 && <strong aria-live="polite">{count}</strong>}
+    <Button variant="ghost" size="sm" title="持续任务" aria-haspopup="dialog" onClick={()=>{setOpen(true); void refetch();}}>
+      <ClockIcon size={16} aria-hidden="true" /><span>持续任务</span>{count>0 && <strong aria-live="polite">{count}</strong>}
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent>

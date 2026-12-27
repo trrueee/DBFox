@@ -1,6 +1,14 @@
 # 对话和工作区中的交互文档
 
-状态为当前。面向模型的语法和完整例子见 [Pi Skill](../../dlcs/dbfox_data/backend/commerce/skills/interactive-documents/SKILL.md)。
+> 文档类型：架构说明
+>
+> 状态：当前
+>
+> 最后核验：2026-12-28
+
+面向模型的语法和完整例子见 [Pi Skill](../../dlcs/dbfox_data/backend/commerce/skills/interactive-documents/SKILL.md)。
+
+声明式布局使用每份文档独立的样式表。只接受 [appearance.ts](../../desktop/src/features/generatedUi/appearance.ts) 允许的声明，卸载时移除规则。预览宽度和内联框架高度由宿主按尺寸属性控制。
 
 ## 用户如何选择和操作
 

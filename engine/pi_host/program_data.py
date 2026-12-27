@@ -182,8 +182,11 @@ class ProgramData:
     def _source(self, key):
         matches = ([self.selected[key]] if key in self.selected else
                    [d for d in self.selected.values() if key == d.name])
-        if len(matches) != 1:
-            raise ToolInputError("Choose a unique source ID from dbfox sources.")
+        if not matches:
+            raise ToolInputError("Source not granted to this command. Check data_sources and dbfox.sources(). "
+                                 "A saved program may use an old ID. Use a unique granted name or the current ID.")
+        if len(matches) > 1:
+            raise ToolInputError("Several granted sources share this name. Use an exact ID from dbfox.sources().")
         return matches[0].to_scope_ref()
 
     def read(self, request, sink, invocation, cancelled):

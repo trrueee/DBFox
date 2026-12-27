@@ -104,6 +104,8 @@ class CatalogTableInput(DatabaseTargetInput):
 
 class CatalogTableDetail(ToolOutputModel):
     database_id: str
+    resource_version: str
+    memory: list[JsonObject] = Field(default_factory=list)
     table: JsonObject
     columns: list[JsonObject]
     catalog_revision: int = Field(ge=0)

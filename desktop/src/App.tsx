@@ -12,7 +12,7 @@ import {
 import { openArtifactsDock } from "./stores/artifactDockStore";
 import { useConversationStore } from "./stores/conversationStore";
 import { DesktopLifecycleMonitor } from "./features/appShell/DesktopLifecycleMonitor";
-import { LoadingState } from "./components/ui";
+import { Button, LoadingState, Tooltip, TooltipContent, TooltipTrigger } from "./components/ui";
 import { SidebarSimpleIcon } from "./components/icons";
 import { ConversationCenter } from "./features/appShell/ConversationCenter";
 import { ConversationWorkspaceLayout } from "./features/appShell/ConversationWorkspaceLayout";
@@ -25,7 +25,7 @@ import {
   fetchAndLoadActiveExtensions,
   invalidateActiveFrontendExtensions,
 } from "./features/dlc/extensionLoader";
-import { getRuntimeSession, subscribeEngineState } from "./lib/api/client";
+import { getRuntimeSession, getUserErrorMessage, subscribeEngineState } from "./lib/api/client";
 import TitleBar from "./components/TitleBar";
 import { ConversationTitleActions } from "./features/conversation/workspace/ConversationTitleActions";
 import { ThreadBeacon } from "./features/conversation/ThreadBeacon";
@@ -61,7 +61,7 @@ const SettingsSidebar = lazy(() =>
 function WorkspaceDockFallback({ open }: { open: boolean }) {
   return (
     <div className="app-dock-fallback" data-collapsed={!open || undefined} role="status" aria-label="正在载入工作区">
-      {open ? <LoadingState label="正在载入工作区" /> : <SidebarSimpleIcon size={20} mirrored aria-hidden="true" />}
+      {open && <LoadingState label="正在载入工作区" />}
     </div>
   );
 }
@@ -168,13 +168,27 @@ export default function App() {
   // Product-level Dock bootstrap (Console for active datasource, Artifacts for active conversation)
   useProductDockBootstrap(activeConversationId);
 
+  const paletteRequest = useRef(0);
   const openConversationFromPalette = useCallback(
-    (conversationId: string) => {
-      void useConversationStore.getState()
-        .openConversation(conversationId)
-        .then(() => openConversationCenter(conversationId));
+    async (conversationId: string, projectId: string) => {
+      const request = ++paletteRequest.current;
+      const origin = useWorkspaceStore.getState();
+      try {
+        const detail = await useConversationStore.getState().openConversation(conversationId);
+        const current = useWorkspaceStore.getState();
+        if (request !== paletteRequest.current || current.activeProjectId !== origin.activeProjectId
+          || current.mainSurfaceByProject !== origin.mainSurfaceByProject || current.settingsOpen !== origin.settingsOpen) return;
+        if (detail.project_id !== projectId) {
+          toast("对话所属项目已变化，请重新搜索。", "warning");
+          return;
+        }
+        current.setActiveProject(projectId);
+        openConversationCenter(conversationId);
+      } catch (error) {
+        if (request === paletteRequest.current) toast(getUserErrorMessage(error, "无法打开对话，请重试。"), "error");
+      }
     },
-    [openConversationCenter],
+    [openConversationCenter, toast],
   );
 
   // Resource connector composition
@@ -189,7 +203,7 @@ export default function App() {
     openSettings("appearance");
   }, [openSettings]);
 
-  // ── V3 快捷键：焦点与 Dock，不再承担全局搜索 ──
+  // Global search, focus and Dock shortcuts.
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
       const mod = event.ctrlKey || event.metaKey;
@@ -252,11 +266,22 @@ export default function App() {
                   onToggleCollapse={toggleSidebarCollapse}
                   onNewProject={() => useWorkspaceStore.getState().openProjectCreate()}
                   onOpenSettings={handleOpenSettings}
+                  onSearch={() => setShowCommandPalette(true)}
                 />
               )}
               workspace={
                 <div className="app-workspace">
                   <TitleBar title={settingsOpen || !conversationTitle ? undefined : shortConversationTitle(conversationTitle)} titleHint={conversationTitle}
+                    workspaceAction={!settingsOpen && !dockOpen && (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button type="button" size="icon-sm" variant="ghost" aria-label="展开工作区" onClick={() => setDockOpen(true)}>
+                            <SidebarSimpleIcon size={20} mirrored aria-hidden="true" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>展开工作区</TooltipContent>
+                      </Tooltip>
+                    )}
                     leading={activeConversationId ? <ThreadBeacon status={conversationStatus} /> : undefined}
                     actions={!settingsOpen && activeConversationId && conversationTitle
                       ? <ConversationTitleActions conversationId={activeConversationId} title={conversationTitle} /> : undefined} />
@@ -310,7 +335,11 @@ export default function App() {
             <Suspense fallback={null}>
               <AppCommandPalette
                 showSmartQueryHome={showSmartQueryHome}
-                showProjectOverview={() => useWorkspaceStore.getState().showProjectOverview()}
+                showProjectOverview={projectId => {
+                  const store = useWorkspaceStore.getState();
+                  if (projectId) store.setActiveProject(projectId);
+                  store.showProjectOverview();
+                }}
                 openConversation={openConversationFromPalette}
                 openSettings={openSettings}
                 onClose={() => setShowCommandPalette(false)}

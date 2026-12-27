@@ -92,6 +92,9 @@ describe("ProjectResourceSidebar", () => {
     expect(screen.getByRole("button", { name: /^长任务/ })).toHaveAccessibleDescription("运行中");
     expect(screen.getByRole("status", { name: "线程状态概览" })).toHaveTextContent("1 待介入");
     expect(screen.queryByRole("button", { name: /^历史 5/ })).not.toBeInTheDocument();
+    act(() => useWorkspaceStore.getState().openConversationCenter("old-5"));
+    expect(screen.getByRole("button", { name: /^历史 5/ })).toHaveAttribute("data-active", "true");
+    expect(screen.getByRole("button", { name: /^需要确认的修改/ })).toBeInTheDocument();
   });
 
   it("updates a beacon from the durable run without waiting for an index refresh", () => {
@@ -179,6 +182,13 @@ describe("ProjectResourceSidebar", () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
+  it.each([false, true])("opens search from navigation (collapsed=%s)", collapsed => {
+    const onSearch = vi.fn();
+    renderSidebar({ collapsed, onSearch });
+    fireEvent.click(screen.getByRole("button", { name: "搜索" }));
+    expect(onSearch).toHaveBeenCalledOnce();
+  });
+
   it("keeps primary actions available in the 48px collapsed rail", () => {
     renderSidebar({ collapsed: true });
 
@@ -194,6 +204,7 @@ function renderSidebar(overrides: {
   connectors?: ResourceConnectorContribution[];
   collapsed?: boolean;
   onOpenSettings?: () => void;
+  onSearch?: () => void;
 } = {}) {
   return render(
     <TooltipProvider>
@@ -202,6 +213,7 @@ function renderSidebar(overrides: {
         collapsed={overrides.collapsed ?? false}
         onToggleCollapse={vi.fn()}
         onNewProject={vi.fn()}
+        onSearch={overrides.onSearch ?? vi.fn()}
         onOpenSettings={overrides.onOpenSettings ?? vi.fn()}
       />
     </TooltipProvider>,

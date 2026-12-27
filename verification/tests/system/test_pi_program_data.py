@@ -1,6 +1,7 @@
 """Exercise the new command channel with a real registered Data tool and SQLite cursor."""
 from decimal import Decimal
 from io import BytesIO
+import json
 import subprocess
 import sys
 from threading import Event
@@ -21,6 +22,36 @@ from engine.tools.materialization import materialize_tools
 from verification.tests.system.test_catalog_knowledge import Catalog
 
 
+def test_local_handover_versions_survive_failed_rerun(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "结算.csv"
+    source.write_text("A,17")
+    receipt = tmp_path / "月结.dbfox.json"
+    report = tmp_path / "复盘.md"
+    options = dict(inputs=[source.name], outputs=[report.name], replace=True)
+    with dbfox.track(receipt.name, **options):
+        report.write_text("17")
+    baseline = receipt.read_bytes()
+    assert dbfox.check(receipt.name)["files_match"]
+    assert b"A,17" not in baseline
+    with pytest.raises(RuntimeError, match="Input changed"):
+        with dbfox.track(receipt.name, **options):
+            source.write_text("A,18")
+    assert receipt.read_bytes() == baseline
+    report.unlink()
+    status = subprocess.run([sys.executable, str(CLIENT / "dbfox.py"), "check", receipt.name], capture_output=True)
+    assert status.returncode == 1
+    result = json.loads(status.stdout)
+    assert not result["files_match"] and not result["live_data_checked"]
+    assert result["changes"] == [dict(role="inputs", path=source.name, status="changed"),
+                                  dict(role="outputs", path=report.name, status="missing")]
+    edited = json.loads(baseline)
+    edited["inputs"] = {"../elsewhere": "0" * 64}
+    receipt.write_text(json.dumps(edited))
+    with pytest.raises(ValueError, match="relative"):
+        dbfox.check(receipt.name)
+
+
 def test_reconcile_independent_inputs(tmp_path):
     import pyarrow as pa
 
@@ -34,6 +65,22 @@ def test_reconcile_independent_inputs(tmp_path):
     assert result["examples"][0]["totals"] == [20, 25]
     coarse = dbfox.reconcile(left, right, keys=["id"])
     assert coarse["many_to_many_groups"] == 1 and coarse["inner_join_rows"] == 6
+
+    # A late statement must leave an actionable set of keys. A missing price
+    # cannot establish a difference even when the other amount is known.
+    issues = tmp_path / "差异.parquet"
+    partial = pa.table({"site": ["A", "C"], "id": [1, 1], "fee": [None, 10]})
+    report = dbfox.reconcile(path, partial, keys=["site", "id"], amount="fee", exceptions=issues)
+    assert report["unequal_matched_totals"] == 0 and report["exception_groups"] == 3
+    rows = {row["site"]: row for row in pq.read_table(issues).to_pylist()}
+    assert rows["A"]["right_missing_amounts"] == 1 and rows["A"]["right_total"] is None
+    assert rows["B"]["right_rows"] == 0 and rows["C"]["left_rows"] == 0
+    with pytest.raises(FileExistsError):
+        dbfox.reconcile(left, left, keys=["site", "id"], exceptions=issues)
+    dbfox.reconcile(left, left, keys=["site", "id"], exceptions=issues, replace=True)
+    assert pq.read_table(issues).num_rows == 0
+    with pytest.raises(ValueError, match="separate"):
+        dbfox.reconcile(path, left, keys=["id"], exceptions=path, replace=True)
 
 
 def test_command_stream_and_preview(tmp_path, monkeypatch):

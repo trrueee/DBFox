@@ -4,7 +4,9 @@
 >
 > 状态：当前
 >
-> 最后核验：2026-11-08
+> 最后核验：2026-12-27
+>
+> 核验范围：工作区、资源引用与分析追问
 >
 > 适用范围：`desktop/src/` 的工作区、传输、状态和用户交互
 >
@@ -101,7 +103,7 @@ flowchart LR
 
 布局与交互合同：
 
-- 左侧只展示文件夹项目与所属对话（默认预览 5 条，支持显示更多）。项目行有展开箭头、文件夹图标和始终可发现的更多按钮；右键和更多菜单提供相同的能力入口。DLC 不再常驻左侧资源分组，旧 `ResourceViewContainer` 已删除。
+- 左侧按项目组织对话（默认预览 5 条，保留当前对话和待处理状态，支持显示更多）。右键和更多菜单提供相同的项目能力。展开和收起导航时均可打开命令面板，按项目名或已加载的对话标题查找，不搜索消息全文。跨项目打开对话前核对详情中的项目归属，忽略已被后续导航取代的结果。
 - “打开文件夹”使用 Host native picker 返回的 canonical root；项目默认显示文件夹名。先核对已有 Workspace binding，再以 canonical path 的 SHA-256 派生 opaque Project idempotency key，重新打开同一文件夹复用项目与对话。Project API 仍不保存路径；绑定通过原有 `dbfox.workspace` operations 创建，失败后由用户显式重试并先核实 binding，不自动重放写入。
 - 同名文件夹可位于不同路径。迁移 `f8a9b0c1d2ee` 仅移除 Project name 唯一约束，保持 Project / Conversation ID；降级遇到同名项目会拒绝执行，要求先人工改名，不删除数据。旧的未绑定项目继续可见，可在文件工作台关联目录。
 - 中间承担对话。`ReferenceCard` 在已发送消息、输入框、数据引用面板中使用相同的图标、名称、类型说明和操作区域；移除引用不触发打开，也不把输入焦点交给外层容器。添加附件时保留输入与按钮忙碌反馈，移除“正在添加文件…”文字；发送在处理完成前禁用。
@@ -122,7 +124,7 @@ flowchart LR
 - 导航继续使用现有 [shadcn Sidebar](https://ui.shadcn.com/docs/components/sidebar) anatomy、Radix menu/tab；功能图形改用固定提交的 [Phosphor](https://github.com/phosphor-icons/core) 官方 SVG，不另加 UI 框架。
 - 文件身份优先采用微软官方 [Fluent 文件图标](https://github.com/microsoft/fluentui-system-icons/tree/9eb184e96268d3293462f9d9d19225b4c7b07774/packages/react-icons-file-type)，固定 CDN 版本 `fabric-cdn-prod_20261014.001` 的 18 个原始 SVG，按原生 16/20px 分别用于树与引用卡片。Markdown 用已有 Simple Icons 的标准标志（CC0），21 个代码语言标志沿用 [VS Code Icons](https://github.com/vscode-icons/vscode-icons) 的原始素材（MIT，固定 `f0a0c40aeae5eba2917ada14ad59b7e7f729e396`）。通用于树、消息引用、输入框与 Dock；CSV 使用中性表格符号，显式文件夹/数据表语义优先于同名扩展名。来源、SHA-256 与许可说明随安装包置于 `licenses/`，素材从本地加载，不增加 npm 依赖或远程请求。未采用整套图标主题运行时，也不自绘品牌标志。
 - 操作图标从 `components/icons` 的原生 SVG sprite 渲染；DLC 通过 `host.ui.Icon` 使用同一批图形。构建验证固定提交、原始资产 SHA-256 和生成文件，安装包携带 MIT 声明；没有图标字体、远程加载或图标框架 runtime。对象图标使用 duotone、选中状态可用 fill，普通动作使用 regular。播放/暂停、停止、循环、刷新、增删、章节排序、游戏、数据表与提示使用明确的语义图形及可访问名称；不传递状态或领域数据，不增加兼容层。
-- 统一输入框采用无常驻底色、边框或阴影的加号，保留悬停和键盘焦点反馈；发送/停止共用圆形主按钮，向上箭头代表发送、方形代表停止。按钮随现有密度变化，不改变上传期间的输入能力、发送保护、IME 或 Enter/Shift+Enter 合同。
+- 统一输入框左侧组织附件、电脑和项目，右侧组织模型、运行选项和发送。运行时停止与发送独立，保留追问、补充等发送方式。按输入区实际宽度收起次要文字，保留可访问名称和悬停提示；不改变上传期间的输入能力、发送保护、IME 或 Enter/Shift+Enter 合同。
 - 树继续使用现有 [Zag Tree View](https://zagjs.com/components/react/tree-view) 与 TanStack Virtual。默认展开的 lazy ancestors 通过官方 `api.expand()` 逐级加载，I/O、取消和错误仍归原树状态机。
 - 只读代码以现有 CodeMirror / Lezer 加官方 [`@codemirror/language-data`](https://codemirror.net/docs/ref/#language-data) 6.5.2（MIT）提供语法树和高亮；语言包按需加载，Host `FileContent` 自身也 lazy import。不引入完整 Monaco 编辑器，不手写语法解析器；语言包无法加载时仍展示可读源码。新增成本是语言 chunks 与依赖维护，受锁文件、许可证治理和生产 bundle 预算检查约束。
 - Markdown 复用现有净化过的 `MarkdownContent`，默认渲染，可切换源码或分栏。窄 Dock 上分栏纵向排列。项目 HTML 默认显示源码，用户选择网页后进入原生预览。`FileContent` 负责只读展示，编辑在 [Workspace 文件页签](./workbench-content.md#编辑项目文件) 内进行。
@@ -368,20 +370,25 @@ API error 先映射为用户可理解文案，技术 detail 留在诊断。Engin
 
 ## 工作区实际宽度与收起
 
-`ConversationWorkspaceLayout` 在 Host 的真实 stage 边界测量可用宽度。低于 868px（对话 520 + 分隔条 8 + Dock 340）时，打开的 Dock 独占 stage，隐藏的对话保持挂载并设置 `inert`/`aria-hidden`；紧凑 Dock 的返回箭头收起面板并恢复输入焦点。收起 Dock 后显示对话和 44px 工作区入口。窗口或导航宽度恢复后自动重新分栏，同一个组件树不因布局模式切换而卸载。
+`ConversationWorkspaceLayout` 在 Host 的真实 stage 边界测量可用宽度。低于 868px（对话 520 + 分隔条 8 + Dock 340）时，打开的 Dock 独占 stage，隐藏的对话保持挂载并设置 `inert`/`aria-hidden`；紧凑 Dock 的返回箭头收起面板并恢复输入焦点。收起后从标题栏展开工作区，仅在已有页签时保留 44px 页签栏。窗口或导航宽度恢复后自动重新分栏，同一个组件树不因布局模式切换而卸载。
 
 宽屏分隔条复用 `react-resizable-panels` 的指针和键盘交互，Dock 在 340px 最小宽度停住。收起只由已有 Host 工作区按钮更新 `workspaceStore`，不再让 Panel 自行 collapse 后留下仍为 open 的 store。新工作台默认关闭 Dock，只有显式打开或恢复该工作台之前已展开的状态时展开。实际 Electron 作者矩阵见 [工作区布局验证](../quality/workspace-compact-layout-verification.md)。
 
 ### 工作区连续性与界面层级
 
-- 左侧统一为文件夹项目与对话，只有一个“新任务”入口。项目折叠行使用 `aria-current="location"` 表示当前文件夹，对话/新任务使用完整的中性圆角选中表面；不叠加蓝色竖边。项目能力继续由已有菜单进入。
-- 首页只保留任务标题和输入区，删除“最近工作”、重复说明与长占位文案。历史保留在左侧与命令搜索。对话阅读栏最大 820px；Composer 的通用操作使用图标与悬停提示，模型、执行方式和错误仍保留必要文字。
+- 参考 [ChatGPT Projects](https://help.openai.com/en/articles/10169521-projects-in-chatgpt) 的项目组织和 [Apple 工具栏设计](https://developer.apple.com/design/human-interface-guidelines/toolbars) 的操作分组。左侧保留一个“新任务”入口，当前项目使用 `aria-current="location"`，对话或新任务使用强调色选中表面。标题栏保留飞书、持续任务和工作区入口，窄栏优先保留图标与通知。
+- 首页在输入区下方用 [Radix Toolbar](https://www.radix-ui.com/primitives/docs/components/toolbar) 展示已注册的项目资源。与项目菜单共用 `openProjectWorkbench`，优先调用 Connector 的 `onOpen`，否则由 Host 注册的 `core.project-workbench` 在当前项目渲染对应 Connector。浏览资源不提交任务、不清空草稿。无添加操作时不重复显示页签标题。
+- 对话阅读栏最大 820px，保留提问换行，表格按可用宽度展示。仅已接受且完成的正式回答提供原始 Markdown 复制，结果在操作旁提示，不遮挡追问输入区。
 - 线程信标来自服务端状态。既有 `/conversations` 读投影返回 `run_status` 和耐久会话 `cursor`；有未结束 Run 时取最早的一轮，否则取最新结束的一轮，排队输入不能盖住待审批状态。导航按同一个 cursor 比较列表与快照/SSE 的新旧，较旧缓存不能覆盖新事实。初始加载、窗口恢复焦点及 Engine generation 变化复用已有列表读取，不新增状态机或轮询通道。
 - 工具记录默认折叠，只在展开后挂载参数和结果；用户明确展开的记录不因从运行转为结束而收回。
 - `ComposerContext` 显示当前项目和模型。项目选择直接更新 Shell；模型列表按需使用现有 models API，选择只修改已有安全配置元数据。`useSavedApiConfig` 通过浏览器事件订阅同一配置源，不建立第二份配置 Store，不读取或复制 API Key。
 - 对话名在创建时从首个有效句子截短，按 grapheme 保留完整字符；完整提问仍保存为消息。已有长标题只在导航显示时截短。重命名复用已有 PATCH 合同，仅更新标题，不覆盖正在变化的 Run/History 投影。
 - `workspacePersistence.ts` 复用现有 Zustand persist 与 Zod，仅保存项目、对话、Dock Tab 身份、开合、手动宽度和导航折叠偏好。最多 40 个项目/工作区、每个 12 个 Tab，优先保留当前项。恢复后由原资源 owner 重新读取内容；不保存消息、SQL、Artifact payload、输入草稿、References、授权租约或执行状态，也不自动发送或重放任务。
 - `DockViewContribution.preferredWidth` 是可选的展示建议（320–1200 CSS px），由 Host 在真实布局边界解析并夹到可用空间；手动宽度优先。数据库表、SQL、Excel 和文件分别声明适合的默认宽度。Data DLC 自己贡献数据库浏览器，避免 Core Connector frame 的重复标题；低于 520px 切换列表/详情单栏。
+- 数据库资源按连接分组。全局搜索只筛当前项目的连接、类型和库名；库内查表使用 `catalog.tables` 的 `name_filter`、游标和 AbortSignal，不覆盖未筛选目录。按项目、库与两级 generation 隔离缓存，刷新失败保留上次可用目录。概览显示环境、只读标志、目录修订和可核对的刷新时间。单栏选中库后保留底部操作。
+- “添加已有数据库”走 `databases.add`，复用连接，不执行建库 SQL。SQLite 可在宿主声明 `nativeDialogs.canPickFile` 时选择文件，也可直接填路径。写成功后列表读取失败只重试读取。新建表单限当前工作区，密码沿用凭据注册流程。
+- 整库引用区分对象版本与执行授权。点击引用从原项目按 ID 和连接/数据库代次回看，不按名称或列表位置替换。用户明确加入对话才追加引用，窄屏返回输入框，保留草稿，不自动发送。多库可共同引用，实际 SQL 仍需指定目标库并满足校验和只读合同。
+- 回答下方按已交付回答的 Evidence 顺序收集同会话来源，按成果去重；正文各引用位置独立保留。生成式分析页按容器宽度排版，显式读取快照前 20 行，局部筛选与清空不重读。核对操作追加可编辑的标题、版本、覆盖范围和筛选条件，不附整页数据。内联引用源快照，工作面引用已绑定分析成果。详见[本地验收记录](../quality/workbench-flow-20261227.md)。
 - 引用和成果卡复用 `ResourceIcon`、`ReferenceCard` 与现有 Artifact 身份。表格等预览按需挂载；图表、图片、音频默认展示已有 Renderer。点击继续进入同一个 Dock Tab，不建立 payload 镜像。
 - 外观设置复用 HIG 启发的角色语义、本机字体、共享功能图标和标准文件图标，常用选项在前，高级选项折叠。即时预览由真实展示组件组成并设置 inert，预览不创建任务。加载时保留窗口控件和输入区，读取失败在对应区域重试。2026-11-07 的比例、材质、图形与验证见[Apple HIG 工作台设计](../quality/apple-hig-workbench-20261107.md)。
 

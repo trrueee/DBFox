@@ -1,0 +1,155 @@
+"""Read-only projections of project knowledge. Never open a user database here."""
+import json
+
+from dbfox_dlc_api import ContextFragment, json_dumps
+
+from .catalog_knowledge import (_Scope, _scope, _today, active_reviews, rank_with_aliases,
+                                search_clock)
+from .catalog_notes import rank
+from .query_context import learning_candidates
+from .resource_kind import DATABASE_RESOURCE_KIND
+from .store import current_catalog_revision
+
+
+def table_memory(store, handle, revision, table_id):
+    target = _Scope(database_id=handle.id, resource_version=handle.scope_version,
+                    catalog_revision=revision, table_id=table_id)
+    with store._connect() as db:
+        db.execute("BEGIN")
+        scope = _scope(db, target, handle.project_id)
+        items = []
+        for row in active_reviews(db, *scope):
+            definition = json.loads(row["body"])
+            items.append(dict(kind="confirmed", topic=row["term"], revision=row["revision"],
+                              statement=definition["meaning"], applies_to=definition["applies_when"],
+                              basis=definition["source_id"], recorded_at=row["recorded_at"]))
+        rows = db.execute("""
+            SELECT * FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
+               AND catalog_revision=? AND table_id=?
+               AND EXISTS(SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
+               AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
+             ORDER BY seq DESC LIMIT 5
+        """, (*scope, _today()))
+        for row in rows:
+            finding = json.loads(row["body"])
+            items.append(dict(kind=finding["kind"], topic=row["topic"], revision=row["revision"],
+                              statement=finding["statement"], applies_to=row["applies"],
+                              basis=finding["basis"], recorded_at=row["recorded_at"]))
+        return items
+
+
+def _plan(db, candidate, revision, today):
+    """Choose the next review step without exposing saved prose or making a write."""
+    retired = False
+    # Look up the exact physical structure, even when the user used a new business
+    # term. A matching grouping is not evidence of identical metric definitions.
+    rows = db.execute("""
+        SELECT n.seq,n.catalog_revision,t.schema_name,t.table_name,
+               json_extract(n.body,'$.revisit_on') AS due,
+               json_extract(n.body,'$.query_structure') AS pattern,
+               next.body IS NULL AND next.seq IS NOT NULL AS retired
+        FROM json_each(?) q
+        JOIN catalog_tables t ON t.database_resource_id=?
+            AND t.schema_name=json_extract(q.value,'$[0]') AND t.table_name=json_extract(q.value,'$[1]')
+        JOIN catalog_notes_v1 n ON n.table_id=t.id AND n.source_version=? AND n.database_id=t.database_resource_id
+        LEFT JOIN catalog_notes_v1 next ON next.table_id=n.table_id AND next.source_version=n.source_version
+            AND next.topic=n.topic AND next.applies=n.applies AND next.revision=n.revision+1
+        WHERE json_type(n.body,'$.query_structure')='object'
+          AND (next.seq IS NULL OR next.body IS NULL)
+        ORDER BY n.seq DESC
+    """, (json.dumps(candidate["structure"]["tables"]), candidate["database_id"], candidate["resource_version"]))
+    for row in rows:
+        if json.loads(row["pattern"]) != candidate["structure"]:
+            continue
+        if row["retired"]:
+            # No unsolicited prompt to recreate a deliberately retired method.
+            retired = True
+            continue
+        if not candidate["current"]:
+            return "verify_again"
+        candidate["prior"] = dict(note_id=row["seq"], schema=row["schema_name"], table=row["table_name"])
+        if revision != row["catalog_revision"] or (row["due"] and row["due"] <= today):
+            return "recheck"
+        return "compare"
+    if retired:
+        return None
+    return "consider_record" if candidate["current"] else "verify_again"
+
+
+class CatalogMemory:
+    id = "dbfox.data.catalog_memory"
+
+    def __init__(self, store):
+        self.store = store
+
+    def _leads(self, db, ref, query, revision):
+        rows = rank_with_aliases(db, ref.id, query, [], 6, 90)
+        rows = rank(db, ref.id, ref.version, revision, query, rows, 6, True)
+        leads = []
+        for row in rows:
+            hint = dict(database_id=ref.id, resource_version=ref.version, catalog_revision=revision,
+                        schema=row["schema_name"], table=row["table_name"])
+            if note := row.get("agent_note"):
+                hint["agent_note"] = {k: note[k] for k in ("note_id", "topic", "kind", "matching_scopes")}
+            if match := row.get("confirmed_match"):
+                hint["knowledge_term"] = match["term"]
+            leads.append((row["score"], hint))
+        return leads
+
+    def build(self, input):
+        refs = [r for r in input.resource_refs if r.kind == DATABASE_RESOURCE_KIND and r.version]
+        if not refs or not input.current_request.strip():
+            return ()
+        candidates = []
+        active = {}
+        with self.store._connect() as db:
+            db.execute("BEGIN")
+            for ref in refs:
+                try:
+                    revision = current_catalog_revision(db, ref.id, ref.version)
+                except ValueError:  # Revoked or replaced resource, including session-only datasets.
+                    continue
+                if not revision:
+                    continue
+                clock = search_clock(db, ref.id)
+                active[ref] = revision, clock
+                if clock[0] or clock[2]:
+                    rows = self._leads(db, ref, input.current_request, revision)
+                    candidates.extend((index, -score, hint) for index, (score, hint) in enumerate(rows))
+            proposals = []
+            versions = {r.id: rev for r, (rev, _) in active.items()}
+            for p in learning_candidates(db, input, active):
+                p["catalog_revision"] = versions[p["database_id"]]
+                p["plan"] = _plan(db, p, p["catalog_revision"], _today())
+                if p["plan"]:
+                    proposals.append(p)
+            db.commit()
+            # An inventory change or withdrawal invalidates both the leads and the plan.
+            for ref, previous in active.items():
+                try:
+                    if previous != (current_catalog_revision(db, ref.id, ref.version), search_clock(db, ref.id)):
+                        return ()
+                except ValueError:
+                    return ()
+        # Give each source a turn before filling the remaining space with secondary matches.
+        data = {"project_knowledge_leads": [], "evidence": False}
+        ordered = sorted(proposals, key=lambda p: (p["current"], p["plan"] == "recheck", p["executions"]),
+                         reverse=True)
+        # Reserve room for a current maintenance decision even in a busy catalog.
+        if (ordered and ordered[0]["current"]
+                and len(json_dumps({**data, "learning_candidates": ordered[:1]})) <= 3900):
+            data["learning_candidates"] = [ordered.pop(0)]
+        leads = data["project_knowledge_leads"]
+        for _, _, hint in sorted(candidates, key=lambda entry: entry[:2]):
+            if len(json_dumps({**data, "project_knowledge_leads": [*leads, hint]})) <= 3900:
+                leads.append(hint)
+            if len(leads) == 6:
+                break
+        for proposal in ordered:
+            items = [*data.get("learning_candidates", []), proposal]
+            if len(json_dumps({**data, "learning_candidates": items})) <= 3900:
+                data["learning_candidates"] = items
+        if not leads and not data.get("learning_candidates"):
+            return ()
+        return (ContextFragment(source_id=self.id, source_version="2", lane="resource",
+                                content=json_dumps(data)),)

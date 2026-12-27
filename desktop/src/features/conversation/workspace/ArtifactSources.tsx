@@ -2,11 +2,18 @@ import { BookOpenIcon, CaretDownIcon } from "@/components/icons";
 import { ReferenceCard } from "../../../components/resources/ReferenceCard";
 import { artifactKind } from "../../../components/resources/resourcePresentation";
 import { Sources, SourcesContent, SourcesTrigger } from "../../../components/ai-elements/sources";
-import type { ConversationArtifact } from "../../../types/conversation";
+import type { ConversationArtifact, ConversationEvidence } from "../../../types/conversation";
+
+function sourceDetail(artifact: ConversationArtifact, evidence?: ConversationEvidence) {
+  const date = new Date(evidence?.observed_at ?? "");
+  const observed = Number.isFinite(date.getTime()) ? `观测于 ${date.toLocaleString()}` : null;
+  return [`版本 ${artifact.version}`, artifact.status === "stale" && "已过期", observed, artifact.summary].filter(Boolean).join(" · ");
+}
 
 /** Source collection only; each inline evidence occurrence keeps its own identity. */
-export function ArtifactSources({ artifacts, kind = "evidence", onSelectArtifact }: {
+export function ArtifactSources({ artifacts, kind = "evidence", evidence = [], onSelectArtifact }: {
   artifacts: readonly ConversationArtifact[];
+  evidence?: readonly ConversationEvidence[];
   kind?: "evidence" | "saved";
   onSelectArtifact?: (artifactId: string) => void;
 }) {
@@ -21,7 +28,7 @@ export function ArtifactSources({ artifacts, kind = "evidence", onSelectArtifact
     </SourcesTrigger>
     <SourcesContent className="conv-data-ref-list">
       {artifacts.map(artifact => <ReferenceCard key={artifact.id} name={artifact.title}
-        kind={artifactKind(artifact.type, artifact.title)} description={artifact.summary ?? undefined}
+        kind={artifactKind(artifact.type, artifact.title)} description={sourceDetail(artifact, evidence.find(item => item.artifact_id === artifact.id))}
         onOpen={onSelectArtifact ? () => onSelectArtifact(artifact.id) : undefined} />)}
     </SourcesContent>
   </Sources>;

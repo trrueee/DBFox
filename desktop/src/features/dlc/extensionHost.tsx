@@ -15,6 +15,7 @@ import { DlcErrorBoundary } from "./DlcErrorBoundary";
 import type { WorkspaceDockTab } from "../../types/workspace";
 import { fetchEnginePath, getRuntimeSession } from "../../lib/api/client";
 import {
+  isEngineDesktopHost,
   pickDesktopFile,
   pickDesktopProjectFolder,
   readDesktopPickedFile,
@@ -273,6 +274,7 @@ export function createStagedExtensionHost(
       },
     },
     nativeDialogs: {
+      canPickFile: isEngineDesktopHost() || (!!services.pickFile && services.pickFile !== DEFAULT_EXTENSION_HOST_SERVICES.pickFile),
       pickFolder: () => (services.pickFolder ?? pickDesktopProjectFolder)(),
       pickFile: (options) => (services.pickFile ?? DEFAULT_EXTENSION_HOST_SERVICES.pickFile!)(options),
     },

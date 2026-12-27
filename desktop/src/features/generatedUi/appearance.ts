@@ -1,5 +1,3 @@
-import type { CSSProperties } from "react";
-
 // No URLs, arbitrary custom properties, positioning or selectors. Layout
 // remains inside the document's paint containment, even for generated SVG.
 const properties = new Set((
@@ -13,7 +11,7 @@ const properties = new Set((
 const allowedFunctions = new Set(["repeat", "minmax", "min", "max", "clamp", "rgb", "rgba", "hsl", "hsla"]);
 const tokens = /var\(--(?:color-(?:primary|primary-soft|success|warning|danger|text-primary|text-secondary|text-muted)|line-subtle|surface-raised|control-bg-subtle)\)/g;
 
-export function presentation(text: string): CSSProperties {
+export function presentation(text: string): Record<string, string> {
   const style: Record<string, string> = {};
   for (const entry of text.split(";")) {
     const [key, value, extra] = entry.split(":").map(part => part.trim());
@@ -21,7 +19,7 @@ export function presentation(text: string): CSSProperties {
     const plain = value.replace(tokens, "token");
     if (!/^[a-z0-9#.,%() /-]+$/i.test(plain)
       || [...plain.matchAll(/([\w-]+)\s*\(/g)].some(m => !allowedFunctions.has(m[1]))) continue;
-    style[key.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase())] = value;
+    style[key] = value;
   }
   return style;
 }

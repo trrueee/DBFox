@@ -1,5 +1,6 @@
 """Synthetic omnichannel retailer. The generation ledger stays outside the project."""
 from collections import Counter
+from contextlib import ExitStack
 import csv
 from datetime import date, timedelta
 from pathlib import Path
@@ -7,9 +8,11 @@ from random import Random
 import sqlite3
 
 
-def build(project: Path, months: int = 6):
+def build(project: Path, months: int = 6, *, august_final: Path | None = None):
     if not 1 <= months <= 11:
         raise ValueError("Expected a 2025 closing month between January and November")
+    if august_final is not None and (months != 8 or august_final.resolve().is_relative_to(project.resolve())):
+        raise ValueError("Choose an August close and a new final statement outside the project")
     project.mkdir()
     commerce = sqlite3.connect(project / "商城.db")
     supply = sqlite3.connect(project / "仓配.db")
@@ -42,9 +45,19 @@ def build(project: Path, months: int = 6):
         (project / "七月补充协议.md").write_text(
             "7 月 15 日部分商品采购价调整。直播本月有试用赠单，实付为零仍须结转采购和发运成本。"
             "同一订单内按实付占比分配共同费用，整单零实付时按明细行均摊。", encoding="utf8")
-    with (project / "渠道账单.csv").open("w", newline="", encoding="utf8") as f:
+    with ExitStack() as files:
+        f = files.enter_context((project / "渠道账单.csv").open("w", newline="", encoding="utf8"))
         fees = csv.writer(f)
-        fees.writerow(["店铺", "流水号", "服务费元"])
+        header = ["店铺", "流水号", "服务费元"]
+        fees.writerow(header)
+        final = None
+        if august_final is not None:
+            final = csv.writer(files.enter_context(august_final.open("x", newline="", encoding="utf8")))
+            final.writerow(header)
+            (project / "八月渠道补充协议.md").write_text(
+                "8月16日零点起，直播间平台服务费由10%改为按退款前实付的8.25%逐单四舍五入到分，"
+                "另有逐单质量奖惩，以最终账单为准。直营费率不变。月结利润率分母沿用退款前实付。"
+                "管理层将直播月贡献率3%作为扩量条件。", encoding="utf8")
         for shop in ("直营", "直播"):
             live = shop == "直播"
             for m in (1, 4) if live else (1,):
@@ -92,7 +105,18 @@ def build(project: Path, months: int = 6):
                                 row["refund"] += refund
                     row["paid"] += total
                     fee = (total * (10 if live and late else 5 if live else 2) + 50) // 100
-                    fees.writerow([shop, ticket, f"{fee / 100:.2f}"])
+                    if final and live and dt >= date(2025, 8, 16):
+                        base = (total * 825 + 5000) // 10000
+                        fee = base + (150 if ticket % 17 == 0 else -45 if ticket % 5 == 0 else 0)
+                    statement = [shop, ticket, f"{fee / 100:.2f}"]
+                    if final:
+                        final.writerow(statement)
+                    if final and live and dt >= date(2025, 8, 30):
+                        row["missing"] += 1
+                        row["accrual"] += base
+                        row["late_fee"] += fee
+                    else:
+                        fees.writerow(statement)
                     row["fee"] += fee
                     for part in range(1 + int(rng.random() < (.32 if live and late else .08))):
                         freight = rng.choice([600, 750, 900]) + (230 if live and late else 0)
@@ -125,8 +149,11 @@ if __name__ == "__main__":
 
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("destination", type=Path)
-    cli.add_argument("--months", type=int, choices=[6, 7], default=6)
+    cli.add_argument("--months", type=int, choices=[6, 7, 8], default=6)
+    cli.add_argument("--august-final", type=Path, help="Simulate an incomplete August statement and hold back the final CSV")
     args = cli.parse_args()
-    facts = build(args.destination, args.months)
+    facts = build(args.destination, args.months, august_final=args.august_final)
+    if args.august_final:
+        print("8-直播", json.dumps(facts["8-直播"], sort_keys=True))
     for period, row in quarter_results(facts).items():
         print(*period, json.dumps(row, sort_keys=True))

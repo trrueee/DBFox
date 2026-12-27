@@ -292,7 +292,34 @@ describe("generated analysis surfaces", () => {
     expect(screen.queryByText("70")).toBeNull();
     expect(screen.getByText("筛选数量：").textContent).toContain("2");
     expect(screen.getByRole("meter", { name: '门店分布："北"' })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(screen.getByText("70")).toBeTruthy();
+    expect(screen.getByText("筛选数量：").textContent).toContain("4");
     expect(agentApi.readArtifactRepresentation).toHaveBeenCalledTimes(1);
+  });
+
+  it("appends only the selected filter and source to the owning chat draft", async () => {
+    const previous = useWorkspaceStore.getState();
+    try {
+      useWorkspaceStore.setState({ activeProjectId: "project", mainSurfaceByProject: {
+        project: { kind: "conversation", conversationId: "session" },
+      } });
+      useWorkspaceStore.getState().setDraftInput("保留原问题");
+      render(view(message(block(text()))));
+      fireEvent.click(screen.getByRole("button", { name: "读取数据" }));
+      fireEvent.change(await screen.findByRole("combobox"), { target: { value: "0" } });
+      const ask = screen.getByRole("button", { name: "请 Agent 核对" });
+      fireEvent.click(ask);
+      const { draftInput, references } = selectActiveWorkbench(useWorkspaceStore.getState());
+      expect(draftInput).toContain("保留原问题\n\n请核对「门店分析」");
+      expect(draftInput).toContain('快照 v3，共 4 行。\n当前筛选："门店" = "北"');
+      expect(draftInput).not.toMatch(/南|80|90|删除/);
+      expect(references).toEqual([{ artifactId: id, label: "门店分析 · 来源快照" }]);
+      act(() => useWorkspaceStore.getState().openConversationCenter("other"));
+      fireEvent.click(ask);
+      expect(selectActiveWorkbench(useWorkspaceStore.getState()).references).toEqual([]);
+      expect(selectActiveWorkbench(useWorkspaceStore.getState()).draftInput).toBeFalsy();
+    } finally { useWorkspaceStore.setState(previous); }
   });
 
   it.each([
@@ -325,6 +352,7 @@ describe("generated analysis surfaces", () => {
     expect(await screen.findByRole("table", { name: "门店明细" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "请 Agent 核对" }));
     expect(onAsk).toHaveBeenCalledTimes(1);
+    expect(onAsk).toHaveBeenCalledWith(expect.stringContaining("快照 v3，共 4 行"));
     component.rerender(<ArtifactViewHost artifact={{ ...saved, relations: [] }} surface="workspace"
       onToast={vi.fn()} resolveArtifact={() => snapshot} />);
     expect(screen.queryByRole("table")).toBeNull();

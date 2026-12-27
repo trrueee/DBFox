@@ -816,13 +816,13 @@ requirements:
     priority: required
     disposition: active
     baseline: partial
-    observation: "三栏工作空间与 Dock 已存在；飞书导航、富内容和协作完整链路待建设。"
+    observation: "2026-12-27：补齐项目与对话搜索、首页资源入口、项目工作台渲染、回答复制、同连接多库、库内查表和快照核对草稿。浏览器核对文件与数据库标签、两库共同引用、精确回看、窄栏返回及保留草稿。未验收全部目标和授权链路。"
     source: [{section: "22", start: 405, end: 409}, {section: "25", start: 434, end: 454}, {section: "32", start: 565, end: 565}, {section: "37", start: 653, end: 653}, {section: "conclusion", start: 665, end: 665}]
-    implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts"]
+    implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts","desktop/src/features/workspace/SmartQueryHome.tsx","desktop/src/features/dock/coreDockViews.tsx","dlcs/dbfox_data/frontend/index.js","desktop/src/features/generatedUi/GeneratedSurface.tsx","docs/architecture/frontend.md"]
     acceptance:
       - id: WS-001-A1
         criterion: "项目/任务/数据库/文件/飞书按阶段接入，中央智能回答、进度与证据可打开右侧 SQL、数据表、图、脚本、文档、执行和浏览器目标。"
-        evidence_refs: []
+        evidence_refs: ["docs/quality/workbench-flow-20261227.md","desktop/src/features/appShell/__tests__/dlcVisualConformance.test.tsx","desktop/src/features/dock/__tests__/dockViewComposition.test.tsx","desktop/src/features/appShell/__tests__/useAppCommands.test.tsx","desktop/src/features/conversation/workspace/__tests__/AgentTimeline.test.tsx"]
   - id: WS-002
     title: "复用 WorkbenchReference / Dock Target 作为资源打开合同"
     task: WS-01
@@ -999,14 +999,14 @@ requirements:
     priority: required
     disposition: active
     baseline: gap
-    observation: "2026-12-25 用户直接授权第七阶段正式产品开发。单列本地交付，不替代 FS-01 至 FS-04 的真实环境验证。"
+    observation: "2026-12-25 用户直接授权第七阶段正式产品开发。2026-12-27：补充配置切换授权重置、交付状态和断开确认的本地验证，不替代真实企业空间验收。"
     source: [{section: "27", start: 479, end: 490}, {section: "28", start: 492, end: 498}]
     implementation_refs: ["engine/feishu.py","engine/feishu_cli.py","engine/pi_host/host.mjs","desktop/src/features/feishu/Feishu.tsx"]
     acceptance:
       - id: FS-006-A1
         result: passed
         criterion: "真实 Pi SDK 在受控提供方与 CLI 替身下验证身份绑定、授权操作、原会话双向协作、持续通知及撤销。"
-        evidence_refs: ["docs/quality/pi-harness.md"]
+        evidence_refs: ["docs/quality/pi-harness.md","docs/quality/workbench-flow-20261227.md"]
       - id: FS-006-A2
         result: blocked
         criterion: "授权企业空间验证真实收发、事件和交付以及原生客户端操作。"
@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-28 项目知识在分析中自动召回并提出维护建议。复验见 verification/testkit/pi_knowledge_smoke.py
+    # 与 verification/tests/system/test_catalog_notes.py。离线脚本覆盖跨会话记录、更正、停用和停止召回，未测真实模型自主采用率。
     # 2026-12-19 项目观察、修订和按需发现已实现。合同见 docs/architecture/data-sql-results.md，
     # 定向证据见 verification/tests/system/test_catalog_notes.py。未做真实模型验收。
     # 2026-12-19 Pi 数据发现增量已实现。范围及续读合同见 docs/architecture/data-sql-results.md，

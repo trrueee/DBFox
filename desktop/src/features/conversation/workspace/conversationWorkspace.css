@@ -43,6 +43,7 @@
 }
 
 .conv-conversation-pane {
+  container: conversation / inline-size;
   min-width: 0;
   min-height: 0;
   display: flex;
@@ -60,7 +61,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 0 48px;
+  padding: var(--space-5) 0 var(--space-6);
   background: var(--agent-surface);
 }
 
@@ -127,6 +128,8 @@
 .dbfox-message--user .conv-message-body p,
 .dbfox-message--user .conv-message-body .hifi-md-p {
   margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   font-size: var(--agent-font-body);
   line-height: var(--agent-line-height);
 }
@@ -158,7 +161,7 @@
   contain: layout style;
 }
 
-.conv-answer-document[data-streaming-reveal="true"] .hifi-markdown-content::after {
+.conv-agent-message[data-streaming-reveal="true"] .hifi-markdown-content::after {
   content: "";
   display: inline-block;
   width: 0.45em;
@@ -970,6 +973,9 @@
   margin: 0 auto;
 }
 
+.conv-composer-rail .dbfox-composer textarea { min-height: 2em; }
+.conv-agent-message .dbfox-message__actions { font-size: var(--ui-font-caption); }
+
 @media (max-width: 980px) {
   .conv-workspace.has-artifact-dock {
     grid-template-columns: minmax(0, 1fr);
@@ -1258,7 +1264,7 @@
   .conv-pinned-action { animation: none; }
 }
 
-@media (max-width: 680px) {
+@container conversation (max-width: 680px) {
   .conv-message-column,
   .conv-history-control,
   .conv-composer-rail,

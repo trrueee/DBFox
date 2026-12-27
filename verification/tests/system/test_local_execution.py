@@ -31,23 +31,28 @@ pytestmark = pytest.mark.skipif(not supported(), reason="PowerShell execution ta
 
 
 @pytest.fixture
-def workbench(tmp_path, monkeypatch):
+def workbench(tmp_path, monkeypatch, request):
     previous = active_runtime_snapshot()
     registry = artifact_payload_contracts
     saved_contracts, saved_frozen = registry._contracts, registry._frozen
     registry._contracts = {key: value for key, value in saved_contracts.items() if not key[0].startswith("dbfox.workspace.")}
     registry._frozen = False
     runtime = tmp_path / "runtime"
-    package_dir, manifest_path = _workspace_bundle(tmp_path)
     monkeypatch.setenv("DBFOX_RUNTIME_DIR", str(runtime))
-    monkeypatch.setenv("DBFOX_SYSTEM_DLC_DIR", str(package_dir))
-    monkeypatch.setenv("DBFOX_SYSTEM_DLC_MANIFEST", str(manifest_path))
+    product = getattr(request, "param", None) == "product"
+    if product:
+        monkeypatch.setenv("DBFOX_PRODUCT_RUNTIME", "1")
+    else:
+        package_dir, manifest_path = _workspace_bundle(tmp_path)
+        monkeypatch.setenv("DBFOX_SYSTEM_DLC_DIR", str(package_dir))
+        monkeypatch.setenv("DBFOX_SYSTEM_DLC_MANIFEST", str(manifest_path))
     engine = create_migrated_metadata_engine(tmp_path / "metadata.sqlite")
     sessions = sessionmaker(bind=engine)
     history = None
     try:
         base = initialize_runtime_snapshot(runtime / "dlcs")
-        assert base.active_dlcs[0].system_pinned
+        if not product:
+            assert base.active_dlcs[0].system_pinned
         snapshot, history = compose_local_execution(base, sessions)
         assert history is not None
         set_active_runtime_snapshot(snapshot)
@@ -65,7 +70,8 @@ def workbench(tmp_path, monkeypatch):
             db.add(Project(id="p", name=project.name))
             db.flush()
             db.add(AgentSession(id="s", project_id="p"))
-            ref = snapshot.resource_providers[0](db, "p")[0].to_scope_ref()
+            ref, = (item.to_scope_ref() for provider in snapshot.resource_providers for item in provider(db, "p")
+                    if item.kind == "dbfox.workspace.root")
         yield sessions, snapshot, history, project, ExecutionScope("s", ref), binding
     finally:
         engine.dispose()
@@ -156,6 +162,137 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
         assert (project / "hello.txt").read_text().splitlines().count("once") == 1
     finally:
         harness.close()
+
+@pytest.mark.parametrize("workbench", ["product"], indirect=True)
+def test_pi_reads_project_tables_without_persisting_samples(workbench):
+    from decimal import Decimal
+    from openpyxl import Workbook
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from engine.models import AgentTurn
+    from verification.testkit.pi_provider import pi_provider
+
+    sessions, snapshot, _, project, scope, _ = workbench
+    book = Workbook()
+    book.active.title = "备货"
+    book.active.append(["品名", "email"])
+    book.active.append(["仅本轮可见", "secret-email"])
+    book.create_sheet("运价").append(["元", 32])
+    hidden = book.create_sheet("hidden")
+    hidden.append(["hidden-value"])
+    hidden.sheet_state = "hidden"
+    book.save(project / "计划.xlsx")
+    book.close()
+    data = pa.table({"serial": [2**60, 7], "price": [Decimal("3.14"), None],
+                     "token": ["sensitive-value", "sensitive-value"]})
+    pq.write_table(data, project / "入库.parquet")
+    with pa.ipc.new_stream(str(project / "账单.arrow"), data.schema) as writer:
+        writer.write_table(data)
+    (project / "broken.xlsx").write_bytes(b"PK-invalid-archive")
+    (project / "test.db").write_bytes(b"SQLite format 3\x00private")
+    (project / "名单.CSV").write_bytes(
+        '编号,备注,email\r\n001,"第一行\r\n第二行",mail-secret\r\n003,忽略,secret\r\n'.encode("utf-8-sig"))
+    (project / "签收.tsv").write_text("code\tdesc\n03\t到货\n", encoding="utf8")
+    calls = iter([{"path": "计划.xlsx"}, {"path": "入库.parquet", "limit": 1},
+                  {"path": "账单.arrow", "offset": 2}, {"path": "broken.xlsx"}, {"path": "test.db"},
+                  {"path": "名单.CSV", "offset": 2, "limit": 1}, {"path": "签收.tsv"}])
+
+    class Boundary:
+        def stream(self, **kwargs):
+            params = next(calls, None)
+            if params:
+                yield from tool_turn(params["path"].split(".")[-1] + str(len(requests)), "read", params)
+            else:
+                yield from final_turn("Reviewed.")
+
+    with sessions.begin() as db:
+        repo = SessionRepository(db)
+        rid = repo.admit(session_id="s", resource_refs=(scope.workspace,), content="Review tables",
+                         idempotency_key="binary", llm_credential_id="verification-only", api_base=None,
+                         model_name="verification-only", request_payload={}).run_id
+        lease = repo.claim(session_id="s", owner="native", ttl_seconds=120)
+        repo.promote_next_input(lease=lease)
+    harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
+    try:
+        with pi_provider(Boundary()) as requests:
+            harness.execute(lease=lease, run_id=rid)
+        outputs = [m["output"] for m in requests[-1]["input"] if m.get("type") == "function_call_output"]
+        assert len(outputs) == 7, outputs
+        book, parquet, arrow, broken, database, csv, tsv = outputs
+        assert "仅本轮可见" in book and "运价" in book and "[REDACTED]" in book, book
+        assert "secret-email" not in book and "hidden-value" not in book
+        assert str(2**60) in parquet and "3.14" in parquet and "sensitive-value" not in parquet, parquet
+        assert str(2**60) not in arrow and "7" == json.loads(arrow)["facts"]["preview"]["rows"][0][0]
+        assert "PK-invalid" not in broken and "private" not in database and "Binary database" in database
+        sample = json.loads(csv)["facts"]["preview"]
+        assert sample["more"] and sample["rows"] == [["001", "第一行\r\n第二行", "[REDACTED]"]]
+        assert json.loads(tsv)["facts"]["preview"]["rows"][-1] == ["03", "到货"]
+        with sessions() as db:
+            assert db.get(AgentRun, rid).status == "completed"
+            entries = "".join(t.pi_entries_json or "" for t in db.query(AgentTurn).filter_by(run_id=rid))
+            assert "visible_sheets" in entries and "仅本轮可见" not in entries and str(2**60) not in entries
+            assert "第二行" not in entries and "到货" not in entries
+    finally:
+        harness.close()
+
+
+def test_pi_explicit_branch_restores_settled_tools_after_provider_failure(workbench):
+    import httpx
+    from verification.testkit.pi_chat_smoke import events
+    from verification.testkit.pi_provider import pi_provider
+
+    sessions, snapshot, _, project, scope, _ = workbench
+    (project / "evidence.txt").write_text("verified-total-910")
+    harness = build_product_harness(session_factory=sessions, snapshot=snapshot)
+
+    class Boundary:
+        def respond(self, request):
+            step = len(requests)
+            if step == 2:
+                return httpx.Response(400, json={"error": {"message": "private-error-body"}})
+            stream = (events(step, "read", {"path": "evidence.txt"}, False) if step == 1 else
+                      events(step, None, {}, False, text="Reviewed."))
+            return httpx.Response(200, content="".join(f"data: {json.dumps(e)}\n\n" for e in stream))
+
+    def ask(key, **options):
+        with sessions.begin() as db:
+            repo = SessionRepository(db)
+            rid = repo.admit(
+                session_id="s", resource_refs=(scope.workspace,), content=key, idempotency_key=key,
+                llm_credential_id="verification-only", api_base=None, model_name="verification-only",
+                request_payload=options,
+            ).run_id
+            lease = repo.claim(session_id="s", owner="pi", ttl_seconds=120)
+            repo.promote_next_input(lease=lease)
+        harness.execute(lease=lease, run_id=rid)
+        with sessions.begin() as db:
+            run = db.get(AgentRun, rid)
+            if key == "investigate":
+                assert run.status == "failed" and json.loads(run.result_json)["pi_checkpoint"]
+                assert run.error_code == "MODEL_PROVIDER_REQUEST_REJECTED"
+                assert "private-error-body" not in str(run.error_message)
+            else:
+                assert run.status == "completed"
+            SessionRepository(db).release(lease=lease)
+        return rid
+
+    try:
+        with pi_provider(Boundary()) as requests:
+            failed = ask("investigate")
+            (project / "evidence.txt").write_text("changed")
+            ask("unrelated")
+            assert "verified-total-910" not in json.dumps(requests[-1]["input"])
+            ask("continue", branch_from_run_id=failed)
+            ask("follow-up")
+            assert len(requests) == 5
+            for payload in requests[-2:]:
+                history = json.dumps(payload["input"])
+                assert history.count("verified-total-910") == 1
+                assert "unrelated" not in history and "private-error-body" not in history
+    finally:
+        harness.close()
+
 
 @pytest.mark.parametrize("summary,notify,notice", [
     ("found an arrival", "important", "found an arrival"),

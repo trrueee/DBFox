@@ -120,7 +120,7 @@ export function LiveApp(props: Props) {
         restart(n => n + 1);
       }}>重新运行</Button></div>}
     <iframe key={attempt} title={props.title} sandbox="allow-scripts" referrerPolicy="no-referrer"
-      style={props.inline ? {height:props.height ?? measured, flex:"none"} : undefined}
+      height={props.inline ? props.height ?? measured : undefined}
       src={"dbfox-view://frame/" + (props.vega ? "vega" : "app")} onLoad={e => void connect(e.currentTarget)} />
     {props.ask && !status && !feedback && <div className="gui-bar">
       <Button size="sm" variant="ghost" onClick={() => port.current?.postMessage({type:"share"})}>

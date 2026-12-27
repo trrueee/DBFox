@@ -166,7 +166,6 @@ export function UnifiedComposer({
               {attachmentBusy ? <CircleNotchIcon className="dbfox-composer__loading" size={20} aria-hidden="true" /> : <PlusIcon size={20} aria-hidden="true" />}
             </Button>
           </PromptInputAction> : null}
-          <span className="dbfox-composer__spacer" aria-hidden="true" />
           {context}
 
           {running && onDeliveryModeChange ? (
