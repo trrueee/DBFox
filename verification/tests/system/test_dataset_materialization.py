@@ -86,8 +86,8 @@ def test_cancel_limits_and_unpublished_files(capture, monkeypatch):
         run(cancelled=lambda: next(checks, True))
     import dlcs.dbfox_data.backend.dataset_materialization as materialization
 
-    monkeypatch.setattr(materialization, "MAX_DATASET_ROWS", 1)
-    with pytest.raises(ToolInputError, match="row or cell limit"):
+    monkeypatch.setattr(materialization, "MAX_DATASET_BYTES", 1)
+    with pytest.raises(ToolInputError, match="snapshot budget"):
         run()
     assert not list(store.file_dataset_root.glob("dataset_*"))
 
@@ -100,6 +100,40 @@ def test_cancel_limits_and_unpublished_files(capture, monkeypatch):
     os.utime(attached.path, (expired, expired))
     DataStateStore(store.database_path.parent)
     assert not abandoned.exists() and open_temp.exists() and attached.path.exists()
+
+
+def test_decimal_batches_widen_without_rounding():
+    from dlcs.dbfox_data.backend.dataset_materialization import _capture
+
+    class Cursor:
+        description = [("amount", None)]
+        batches = iter([[(None,)], [(Decimal("0.02"),)], [(Decimal("12345678901234567890.12345678"),)], []])
+
+        def fetchmany(self, size):
+            return next(self.batches)
+
+    with duckdb.connect() as db:
+        columns, count = _capture(Cursor(), "postgresql", lambda: None, db)
+        assert count == 3 and columns[0].type == "DECIMAL(28,8)"
+        assert db.execute("SELECT sum(amount) FROM main.data").fetchone()[0] == Decimal("12345678901234567890.14345678")
+
+
+def test_parquet_output_uses_logical_bytes_not_preview_rows(tmp_path, monkeypatch):
+    from dlcs.dbfox_data.backend import parquet_exchange as exchange
+
+    staged = tmp_path / "result.parquet"
+    with duckdb.connect() as db:
+        db.sql("SELECT i, repeat('x', 40) AS note FROM range(100001) t(i)").write_parquet(str(staged))
+    target = tmp_path / "dataset.duckdb"
+    _, count = exchange._import_table(staged, target, lambda: None)
+    assert count == 100001
+    with duckdb.connect(str(target), read_only=True) as db:
+        assert db.execute("SELECT max(i) FROM main.data").fetchone() == (100000,)
+    # Compressed file and fixed slots fit separately. Expanded strings do not.
+    monkeypatch.setattr(exchange, "MAX_DATASET_BYTES", 4_000_000)
+    assert staged.stat().st_size < exchange.MAX_DATASET_BYTES
+    with pytest.raises(ToolInputError, match="snapshot budget"):
+        exchange._import_table(staged, tmp_path / "overflow.duckdb", lambda: None)
 
 
 def test_legacy_attachment_registration_is_migrated_in_place(capture):

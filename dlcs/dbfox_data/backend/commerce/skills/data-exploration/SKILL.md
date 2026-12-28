@@ -15,12 +15,14 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 
 顶层是 `{"version":1,"flow":"analysis","params":{},"nodes":[]}`，flow 与文件名前缀相同。每个节点必填 id、kind、inputs、x、y。id 使用字母开头的小写英文、数字、下划线，最多 32 位，避开 data。inputs 是有序上游 ID，作为 SQL 表名。grain 写每行代表什么、期间和计量单位。按依赖深度设置 x、同列按行设置 y，建议间距 240 × 130。code 写程序。
 
-- source 使用 database_id、resource_version 与只读 SQLite SELECT，inputs 为空。用 data_flow 的 sources 查看精确 ID 与版本，links 可对双来源节点获取关联候选。查询快照上限 1,000 行，大表优先在源端完成关联与聚合。每层 SELECT 都明确写出字段。dataset 使用当前会话授权的精确数据集 ID 和版本。
+- source 使用 database_id、resource_version 与只读 SQLite、MySQL 或 PostgreSQL 对应方言的 SELECT，inputs 为空。用 data_flow 的 sources 查看精确 ID 与版本，links 可对双来源节点获取关联候选。流程快照保留查询范围，超过本地预算会失败。大表可在源端聚合，或在项目程序里用 query_arrow 分批处理。普通查询预览可能加 1,000 行限制，完整快照先传 sql_validate(for_dataset=true)。每层 SELECT 都明确写出字段。dataset 使用当前会话授权的精确数据集 ID 和版本。
 - sql 与 check 以 DuckDB SELECT 引用全部上游和 $name 标量参数。check 返回异常行，非空阻止下游。核对分母，空输入不能证明业务正确。
 - profile 有两个上游，配对 keys 如 [["tenant","site"],["order_id","parent_id"]]。实测双向未匹配、放大和多对多。分侧聚合与全外连接可定位具体异常键。
 - python 可用 `df = inputs["orders"].to_pandas()` 或 `pl.from_arrow(inputs["orders"])`，标量来自 params。将一张 DataFrame 或 Arrow Table 赋给 result。显式保留索引列。前台需用户核对代码，拒绝后停止。禁止后台运行。
 - `data_flow({action:"run",flow:"analysis",target:"audit"})` 执行所需上游，省略 target 运行全部。用 action 为 history 查看记录，preview 加 target、run_id、offset 检查样本。修正程序后按需传 resume 为此前运行 id 复用匹配的快照。需要最新源数据时省略 resume。遇到异常、窗口不完整或权限变化时保留反例，不能宣称通过。
 
+- preview 可传 fields 选择一至八列，测量整个快照的组合键、缺失和分布。用 subset 为 missing 或 duplicate 定位反例。可用 sort_by 指定非敏感列，descending 为 true 时先按整个匹配集降序排列再分页。grain_checks 在简单投影中重新测量已知键，只用来判断当前数据是否符合候选粒度。将有复用价值的行粒度和候选唯一列写入 catalog_note 的 finding.grain 和 grain_keys，按需记录 unit 和 time_basis。
+- time_grain 列出节点和上游 SQL 中可识别的时间截断。核对原始精度、时区和业务时间定义。同一时间桶内无法凭桶顺序判断先后，必要时用原始时间戳重算并比较分子与分母。
 - 返回的 grouping 列出本节点与上游 SQL 中明确的分组字段，包含中间 CTE。解读排名、集中度或去重人数前核对度量实际使用的实体键、分母与统计期间。匿名指示列不能代替实体标识。用 result_inspect 检查有界结果，保留快照与反例 ID。回答可引用本轮新执行的 query_result。历史复用的证据仍归属原运行。把方法和适用边界记录到原表的 Catalog Notes，需人确认的口径不要冒充已确认定义。大结果留在项目或结果后端，面向业务人员的交互成果复用 GenUI。持续工作由原会话提出并确认，后台缺少授权时请求人工继续。
 
 ### 从结果到决策

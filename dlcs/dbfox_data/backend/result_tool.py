@@ -189,7 +189,8 @@ class DatasetMaterializeTool(BaseTool[DatasetMaterializeInput, DatasetMaterializ
         snapshot = next((artifact for artifact in artifacts if artifact.type == SNAPSHOT_ARTIFACT_TYPE), None)
         return ToolObservationProjection(
             summary=f"已保存 {output['row_count']} 行查询结果。",
-            facts={**output, "snapshot_artifact_id": snapshot.id if snapshot else None},
+            facts={**output, "snapshot_artifact_id": snapshot.id if snapshot else None,
+                   "columns": snapshot.payload["columns"] if snapshot else []},
         )
 
 

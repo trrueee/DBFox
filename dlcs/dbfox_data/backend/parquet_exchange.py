@@ -17,8 +17,8 @@ from .contracts import (
     ComputeBundleSource, ComputeInputBinding, FileDatasetHandle, ParquetExchangeSource, WorkbookColumn,
 )
 from .database_selection import select_database
-from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_ROWS
-from .dataset_materialization import capture_schema, publish_dataset, snapshot_writer
+from .dataset_limits import MAX_DATASET_BYTES
+from .dataset_materialization import capture_schema, measure_payload, publish_dataset, snapshot_writer
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .tool_contracts import Identifier
 from .workbook_query import write_dataset_parquet
@@ -63,13 +63,17 @@ def _import_table(staged, path, checkpoint):
     with snapshot_writer(path, checkpoint, owned_parquet=staged) as db:
         relation = db.read_parquet(staged.resolve(strict=True).as_posix(), hive_partitioning=False)
         names, types = capture_schema(relation.description, "duckdb", native_copy=True)
-        limit = min(MAX_DATASET_ROWS, MAX_DATASET_CELLS // len(names))
-        relation.limit(limit + 1).create("data")
-        count = db.execute("SELECT count(*) FROM main.data").fetchone()[0]
-        if count > limit:
-            raise ToolInputError("Output exceeds the managed dataset limits. Keep the file or import a subset.")
-        return tuple(WorkbookColumn(name=n, type=t, source_column=None)
-                     for n, t in zip(names, types, strict=True)), count
+        columns = tuple(WorkbookColumn(name=n, type=t, source_column=None)
+                        for n, t in zip(names, types, strict=True))
+        # Bound decompression work even when the input is highly compressible.
+        row_bytes = 17 * len(names)
+        db.register("incoming", relation.limit(MAX_DATASET_BYTES // row_bytes + 1))
+        count, payload = measure_payload(db, "incoming", columns)
+        if count * row_bytes + payload > MAX_DATASET_BYTES:
+            raise ToolInputError("Output exceeds the 64 MiB snapshot budget. Project fewer columns or aggregate.")
+        checkpoint()
+        db.execute("CREATE TABLE main.data AS SELECT * FROM incoming")
+        return columns, count
 
 
 class DatasetExchangeTool(BaseTool[ExchangeInput, ExchangeOutput]):

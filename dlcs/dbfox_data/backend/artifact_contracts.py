@@ -23,6 +23,7 @@ class CatalogProfile(KeyProfile):
 class SqlArtifactPayload(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
+    unwindowed: bool = Field(default=False, exclude_if=lambda value: not value)
     sql: str
     safe_sql: str = Field(alias="safeSql")
     dialect: str

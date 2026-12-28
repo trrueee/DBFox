@@ -39,8 +39,17 @@ export const definition = z
 export type Flow = z.infer<typeof definition>;
 export type Step = Flow["nodes"][number];
 export type Ref = { database_id: string; resource_version: string };
-export type Source = Ref & { name: string; row_count?: number; columns?: { name: string; type: string }[] };
+export type Source = Ref & { name: string; dialect?: string; row_count?: number; columns?: { name: string; type: string }[] };
+type Measure = {
+  fields: string[];
+  basis: string[];
+  distinct: number;
+  missing: number;
+  duplicate_rows: number;
+  quartiles?: string[];
+};
 export type Result = {
+  grain_checks?: Measure[];
   id: string;
   inputs: string[];
   status: "success" | "failed" | "waiting" | "blocked" | "cached" | "review";
@@ -50,6 +59,7 @@ export type Result = {
   error?: string;
   warnings: string[];
   grouping?: string[];
+  time_grain?: string[];
   query_result?: string;
   artifact?: string;
 };
@@ -66,7 +76,7 @@ export type Report = {
   revision: string;
   results: Result[];
 };
-export type Sample = { columns: [string, string][]; rows: (string | null)[][]; total: number };
+export type Sample = { matched: number; stats?: Measure; columns: [string, string][]; rows: (string | null)[][]; total: number };
 export const labels = {
   review: "待核对",
   success: "完成",

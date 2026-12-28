@@ -10,7 +10,6 @@ from decimal import Decimal
 from hashlib import file_digest, sha256
 from pathlib import Path
 import re
-from sys import getsizeof
 from threading import Event, Thread
 from time import monotonic
 from typing import Any
@@ -24,7 +23,7 @@ from .contracts import (
     ComputeBundleSource, ComputeResultSource, FileDatasetHandle, ManagedDatasetSource,
     QuerySourceHandle, ResultDatasetSource, WorkbookColumn,
 )
-from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
+from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_COLUMNS
 from .sql.result_limits import QUERY_TIMEOUT_MS
 from .store import DataStateStore
 from .workbook_query import MANAGED_DUCKDB_CONFIG
@@ -92,34 +91,76 @@ def capture_schema(description, dialect, *, native_copy=False):
     return names, native
 
 
-def _capture(cursor: Any, dialect: str, checkpoint: Callable[[], None]) -> tuple[tuple[WorkbookColumn, ...], list[tuple]]:
-    first_rows = cursor.fetchmany(1) if cursor.description is None else []
+def measure_payload(db, table, columns):
+    """Measure variable bytes before copying an owner-bound DuckDB relation."""
+    sizes = ["COUNT(*)"]
+    for col in columns:
+        name = '"' + col.name.replace('"', '""') + '"'
+        if col.type == "VARCHAR":
+            sizes.append(f"SUM(strlen({name}))")
+        elif col.type == "BLOB":
+            sizes.append(f"SUM(octet_length({name}))")
+    count, *payloads = db.execute(f"SELECT {', '.join(sizes)} FROM {table}").fetchone()
+    return count, sum(size or 0 for size in payloads)
+
+
+def _capture(cursor, dialect, checkpoint, database):
+    """Consume one admitted cursor, widening only losslessly. Never publish a prefix."""
+    import pyarrow as pa
+
+    first = cursor.fetchmany(1) if cursor.description is None else []
     names, native = capture_schema(cursor.description or (), dialect)
-    inferred: list[str | None] = [None] * len(names)
-    rows: list[tuple] = []
-    bytes_used = 0
-    row_limit = min(MAX_DATASET_ROWS, MAX_DATASET_CELLS // len(names))
-    batch_size = 32 if dialect == "postgresql" else 1
-    batch = first_rows or cursor.fetchmany(batch_size)
+    fields = ['"' + name.replace('"', '""') + '"' for name in names]
+    inferred = list(native)
+    types = [t or "VARCHAR" for t in native]
+    database.execute("CREATE TABLE main.data (" + ", ".join(
+        f"{field} {kind}" for field, kind in zip(fields, types, strict=True)) + ")")
+    count = 0
+    # Independent of the display and model budgets. Charge variable data and
+    # validity slots as well as the on-disk size checked by publish_dataset.
+    size = 0
+    batch_size = min(4096, 32768 // len(names))
+    batch = first or cursor.fetchmany(batch_size)
     while batch:
+        checkpoint()
+        rows = []
         for source_row in batch:
-            checkpoint()
-            if len(rows) >= row_limit:
-                raise ToolInputError("The query exceeds the dataset row or cell limit.")
-            row = tuple(bytes(value) if isinstance(value, memoryview) else value for value in source_row)
-            bytes_used += getsizeof(row) + sum(getsizeof(value) for value in row)
-            if bytes_used > MAX_DATASET_BYTES:
-                raise ToolInputError("The query exceeds the dataset capture byte limit (64 MiB).")
-            for index, value in enumerate(row):
+            row = tuple(bytes(v) if isinstance(v, memoryview) else v for v in source_row)
+            size += 17 * len(names)
+            for i, value in enumerate(row):
                 if value is not None:
-                    value_type = _native_type(value)
-                    if native[index] is None:
-                        inferred[index] = _merge_type(inferred[index], value_type)
+                    if isinstance(value, (str, bytes)):
+                        size += len(value.encode() if isinstance(value, str) else value)
+                    if not native[i]:
+                        inferred[i] = _merge_type(inferred[i], _native_type(value))
+            if size > MAX_DATASET_BYTES:
+                raise ToolInputError("The SELECT exceeds the 64 MiB snapshot budget. Project fewer fields or aggregate at source.")
             rows.append(row)
+        for i, kind in enumerate(inferred):
+            if kind and kind != types[i]:
+                database.execute(f"ALTER TABLE main.data ALTER {fields[i]} TYPE {kind}")
+                types[i] = kind
+        # Pin the monetary scale even across batches of all-null or small values.
+        if all(_DECIMAL_TYPE.fullmatch(t) or t in {
+                "VARCHAR", "BIGINT", "INTEGER", "DOUBLE", "FLOAT", "BOOLEAN", "BLOB", "DATE", "TIMESTAMP"}
+               for t in types):
+            arrays = []
+            for kind, values in zip(types, zip(*rows, strict=True), strict=True):
+                decimal = _DECIMAL_TYPE.fullmatch(kind)
+                dtype = pa.decimal128(int(decimal[1]), int(decimal[2])) if decimal else None
+                arrays.append(pa.array(values, type=dtype))
+            block = pa.Table.from_arrays(arrays, names=names)
+            database.register("capture_batch", block)
+            try:
+                database.execute("INSERT INTO main.data SELECT * FROM capture_batch")
+            finally:
+                database.unregister("capture_batch")
+        else:
+            database.executemany("INSERT INTO main.data VALUES (" + ", ".join("?" for _ in names) + ")", rows)
+        count += len(rows)
         batch = cursor.fetchmany(batch_size)
-    columns = tuple(WorkbookColumn(name=name, type=native[index] or inferred[index] or "VARCHAR", source_column=None)
-                    for index, name in enumerate(names))
-    return columns, rows
+    return tuple(WorkbookColumn(name=n, type=t, source_column=None)
+                 for n, t in zip(names, types, strict=True)), count
 
 
 @contextmanager
@@ -206,15 +247,16 @@ def materialize_result(
         source = ComputeResultSource(**source.model_dump(), computation=handle.source)
     identity = sha256(json_dumps([session_id, invocation_id, source.result_artifact_id, source.query_fingerprint]).encode()).hexdigest()
 
-    def capture(checkpoint):
-        return connection.execute_readonly(
-            handle, sql, invocation_id=invocation_id, cancellation_probe=cancelled, parameters=parameters,
-            consume_cursor=lambda cursor: _capture(cursor, handle.dialect, checkpoint),
-        )
+    def stage(path, checkpoint):
+        with snapshot_writer(path, checkpoint) as database:
+            return connection.execute_readonly(
+                handle, sql, invocation_id=invocation_id, cancellation_probe=cancelled, parameters=parameters,
+                consume_cursor=lambda cursor: _capture(cursor, handle.dialect, checkpoint, database),
+            )
 
-    return publish_capture(
+    return publish_dataset(
         store, source, identity=identity, project_id=project_id, session_id=session_id,
-        capture=capture, cancelled=cancelled, label="结果快照",
+        stage=stage, cancelled=cancelled, label="结果快照",
     )
 
 

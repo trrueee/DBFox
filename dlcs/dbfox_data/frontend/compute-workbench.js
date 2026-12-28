@@ -139,16 +139,16 @@ export function registerComputeWorkbench(host, React) {
 
     return h("section", { className: "dbfox-data-compute", "aria-label": "数据计算" },
       h("h2", null, "数据计算"),
-      h("p", null, "对当前会话已授权的数据窗口编写只读 SQL。快照不是完整库；结果可继续作为输入。"),
+      h("p", null, "对当前会话已授权的数据集编写只读 SQL。快照按查询范围保存，预览仅展示部分结果。"),
       catalog?.capture_sources.length
-        ? h("details", null, h("summary", null, "从只读 SQLite 捕获窗口"),
+        ? h("details", null, h("summary", null, "从只读开发或测试库捕获查询结果"),
             h("label", null, "数据源", h("select", { value: sourceId, disabled: busy, onChange: (e) => setSourceId(e.target.value) },
               h("option", { value: "" }, "请选择数据源"),
               catalog.capture_sources.map((source) => h("option", { key: source.database_id, value: source.database_id }, source.name)))),
             h("label", null, "捕获 SQL", h("textarea", { value: captureSql, maxLength: 8192, disabled: busy, spellCheck: false,
               onChange: (e) => setCaptureSql(e.target.value) })),
             h("button", { type: "button", disabled: !chosen || !captureSql.trim() || busy,
-              onClick: () => void action("datasets.capture", { ...ref(chosen), sql: captureSql }, finish) }, "保存输入窗口"))
+              onClick: () => void action("datasets.capture", { ...ref(chosen), sql: captureSql }, finish) }, "保存输入快照"))
         : null,
       h("form", { onSubmit: (e) => { e.preventDefault(); setQuery({ search, offset: 0 }); } },
         h("label", null, "搜索数据集或字段", h("input", { value: search, maxLength: 120, onChange: (e) => setSearch(e.target.value) })),

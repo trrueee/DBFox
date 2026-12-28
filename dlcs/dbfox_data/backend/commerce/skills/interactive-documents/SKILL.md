@@ -1,11 +1,17 @@
 ---
 name: interactive-documents
-description: Compose explanations with inline graphics, JavaScript, simulations, Vega-Lite, local controls and real data in conversation or the workspace.
+description: Explain analysis with evidence, Markdown, tables, Vega-Lite charts and optional interactive exploration.
 ---
 
 # Compose an answer
 
-For an explanation, lead with a claim, place one small inline interaction immediately beside it, then interpret the result in Markdown. Keep unrelated examples separate. Put dynamic chart commentary in a direct figcaption child of figure, for example `<figcaption>Selected <output data-text="picked"></output></figcaption>`. Keep changing conclusions inside the reactive block. Use panel only when the task benefits from a larger persistent view.
+Lead with the decision and its evidence. Prefer a concise Markdown report with citations near the claim. Derive labels, units, differences and chart values from the same result. Give estimates and bounds a common scale, name the population and period, and distinguish a confidence interval for a mean from a prediction interval. Show the comparison or uncertainty where it matters. Use a chart or table when it adds information. Add interactive controls only for a meaningful decision or exploration. Keep unrelated examples separate. Put dynamic chart commentary in a direct figcaption child of figure, for example `<figcaption>Selected <output data-text="picked"></output></figcaption>`. Keep changing conclusions inside the reactive block. Use panel only when the task benefits from a larger persistent view.
+
+For numeric confidence or prediction intervals on a line, point or circle chart, include interval beside mark. Use distinct numeric columns for the estimate and both bounds. Use complete, ordered rows with the same units and no aggregate encoding. A line shows a ribbon, a point shows a vertical range. Supply the actual interpretation and coverage in label.
+
+```html
+<figure aria-label="Weekly demand" data-values="series" data-chart='{"mark":"line","interval":{"lower":"lo","upper":"hi","label":"90% prediction interval · units"},"encoding":{"x":{"field":"week","type":"temporal"},"y":{"field":"estimate","type":"quantitative","title":"Units"}}}'></figure>
+```
 
 ## Check a project application
 

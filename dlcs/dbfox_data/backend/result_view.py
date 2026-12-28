@@ -293,6 +293,7 @@ class DataResultRepresentation:
         return materialize_result(
             self._store, self._connection, live.handle,
             ResultDatasetSource(
+                unwindowed=context.artifact(artifact.payload["sourceSqlArtifactId"]).payload.get("unwindowed", False),
                 result_artifact_id=artifact.id, sql_artifact_id=artifact.payload["sourceSqlArtifactId"],
                 query_fingerprint=live.query_fingerprint, resource=artifact.resource_refs[0],
             ),

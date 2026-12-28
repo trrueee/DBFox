@@ -22,15 +22,14 @@ from .contracts import (
     ComputeBundleSource, ComputeInputBinding, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
     ManagedDatasetSource, ParquetExchangeSource, FlowPythonSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
 )
-from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
-from .dataset_materialization import capture_schema, publish_dataset, snapshot_writer
+from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_COLUMNS
+from .dataset_materialization import capture_schema, measure_payload, publish_dataset, snapshot_writer
 from .database_selection import select_database
 from .key_profile import dataset_profile_sql
 from .tool_contracts import Identifier, KeyProfile, ProfileKey
 from .resource_kind import DATABASE_RESOURCE_KIND as DATABASE
-from .sql.guardrail import guardrail_check
+from .sql.guardrail import guardrail_check_with_ast
 from .sql.readonly_query import parse_single_readonly_query
-from .sql.result_limits import MAX_ROWS
 from .workbook_query import validate_workbook_query
 
 
@@ -80,6 +79,7 @@ class DatasetDescription(DatasetSummary):
 
 
 class CaptureSource(_Request):
+    dialect: Literal["sqlite", "mysql", "postgresql"]
     database_id: str
     resource_version: str
     name: str
@@ -144,11 +144,11 @@ def _snapshot(store, context, handle, sql):
     """Same three registered tools for source acquisition and compiled programs."""
     ref = ResourceScopeRef(kind=DATABASE, id=handle.id, version=handle.scope_version)
     with context.require_action_runs().start(
-        title="数据集计算", question="执行并保存已校验的查询窗口",
+        title="数据集计算", question="按已校验的查询范围保存完整结果",
         requested_resources=(RequestedResourceRef(kind=DATABASE, id=handle.id),),
         session_id=context.session_id,
     ) as action:
-        check = action.invoke("sql_validate", {"database_id": handle.id, "sql": sql})
+        check = action.invoke("sql_validate", {"database_id": handle.id, "sql": sql, "for_dataset": True})
         if (check.status != "success" or not check.output.get("can_execute")
                 or check.output.get("requires_confirmation")):
             reasons = {"select_star": "请用明确列名替换 SELECT *。",
@@ -156,7 +156,9 @@ def _snapshot(store, context, handle, sql):
                        "syntax_error": "EXPLAIN 发现语法错误，请核对节点 SQL 方言。",
                        "guardrail_reject": "请使用单条只读 SELECT，明确投影列并检查表达式。"}
             hints = [reasons[r] for r in check.output.get("blocked_reasons", []) if r in reasons]
-            if check.output.get("requires_confirmation"):
+            if isinstance(handle, FileDatasetHandle) and hints:
+                hints.extend(check.output.get("messages", []))
+            if check.output.get("requires_confirmation") and not hints:
                 hints.append("此查询需要人工审批，流程不会代为确认。")
             raise DlcOperationError(code="COMPUTE_SQL_REJECTED", status_code=409,
                                     message=" ".join(hints) or "请核对已授权的表、字段和只读 SQL。")
@@ -180,8 +182,8 @@ def _snapshot(store, context, handle, sql):
         if bundle and not isinstance(dataset.source, ComputeResultSource):
             _deny("COMPUTE_PROGRAM_CHANGED")
         messages = list(check.output["messages"])
-        if dataset.row_count >= MAX_ROWS:
-            messages.append("已达到 SQL 窗口上限；此版本仅代表已捕获的范围，不保证源表完整。")
+        if not dataset.source.unwindowed:
+            _deny("COMPUTE_PROGRAM_CHANGED")
         values = dict(
             session_id=dataset.session_id, project_id=dataset.project_id, run_id=action.run_id,
             sql_artifact_id=validation.id, result_artifact_id=result.id, snapshot_artifact_id=snapshot.id,
@@ -191,7 +193,7 @@ def _snapshot(store, context, handle, sql):
         )
         receipt = (ComputeReceipt(**values, job_id=dataset.source.job_id(), source=dataset.source)
                    if bundle else SnapshotReceipt(**values))
-        action.complete(summary="已保存本次查询窗口。", selected_artifact_id=snapshot.id)
+        action.complete(summary="已保存本次查询的全部结果。", selected_artifact_id=snapshot.id)
         return receipt
 
 
@@ -236,7 +238,7 @@ def _compile(program, aliases, handles):
     prior = query.args.get("with_")
     query.set("with_", exp.With(expressions=definitions + (prior.expressions if prior else [])))
     compiled = query.sql(dialect="duckdb", comments=False)
-    guard = guardrail_check(compiled, "duckdb")
+    guard, _ = guardrail_check_with_ast(compiled, "duckdb", streaming=True)
     if guard["result"] == "reject":
         raise DlcOperationError(code="COMPUTE_SQL_REJECTED", status_code=409,
                                 message="请检查 DuckDB SELECT 投影、嵌套层数和只读表达式。")
@@ -249,7 +251,7 @@ def _stage_bundle(path, handles, checkpoint):
     columns = [WorkbookColumn(name="input_index", type="INTEGER", source_column=None)]
     width = 1 + sum(len(parent.columns) for parent in handles)
     count = sum(parent.row_count for parent in handles)
-    if width > MAX_DATASET_COLUMNS or count > MAX_DATASET_ROWS or count * width > MAX_DATASET_CELLS:
+    if width > MAX_DATASET_COLUMNS:
         _deny("COMPUTE_INPUT_LIMIT")
     # Reserve a 16-byte slot plus validity per cell, including padded nulls.
     # Also charge the uncompressed variable payload before writing anything.
@@ -266,20 +268,15 @@ def _stage_bundle(path, handles, checkpoint):
                     or types[:len(parent.columns)] != [c.type for c in parent.columns]):
                 _deny("COMPUTE_INPUT_CHANGED")
             fields = [f"{i} AS input_index"]
-            sizes = ["COUNT(*)"]
             for j, col in enumerate(parent.columns):
                 quoted = '"' + col.name.replace('"', '""') + '"'
                 name = f"v{i}_{j}"
                 fields.append(f"{quoted} AS {name}")
                 columns.append(WorkbookColumn(name=name, type=col.type, source_column=None))
-                if col.type == "VARCHAR":
-                    sizes.append(f"SUM(strlen({quoted}))")
-                elif col.type == "BLOB":
-                    sizes.append(f"SUM(octet_length({quoted}))")
-            actual, *payloads = db.execute(f"SELECT {', '.join(sizes)} FROM {table}").fetchone()
+            actual, payload = measure_payload(db, table, parent.columns)
             if actual != parent.row_count:
                 _deny("COMPUTE_INPUT_CHANGED")
-            total += sum(size or 0 for size in payloads)
+            total += payload
             if total > MAX_DATASET_BYTES:
                 _deny("COMPUTE_INPUT_LIMIT")
             selections.append(f"SELECT {', '.join(fields)} FROM {table}")
@@ -353,6 +350,7 @@ class ComposeOutput(ToolOutputModel):
     resource_version: str
     inputs: tuple[NamedInput, ...]
     input_rows: list[int]
+    input_columns: dict[str, list[str]]
 
 
 class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
@@ -361,8 +359,9 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
     description = (
         "Bind 1-4 distinct prepared file or dataset_materialize IDs from this session, in order as s1,s2,... or supplied aliases. "
         "Supply left_columns and right_columns for two-input key overlap and fanout, OR one DuckDB SELECT "
-        "using every alias. Only captured rows are compared. No query runs here. Pass the returned database_id "
-        "to sql_validate with prepared=true, then sql_execute_readonly."
+        "using the original column names on each alias. Each alias is a separate relation. Only captured rows "
+        "are compared. Binding does not validate SQL. Check input_columns and pass only the returned database_id "
+        "and prepared=true to sql_validate, then sql_execute_readonly."
     )
     input_model = ComposeInput
     output_model = ComposeOutput
@@ -412,18 +411,20 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
         except (DlcOperationError, ValueError, KeyError, OSError, RecursionError, SqlglotError, duckdb.Error) as exc:
             raise ToolInputError("Check input scope, dataset limits, keys and SELECT references to s1,s2,...") from exc
         return ComposeOutput(database_id=bundle.id, resource_version=bundle.scope_version,
-                             inputs=request.inputs, input_rows=[h.row_count for h in parents])
+                             inputs=request.inputs, input_rows=[h.row_count for h in parents],
+                             input_columns={i.alias: [c.name for c in h.columns]
+                                            for i, h in zip(request.inputs, parents, strict=True)})
 
     def project_observation(self, *, status, output, artifacts):
         if status != "success":
             return ToolObservationProjection(summary="多源输入绑定失败。")
-        return ToolObservationProjection(summary="已绑定输入窗口，待 sql_validate(prepared=true) 校验。", facts=output)
+        return ToolObservationProjection(summary="已绑定输入数据集，待 sql_validate(prepared=true) 校验。", facts=output)
 
 
 def compute_operations(store):
     def capture(data, context):
         handle = store.resolve_project_database(context.project_id, data.database_id)
-        if (handle.scope_version != data.resource_version or handle.dialect != "sqlite"
+        if (handle.scope_version != data.resource_version or handle.dialect not in {"sqlite", "postgresql", "mysql"}
                 or not handle.is_read_only or handle.environment not in {"dev", "test"}):
             _deny("COMPUTE_INPUT_UNAVAILABLE")
         return _snapshot(store, context, handle, data.sql)
@@ -463,9 +464,9 @@ def compute_operations(store):
         capture_sources = []
         for descriptor in store.list_resources(context.project_id):
             handle = store.resolve_project_database(context.project_id, descriptor.id)
-            if (isinstance(handle, DatabaseHandle) and handle.dialect == "sqlite"
+            if (isinstance(handle, DatabaseHandle) and handle.dialect in {"sqlite", "postgresql", "mysql"}
                     and handle.is_read_only and handle.environment in {"dev", "test"}):
-                capture_sources.append(CaptureSource(database_id=handle.id,
+                capture_sources.append(CaptureSource(dialect=handle.dialect, database_id=handle.id,
                     resource_version=handle.scope_version, name=descriptor.name))
         return DatasetList(
             datasets=tuple(DatasetSummary(database_id=h.id, resource_version=h.scope_version,

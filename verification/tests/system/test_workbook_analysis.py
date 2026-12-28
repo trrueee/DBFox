@@ -115,6 +115,21 @@ def test_compose_windows(runtime):
         assert int(window.output.rows[0]["n"]) == expected
     profile = bind(left, right, **keys)
     assert profile.input_rows == [left.row_count, right.row_count]
+    assert profile.input_columns["s1"] == [c.name for c in left.columns]
+    assert profile.input_columns["s2"] == [c.name for c in right.columns]
+    broken = bind(left, aliases=["orders"], sql="SELECT\n obsolete FROM orders WHERE 'private'='private'")
+    handle = compose._store.get_file_dataset(broken.database_id)
+    ref = ResourceScopeRef(kind="dbfox.data.database", id=handle.id, version=handle.scope_version)
+    validate = tool(runtime, "sql_validate")
+    ctx = ToolRunContext.for_invocation(request=None, tool_name=validate.name, invocation_id=uuid4().hex,
+        idempotency_key=uuid4().hex, scope_refs=(ref,), resources={ref.canonical(): handle})
+    workbook = importlib.import_module(validate.__class__.__module__.rsplit(".", 1)[0] + ".workbook_query")
+    with workbook.open_workbook_query(handle):
+        rejected = validate.run(validate.input_model.model_validate(
+            {"database_id": handle.id, "prepared": True}), ctx).output
+    assert not rejected.can_execute and "schema_error" in rejected.blocked_reasons
+    messages = " ".join(rejected.messages)
+    assert "2:9" in messages and "private" not in messages and "v0_" not in messages, messages
     bundle = compose._store.get_file_dataset(profile.database_id)
     result, _, _ = query(runtime, bundle, prepared_program=True)
     row = result.output.rows[0]

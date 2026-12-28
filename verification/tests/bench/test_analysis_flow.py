@@ -79,9 +79,40 @@ def verify(folder):
                 result = op("run", dict(definition=dict(version=1, flow="stock", nodes=steps, params={})))
                 assert result["results"][-1]["status"] == "success", result
             op("import", dict(request, source_hash="0"*64), 404)
+        # A projection beyond the preview window must survive SQL composition,
+        # caching and re-selection, even when the only violation is at the end.
+        many = dict(flow["nodes"][0], code="SELECT a.paid FROM items a CROSS JOIN items b CROSS JOIN items c "
+                    "CROSS JOIN items d CROSS JOIN items e CROSS JOIN items f CROSS JOIN items g CROSS JOIN items h "
+                    "CROSS JOIN items i CROSS JOIN items j CROSS JOIN items k")
+        wide = dict(flow, flow="volume", nodes=[many,
+            dict(id="details", kind="sql", inputs=["orders"], code="SELECT paid FROM orders", x=0, y=1),
+            dict(id="audit", kind="check", inputs=["details"], code="SELECT count(*) AS n FROM details HAVING count(*) <> 2048", x=0, y=2)])
+        volume = op("run", dict(definition=wide))["results"]
+        assert [n["rows"] for n in volume] == [2048, 2048, 0], volume
+        assert all(n["status"] == "success" and not n["limited"] for n in volume)
+        page = op("preview", dict(volume[1]["output"], offset=2040))
+        assert page["total"] == 2048 and len(page["rows"]) == 8
+        duplicates = op("preview", dict(volume[1]["output"], fields=["paid"], subset="duplicate"))
+        assert duplicates["matched"] == 2048 and duplicates["stats"]["distinct"] == 2
+        assert duplicates["stats"]["quartiles"] == ["30", "30", "30", "40", "40"]
+        ranked = dict(volume[1]["output"], fields=["paid"], subset="duplicate", sort_by="paid", descending=True)
+        assert op("preview", dict(ranked, offset=1022))["rows"] == [["40"]] * 2 + [["30"]] * 23
+        op("preview", dict(ranked, sort_by="paid DESC"), 409)
+        event = dict(flow["nodes"][0], code="SELECT oid, DATE('2026-01-' || oid || ' 09:15:00') AS bucket FROM items")
+        clock = dict(id="events", kind="sql", inputs=["orders"], code="SELECT oid, bucket FROM orders", x=1, y=0)
+        traced = op("run", dict(definition=dict(flow, flow="time", nodes=[event, clock])))["results"]
+        assert traced[-1]["time_grain"] == ["orders.bucket · DAY ← oid"], traced
         first = op("run", dict(definition=flow))
+        assert first["results"][0]["grain_checks"][0]["distinct"] == 2, first["results"][0]
         candidates = op("links", {"sources": flow["nodes"][:2]})["candidates"]
         assert candidates[0]["columns"] == [["shop", "shop"], ["oid", "oid"]], candidates
+        join = dict(id="joined", kind="sql", inputs=["orders", "lines"], x=1, y=1,
+                    code="SELECT o.shop, o.oid AS receipt, l.price FROM orders o JOIN lines l USING (shop, oid)")
+        joined = op("run", dict(definition=dict(flow, flow="copies", nodes=[*flow["nodes"][:2], join])))["results"][-1]
+        fact, = joined["grain_checks"]
+        assert fact["fields"] == ["shop", "receipt"] and fact["duplicate_rows"] == 2
+        bad = op("preview", dict(joined["output"], fields=fact["fields"], subset="duplicate"))
+        assert bad["matched"] == 2 and {row[0] for row in bad["rows"]} == {"A"}
         result = first["results"]
         assert result[-1]["error"] == "FLOW_VIOLATIONS"
         preview = op("preview", result[-1]["output"])
@@ -148,6 +179,21 @@ def verify(folder):
         assert blocked["results"][-1]["status"] == "blocked"
         flow["nodes"][0]["inputs"] = ["audit"]
         op("run", dict(definition=flow), 400)
+
+
+def test_temporal_evidence_and_projection_positions():
+    from types import SimpleNamespace
+    from dlcs.dbfox_data.backend.engineering import temporal_evidence
+    from dlcs.dbfox_data.backend.sql.guardrail import projection_star_locations
+
+    step = SimpleNamespace(id="pairs", kind="sql", code=(
+        "SELECT CASE WHEN date(a.sent) < CAST(b.arrived AS DATE) THEN 1 ELSE 0 END AS earlier, "
+        "date_trunc('hour',a.sent) AS slot, CAST(b.arrived AS TIMESTAMP) AS arrived, "
+        "date('2025-01-01') AS cutoff FROM a JOIN b USING(id)"))
+    assert set(temporal_evidence(step)) == {"pairs.earlier · DAY ← arrived, sent", "pairs.slot · HOUR ← sent"}
+    assert projection_star_locations(
+        "WITH q AS (SELECT t.*, COUNT(*) AS n FROM t)\nSELECT * FROM q", "duckdb"
+    ) == ["1:21", "2:8"]
 
 
 def test_analysis_flow(tmp_path):

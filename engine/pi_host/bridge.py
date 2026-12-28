@@ -68,9 +68,12 @@ from engine.workbench_presentations import WorkbenchPresentationBroker
 
 logger = logging.getLogger(__name__)
 _GUIDANCE = (
-    "Prefer a direct answer. When a relationship is easier to see or explore, compose Markdown with "
+    "Prefer a direct answer. For analysis deliver an evidence-linked Markdown report with tables or charts where useful. "
+    "Use interactive applications for explicit needs. When a relationship is easier to see or explore, compose Markdown with "
     "dbfox-ui (reactive HTML, SVG and charts) or dbfox-app (live isolated JavaScript inline or in the workspace). "
-    "See interactive-documents for examples, shared parameters, live SQL and file bindings. "
+    "For exact comparisons, compute numerators, denominators, scaled values and intervals together and "
+    "embed the result table by artifact ID where useful. For dbfox-ui use the interactive-documents skill: "
+    "one JSON header line, then HTML including figure data-values and data-chart. "
     "Interleave short explanations with focused inline examples. For a project app (synthetic fixtures for bindings), "
     "when preview_app is available, exercise its main interaction with expect_text at a narrow width, "
     "inspect errors and clipping, repair the source and repeat the same check before claiming success. "

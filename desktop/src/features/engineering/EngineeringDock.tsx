@@ -50,7 +50,7 @@ export default function EngineeringDock({ projectId }: { projectId: string }) {
       <section className="prep prep-start">
         <GitBranchIcon size={30} />
         <h3>数据准备</h3>
-        <p>在当前项目中创建分析会话，用于保存查询窗口、检查结果和运行记录。</p>
+        <p>在当前项目中创建分析会话，用于保存查询快照、检查结果和运行记录。</p>
         <button
           className="prep-primary"
           disabled={opening}
@@ -682,7 +682,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                     }}
                   >
                     <option value="" disabled>
-                      {node.kind === "source" ? "选择只读 SQLite 开发或测试库" : "选择会话数据集"}
+                      {node.kind === "source" ? "选择只读开发或测试库" : "选择会话数据集"}
                     </option>
                     {node.database_id && !sourceList?.some((s) => s.database_id === node.database_id) && (
                       <option value={node.database_id} disabled>
@@ -691,7 +691,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                     )}
                     {sourceList?.map((item) => (
                       <option key={item.database_id} value={item.database_id}>
-                        {item.name}{" "}
+                        {item.name} {item.dialect && "· " + item.dialect}{" "}
                         {item.row_count != null ? item.row_count + " 行 · " + item.database_id.slice(-6) : ""}
                       </option>
                     ))}
@@ -702,6 +702,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                       key={node.database_id}
                       api={api}
                       node={node}
+                      dialect={sourceList?.find((s) => s.database_id === node.database_id)?.dialect}
                       change={(code) => patch(active, { code })}
                     />
                   )}
@@ -791,7 +792,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                           ? "已绑定外部回导，执行未经验证。"
                           : "inputs[节点 ID] 是 Arrow Table，params 提供参数。请将 Pandas、Polars DataFrame 或 Arrow Table 赋给 result。"
                         : node.kind === "source"
-                          ? "SQLite · 请明确列名，仅捕获已验证的查询窗口。"
+                          ? "使用来源方言并明确列名。按查询范围完整捕获，超过本地预算会停止。"
                           : node.kind === "check"
                             ? "DuckDB · 返回异常行。存在异常或窗口不完整时阻止下游执行。"
                             : "DuckDB · 使用上游 ID 作为表名，必须引用所有输入。"}

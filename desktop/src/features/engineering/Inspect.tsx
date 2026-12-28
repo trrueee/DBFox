@@ -1,16 +1,21 @@
+import { ResultChart } from "./ResultChart";
 import { joinQuery, keyExceptions } from "./rules";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type Api, type Step, type Ref, type Sample, type Result, errors, labels } from "./flow";
 
-const quote = (s: string) => '"' + s.replaceAll('"', '""') + '"';
+const evidence: Record<string, string> = {
+  physical: "目录主键", confirmed: "人工确认", observation: "历史观察", hypothesis: "业务假设",
+};
 type Detail = {
   resource_version: string;
   table: { schema_name: string; table_name: string };
   columns: { column_name: string; data_type: string; column_comment?: string }[];
-  memory: { kind: string; topic: string; statement: string; applies_to: string; basis: string }[];
+  memory: { kind: string; grain_keys?: string[]; unit?: string; time_basis?: string; grain?: string; topic: string; statement: string; applies_to: string; basis: string }[];
 };
-export function Catalog({ api, node, change }: { api: Api; node: Step; change: (code: string) => void }) {
+export function Catalog({ api, node, change, dialect }: { dialect?: string; api: Api; node: Step; change: (code: string) => void }) {
+  const mark = dialect === "mysql" ? "`" : '"';
+  const quote = (s: string) => mark + s.replaceAll(mark, mark + mark) + mark;
   const [filter, setFilter] = useState("");
   const [table, setTable] = useState("");
   const database_id = node.database_id;
@@ -58,7 +63,9 @@ export function Catalog({ api, node, change }: { api: Api; node: Step; change: (
           </summary>
           {d.memory.map((m, i) => (
             <p key={i}>
-              {m.kind === "confirmed" ? "已确认" : "待核实"} · {m.topic} · {m.statement}（{m.applies_to}）
+              {evidence[m.kind] ?? "待核实"} · {m.topic} · {m.statement}（{m.applies_to}）
+              <small>{[m.grain, m.grain_keys?.join(" + "), m.unit, m.time_basis].filter(Boolean).join(" · ")}</small>
+              <small>依据 · {m.basis}</small>
             </p>
           ))}
           <div className="prep-row">
@@ -263,12 +270,25 @@ export function Keys({
 
 export function Output({ api, result, profile }: { api: Api; result: Result; profile: boolean }) {
   const [offset, setOffset] = useState(0);
+  const [fields, setFields] = useState<string[]>([]);
+  const [subset, setSubset] = useState("all");
+  const [sort, setSort] = useState<{sort_by: string; descending: boolean}>();
+  function rank(name: string) {
+    setOffset(0);
+    setSort(sort?.sort_by !== name ? { sort_by: name, descending: true }
+      : sort.descending ? { sort_by: name, descending: false } : undefined);
+  }
+  function inspect(keys: string[], mode = "all") {
+    setFields(keys);
+    setSubset(mode);
+    setOffset(0);
+  }
   const { data, isError, isFetching } = useQuery({
-    queryKey: ["prep-preview", result.output, offset],
+    queryKey: ["prep-preview", result.output, offset, fields, subset, sort],
     enabled: !!result.output,
     gcTime: 0,
     retry: false,
-    queryFn: ({ signal }) => api<Sample>("flows.preview", { ...result.output, offset }, signal),
+    queryFn: ({ signal }) => api<Sample>("flows.preview", { ...result.output, offset, fields, subset, ...sort }, signal),
   });
   const metrics =
     data && profile ? Object.fromEntries(data.columns.map(([key], i) => [key, data.rows[0]?.[i]])) : null;
@@ -286,12 +306,26 @@ export function Output({ api, result, profile }: { api: Api; result: Result; pro
           输入 · {result.inputs.join("、")} → {result.id}
         </small>
       )}
+      {result.grain_checks?.map((m) => (
+        <div className="prep-row" key={m.fields.join("/")}>
+          <small>{m.basis.map((k) => evidence[k] ?? k.replace("input/", "上游键 · ")).join(" / ")} · 当前快照实测</small>
+          <button onClick={() => inspect(m.fields, m.missing ? "missing" : m.duplicate_rows ? "duplicate" : "all")}>
+            {m.fields.join(" + ")} · 空键 {m.missing} 行 · 重复组内 {m.duplicate_rows} 行
+          </button>
+        </div>
+      ))}
       {!!result.grouping?.length && (
         <div className="prep-row">
           <small>本节点与上游 SQL 的明确分组列 · 仅作粒度线索，需核对实际统计对象</small>
           {result.grouping.map((group) => (
             <code key={group}>{group}</code>
           ))}
+        </div>
+      )}
+      {!!result.time_grain?.length && (
+        <div className="prep-row">
+          <small>本节点与上游的时间转换 · 同一时间段内的先后顺序需查看原始时间</small>
+          {result.time_grain.map((item) => <code key={item}>{item}</code>)}
         </div>
       )}
       {result.warnings.length > 0 && (
@@ -302,7 +336,10 @@ export function Output({ api, result, profile }: { api: Api; result: Result; pro
           ))}
         </details>
       )}
-      {isError && <p role="alert">结果版本不可用，请检查数据权限。</p>}
+      {isError && <p role="alert">无法读取结果，请检查数据权限与字段。
+        {sort && <button onClick={() => setSort(undefined)}>清除排序</button>}
+        {!!fields.length && <button onClick={() => inspect([])}>返回全部行</button>}
+      </p>}
       {isFetching && <p>正在核对快照…</p>}
       {metrics && (
         <p>
@@ -316,28 +353,62 @@ export function Output({ api, result, profile }: { api: Api; result: Result; pro
         <>
           <div className="prep-row">
             <span>
-              快照 · 共 {data.total} 行 · {data.columns.length} 列
+              计算结果 {data.total.toLocaleString()} 行 · {data.columns.length} 列 · 本页预览 {data.rows.length} 行
             </span>
-            {data.total > 25 && (
+            {data.matched > 25 && (
               <>
                 <button disabled={!offset} onClick={() => setOffset(offset - 25)}>
                   上一页
                 </button>
                 {offset + 1}–{offset + data.rows.length}
-                <button disabled={offset + 25 >= data.total} onClick={() => setOffset(offset + 25)}>
+                <button disabled={offset + 25 >= data.matched} onClick={() => setOffset(offset + 25)}>
                   下一页
                 </button>
               </>
             )}
             <small>单元格最多显示 256 字符</small>
+            {sort && <button onClick={() => { setSort(undefined); setOffset(0); }}>
+              {sort.sort_by} · {sort.descending ? "降序" : "升序"} · 清除排序
+            </button>}
           </div>
+          <div className="prep-row prep-quality">
+            <select aria-label="选择核查字段" value="" disabled={fields.length >= 8}
+              onChange={(e) => inspect([...fields, e.target.value])}>
+              <option value="" disabled>{fields.length ? "添加组合键列" : "核查字段或组合键…"}</option>
+              {data.columns.filter(([k]) => !fields.includes(k)).map(([k]) => <option key={k}>{k}</option>)}
+            </select>
+            {fields.map((k) => (
+              <button key={k} aria-label={"移除 " + k} onClick={() => inspect(fields.filter((x) => x !== k))}>{k} ×</button>
+            ))}
+            {data.stats && <>
+              <small>非空唯一组合 {data.stats.distinct.toLocaleString()}</small>
+              {data.stats.duplicate_rows > 0 && (
+                <small title="按非空键每组保留一行时，行数减少的数量">
+                  每组保留一行将减少 {(data.total - data.stats.missing - data.stats.distinct).toLocaleString()} 行
+                </small>
+              )}
+              <button aria-pressed={subset === "all"} onClick={() => inspect(fields)}>全部</button>
+              <button aria-pressed={subset === "missing"} onClick={() => inspect(fields, "missing")}>
+                含空值 {data.stats.missing}
+              </button>
+              <button aria-pressed={subset === "duplicate"} onClick={() => inspect(fields, "duplicate")}>
+                重复组内 {data.stats.duplicate_rows}
+              </button>
+              {data.stats.quartiles && <small>非空分布 · 最小 / P25 / 中位 / P75 / 最大
+                <code>{data.stats.quartiles.join("  /  ")}</code></small>}
+            </>}
+          </div>
+          {subset === "all" && <ResultChart data={data} />}
           <div className="prep-grid">
             <table>
               <thead>
                 <tr>
                   {data.columns.map(([name, type]) => (
-                    <th key={name}>
-                      {name}
+                    <th key={name} scope="col" aria-sort={sort?.sort_by === name
+                      ? (sort.descending ? "descending" : "ascending") : undefined}>
+                      <button onClick={() => rank(name)} title="按全部匹配行排序，空值置后">
+                        {name} <span aria-hidden="true">{sort?.sort_by === name ? (sort.descending ? "↓" : "↑") : "↕"}</span>
+                      </button>
                       <small>{type}</small>
                     </th>
                   ))}

@@ -237,6 +237,16 @@
   top: 0;
   background: var(--surface-navigation);
 }
+.prep .prep-grid th button:not(:hover) {
+  background: transparent;
+  border-color: transparent;
+}
+.prep .prep-grid th button {
+  padding-inline: 0;
+}
+.prep-grid th[aria-sort] button {
+  color: var(--color-primary);
+}
 .prep-grid tr:nth-child(even) {
   background: var(--color-surface-subtle);
 }
@@ -304,4 +314,29 @@
 .prep-card[data-state="blocked"] span {
   color: var(--color-text-secondary);
   font-weight: 600;
+}
+
+.prep-quality,
+.prep-chart .prep-row {
+  font-variant-numeric: tabular-nums;
+  gap: 8px;
+}
+.prep-quality code {
+  margin-inline-start: 6px;
+}
+.prep-chart {
+  border-block: 1px solid var(--line-subtle);
+  padding-block: 8px;
+}
+.prep-chart .prep-row {
+  margin-block: 10px;
+}
+.prep-chart label {
+  max-width: 100%;
+  white-space: nowrap;
+}
+.prep-chart .gui-chart {
+  margin: 8px 0;
+  max-width: 100%;
+  overflow: auto;
 }

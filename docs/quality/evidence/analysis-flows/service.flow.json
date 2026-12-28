@@ -1,0 +1,175 @@
+{
+  "flow": "service",
+  "version": 1,
+  "nodes": [
+    {
+      "id": "shipping",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT order_id, date(order_purchase_timestamp) AS ordered,\n date(order_delivered_customer_date) > date(order_estimated_delivery_date) AS late,\n order_delivered_customer_date AS arrived\nFROM orders WHERE order_status='delivered'",
+      "grain": "每笔已配送状态订单，按自然日比较预计与实际日期",
+      "x": 0,
+      "y": 0,
+      "database_id": "commerce",
+      "resource_version": ""
+    },
+    {
+      "id": "opinions",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT order_id, COUNT(*) AS responses, AVG(review_score) AS score,\n MIN(review_answer_timestamp) AS first_answer\nFROM order_reviews GROUP BY order_id",
+      "grain": "每单均分与最早答卷时间，重复反馈合并",
+      "x": 0,
+      "y": 170,
+      "database_id": "feedback",
+      "resource_version": ""
+    },
+    {
+      "id": "overlap",
+      "kind": "profile",
+      "inputs": [
+        "shipping",
+        "opinions"
+      ],
+      "code": "",
+      "grain": "配送与反馈双向覆盖、空键和连接放大",
+      "x": 250,
+      "y": 225,
+      "keys": [
+        [
+          "order_id",
+          "order_id"
+        ]
+      ]
+    },
+    {
+      "id": "paired",
+      "kind": "sql",
+      "inputs": [
+        "shipping",
+        "opinions"
+      ],
+      "code": "SELECT a.order_id, a.ordered, a.late, b.score, b.responses, b.first_answer < a.arrived AS before_delivery\nFROM shipping a LEFT JOIN opinions b ON a.order_id=b.order_id",
+      "grain": "一行一笔订单，保留无反馈和日期缺失",
+      "x": 250,
+      "y": 15
+    },
+    {
+      "id": "exceptions",
+      "kind": "check",
+      "inputs": [
+        "paired"
+      ],
+      "code": "SELECT order_id, COUNT(*) AS copies FROM paired GROUP BY order_id HAVING COUNT(*) > 1 OR order_id IS NULL",
+      "grain": "关联后不应出现空订单号或重复订单",
+      "x": 510,
+      "y": 165
+    },
+    {
+      "id": "timing",
+      "kind": "sql",
+      "inputs": [
+        "paired"
+      ],
+      "code": "SELECT late, before_delivery, count(*) AS orders, count(score) AS rated,\n count(CASE WHEN score <= $bad THEN 1 END) AS poor\nFROM paired GROUP BY late,before_delivery ORDER BY late,before_delivery",
+      "grain": "按日期状态及最早回答时点独立复算，保留未知组",
+      "x": 510,
+      "y": 305
+    },
+    {
+      "id": "risk",
+      "kind": "python",
+      "inputs": [
+        "paired"
+      ],
+      "code": "from statsmodels.stats.proportion import confint_proportions_2indep\nimport pandas as pd\nd=inputs['paired'].to_pandas().dropna(subset=['late','score'])\nout=[]\nfor label, part in [('all',d), ('single response',d[d.responses==1]), ('answered on/after delivery',d[d.before_delivery==False])]:\n    counts=[]\n    for flag in (1,0):\n        scores=part.loc[part.late==flag,'score']\n        counts.extend([int((scores<=params['bad']).sum()),len(scores)])\n    a,n,b,m=counts\n    lo,hi=confint_proportions_2indep(a,n,b,m,method='newcomb',compare='diff',alpha=0.05)\n    out.append((label,n,a,m,b,100*(a/n-b/m),100*lo,100*hi))\nresult=pd.DataFrame(out,columns=['scope','n_late','bad_late','n_on_time','bad_on_time','gap_pp','lower_pp','upper_pp'])",
+      "grain": "有评分且时点可判的订单，差评率差与独立样本 95% 区间，非因果",
+      "x": 510,
+      "y": 0
+    },
+    {
+      "id": "intake",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT date(order_purchase_timestamp) AS ordered, count(*) AS orders FROM orders GROUP BY date(order_purchase_timestamp)",
+      "grain": "下单日全部订单，包含后续取消的订单",
+      "x": 250,
+      "y": -145,
+      "database_id": "commerce",
+      "resource_version": ""
+    },
+    {
+      "id": "demand",
+      "kind": "python",
+      "inputs": [
+        "intake"
+      ],
+      "code": "import pandas as pd\nimport numpy as np\nfrom sklearn.model_selection import TimeSeriesSplit\nfrom sklearn.metrics import mean_absolute_error\nfrom statsmodels.tsa.holtwinters import ExponentialSmoothing\ns=inputs['intake'].to_pandas()\n# Use only placement events, including subsequently cancelled orders.\ny=s.set_index(pd.to_datetime(s.ordered)).orders.sort_index().loc[params['start']:params['end']].asfreq('D')\nif y.isna().any(): raise ValueError('Missing dates: verify coverage before filling zeros')\nout=[]\nh=7\nfor train,test in TimeSeriesSplit(n_splits=8,test_size=h).split(y):\n    a,b=y.iloc[train],y.iloc[test]\n    naive=a.iloc[-h:].to_numpy()\n    f=ExponentialSmoothing(a.astype(float),seasonal='add',seasonal_periods=h,initialization_method='estimated').fit().forecast(h)\n    out.append((str(b.index[0].date()),int(b.sum()),float(np.sum(naive)),float(f.sum()),mean_absolute_error(b,naive),mean_absolute_error(b,f)))\nresult=pd.DataFrame(out,columns=['week','actual','seasonal_naive','ets','mae_naive','mae_ets'])",
+      "grain": "按下单日统计全部订单量，按周滚动回测，不依赖事后履约状态",
+      "x": 510,
+      "y": -145
+    },
+    {
+      "id": "items",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT order_id, seller_id, order_item_id FROM order_items",
+      "grain": "商品行，订单号与行号共同定位",
+      "x": 0,
+      "y": 340,
+      "database_id": "commerce",
+      "resource_version": ""
+    },
+    {
+      "id": "mix",
+      "kind": "sql",
+      "inputs": [
+        "items"
+      ],
+      "code": "SELECT order_id, count(*) AS lines, count(DISTINCT seller_id) AS sellers,\n count(*) - count(seller_id) AS unknown_sellers FROM items GROUP BY order_id",
+      "grain": "每单的商品行数、已知卖家数和缺失卖家的商品行数",
+      "x": 250,
+      "y": 395
+    },
+    {
+      "id": "exposure",
+      "kind": "sql",
+      "inputs": [
+        "shipping",
+        "mix"
+      ],
+      "code": "SELECT CASE WHEN m.order_id IS NULL OR m.unknown_sellers>0 THEN 'unknown'\n WHEN m.sellers=1 THEN 'single' ELSE 'multiple' END AS seller_scope,\n count(*) AS orders, sum(s.late) AS late_orders, sum(m.lines) AS item_rows,\n sum(m.lines*s.late) AS late_rows FROM shipping s LEFT JOIN mix m ON s.order_id=m.order_id\n WHERE s.late IS NOT NULL GROUP BY seller_scope ORDER BY seller_scope",
+      "grain": "日期可判订单，按卖家数比较订单与商品行加权的差异，不归责卖家",
+      "x": 510,
+      "y": 475
+    },
+    {
+      "id": "answers",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT order_id, review_id, review_answer_timestamp AS answered, review_score FROM order_reviews WHERE review_score IS NOT NULL",
+      "database_id": "feedback",
+      "resource_version": "",
+      "grain": "答卷明细，保留答卷时刻与一单多评",
+      "x": 0,
+      "y": 525
+    },
+    {
+      "id": "clocks",
+      "kind": "sql",
+      "inputs": [
+        "shipping",
+        "answers"
+      ],
+      "x": 250,
+      "y": 600,
+      "grain": "按原始时间戳和自然日交叉复核首次、末次答卷与全部评价行",
+      "code": "WITH ranked AS (\n SELECT s.order_id, s.late, a.review_score,\n CASE WHEN a.answered IS NULL THEN 'unknown'\n      WHEN CAST(a.answered AS DATE) < CAST(s.arrived AS DATE) THEN 'prior_day'\n      WHEN CAST(a.answered AS TIMESTAMP) < CAST(s.arrived AS TIMESTAMP) THEN 'same_day_before'\n      ELSE 'at_or_after' END AS timing,\n ROW_NUMBER() OVER (PARTITION BY s.order_id ORDER BY a.answered,a.review_id) AS first_rank,\n ROW_NUMBER() OVER (PARTITION BY s.order_id ORDER BY a.answered DESC,a.review_id DESC) AS last_rank\n FROM shipping s JOIN answers a ON s.order_id=a.order_id WHERE s.late IS NOT NULL\n)\nSELECT late,timing,COUNT(*) AS responses,\n COUNT(CASE WHEN review_score<=$bad THEN 1 END) AS poor,\n COUNT(CASE WHEN first_rank=1 THEN 1 END) AS first_orders,\n COUNT(CASE WHEN first_rank=1 AND review_score<=$bad THEN 1 END) AS first_poor,\n COUNT(CASE WHEN last_rank=1 THEN 1 END) AS last_orders,\n COUNT(CASE WHEN last_rank=1 AND review_score<=$bad THEN 1 END) AS last_poor\nFROM ranked GROUP BY late,timing ORDER BY late,timing"
+    }
+  ],
+  "params": {
+    "bad": 2,
+    "start": "2017-05-01",
+    "end": "2018-07-31"
+  }
+}

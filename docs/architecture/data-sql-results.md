@@ -186,7 +186,7 @@ ResourceRef、generation、查询指纹、原始观察时间和有界摘要，�
 耐久值，读取时返回 `durable_snapshot`；普通 Result 返回 `live_reexecution`。来源 generation 或指纹变化
 时读取必须 fail closed，不能静默改读旧 rows，也不能把快照当作 Result 的 fallback。
 
-`dataset_materialize` 接收已授权的普通 Result Artifact ID。它沿原 SQL Artifact 查回经校验的 SQL、绑定参数和来源版本，执行一次取数并保留实际值与类型。快照使用原 SQL 已批准的行数窗口。字段类型混杂或无法无损保存时，工具要求先在 SQL 中显式转换。捕获上限为 10 万行、128 列、100 万单元格、64 MiB 和 30 秒。
+`dataset_materialize` 接收已授权的普通 Result Artifact ID。它沿原 SQL Artifact 查回经校验的 SQL、绑定参数和来源版本，重新取数并保留实际值与类型。普通预览校验可能追加 LIMIT。已授权的只读开发或测试来源可在校验时指定 `for_dataset=true`，组合程序使用 `prepared=true`，按原 SELECT 范围分批保存。字段类型混杂或无法无损保存时，工具要求先在 SQL 中显式转换。捕获受 128 列、64 MiB 数据估算、64 MiB 存储和 30 秒预算约束。[计算与预览范围](analysis-flows.md#复核计算范围与粒度)。
 
 Snapshot v2 在 Data 的会话文件索引中记录数据集 ID、列类型、原 Result 和 SQL 引用、来源版本、观察时间、文件摘要、行数、字节数及存储引用。表数据在 Data 私有目录的 DuckDB 文件中，保存至会话删除。同一调用重试复用原快照。发布在文件关闭后由索引写事务登记并替换，启动时回收超过 24 小时的未登记快照文件和暂存导出。Data 私有 schema v6 一次迁移已准备的工作簿和表格文件索引，历史 Snapshot v1 可读。
 
@@ -235,7 +235,7 @@ dbfox query SOURCE --sql-file - --format arrow
 - Python、DuckDB 或其他程序直接使用相对路径。Pi 本机命令沿用当前用户权限及独立确认。DBFox 不向程序提供源库凭据，也不代装解释器或计算库。
 - `import` 仅在需要受管 SQL 复用时使用。声明一至四个输入 ID。服务从普通文件复制到私有暂存区，按内容摘要和输入版本发布会话内的 `main.data`。保留父数据授权检查，标记 `external_program_unverified`。文件摘要可以识别输入字节，无法证明外部代码如何执行。后续修改项目文件不会改写快照。
 
-交换文件上限为 64 MiB。导入沿用受管数据集的 128 列、10 万行、100 万单元格和 64 MiB 数据库文件预算。超限时拒绝导入，不截断后发布。这些限制不约束 Pi 自己在本机处理的普通文件。
+交换文件上限为 64 MiB。导入和画布 Python 输出沿用受管数据集的 128 列、64 MiB 解压后数据估算和 64 MiB 数据库文件预算。超限时拒绝导入，不截断后发布。这些限制不约束 Pi 自己在本机处理的普通文件。
 
 ### 既有离线算例
 

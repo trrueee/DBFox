@@ -12,6 +12,7 @@ import threading
 import time
 from typing import Any, TypeVar, overload
 
+import duckdb
 from pymysql.constants import ER
 from pymysql.cursors import SSCursor
 from pymysql.err import MySQLError
@@ -27,7 +28,7 @@ from .connection_primitives import (
 )
 from .contracts import DatabaseHandle, FileDatasetHandle, QuerySourceHandle
 from .dataset_limits import MAX_DATASET_BYTES
-from .workbook_query import WorkbookQueryError, open_workbook_query, validate_workbook_query
+from .workbook_query import WorkbookQueryError, binding_diagnostic, open_workbook_query, validate_workbook_query
 from .sql.dry_run_contracts import DryRunResult, classify_dry_run_error
 from .sql.bound_parameters import render_dbapi_sql
 from .sql.readonly_query import ReadonlyQueryError, parse_single_readonly_query
@@ -162,6 +163,9 @@ class DataConnectionBoundary:
                 with open_workbook_query(handle) as connection:
                     connection.execute("EXPLAIN " + sql)
                 return DryRunResult(ok=True)
+            except duckdb.BinderException as exc:
+                return DryRunResult(ok=False, blocked_reason="schema_error",
+                                    message=binding_diagnostic(handle, sql, exc))
             except WorkbookQueryError as exc:
                 return DryRunResult(ok=False, blocked_reason="syntax_error", message=str(exc))
             except Exception:

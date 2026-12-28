@@ -75,6 +75,23 @@ def test_automatic_recall_and_table_summary_only_project_active_versions(source)
     assert not recall(source, "扣费后金额与实际收款") and not table_memory(source)
 
 
+def test_candidate_survives_summary_paging_but_not_retirement(source):
+    from types import SimpleNamespace
+    tool = _data_tool(source.registry, "catalog_note")
+    links = import_module(tool.__class__.__module__.rsplit(".", 1)[0] + ".flow_links")
+    step = SimpleNamespace(kind="source", database_id=source.db, resource_version=source.refs[0].version,
+                           code="SELECT ref AS receipt, fee AS amount FROM incoming")
+    note(source, finding=dict(FINDING, grain_keys=["ref", "fee"], unit="BRL", time_basis="settlement"))
+    assert table_memory(source)[0]["time_basis"] == "settlement"
+    for i in range(6):
+        note(source, topic=f"other{i}")
+    assert len(table_memory(source)) == 5
+    candidate = ("hypothesis", ("receipt", "amount"))
+    assert candidate in links._project(tool.store, "ours", step, grain=True)
+    note(source, "retire", expected_revision=1)
+    assert candidate not in links._project(tool.store, "ours", step, grain=True)
+
+
 def test_authorized_sources_with_the_same_table_and_term_are_independent(source):
     from engine.runtime_composition import build_attempt_resource_resolver
     note(source)

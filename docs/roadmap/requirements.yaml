@@ -816,13 +816,13 @@ requirements:
     priority: required
     disposition: active
     baseline: partial
-    observation: "2026-12-28：DeepSeek 与前台 Pi 在同一数据准备画布执行公开零售分析。13 个节点完成，键与金额检查通过。浏览器联调验证 SQLite、Pandas 和可视化聚合，Electron 安装包未验收。正式 Dock 增加数据准备画布，完成跨店重复计数修复与公开零售数据月度复算。2026-12-27：补齐项目与对话搜索、首页资源入口、项目工作台渲染、回答复制、同连接多库、库内查表和快照核对草稿。浏览器核对文件与数据库标签、两库共同引用、精确回看、窄栏返回及保留草稿。未验收全部目标和授权链路。"
+    observation: "2026-12-28：Olist 14 节点独立复算完成，DeepSeek + Pi 在线续答已交付。对照发现日期截断误差，补充时间精度追踪、列定位和引用定位。本机 MySQL 只读实测 103,886 行支付金额核对一致。支持历史候选键重测、异常行、全量排序和区间图。DeepSeek 与前台 Pi 在同一数据准备画布执行公开零售分析。13 个节点完成，键与金额检查通过。浏览器联调验证 SQLite、Pandas 和可视化聚合，Electron 安装包未验收。正式 Dock 增加数据准备画布，完成跨店重复计数修复与公开零售数据月度复算。2026-12-27：补齐项目与对话搜索、首页资源入口、项目工作台渲染、回答复制、同连接多库、库内查表和快照核对草稿。浏览器核对文件与数据库标签、两库共同引用、精确回看、窄栏返回及保留草稿。未验收全部目标和授权链路。"
     source: [{section: "22", start: 405, end: 409}, {section: "25", start: 434, end: 454}, {section: "32", start: 565, end: 565}, {section: "37", start: 653, end: 653}, {section: "conclusion", start: 665, end: 665}]
     implementation_refs: ["engine/api/workbench.py","desktop/src/stores/workspaceStore.ts","desktop/src/features/workspace/SmartQueryHome.tsx","desktop/src/features/dock/coreDockViews.tsx","dlcs/dbfox_data/frontend/index.js","desktop/src/features/generatedUi/GeneratedSurface.tsx","docs/architecture/frontend.md"]
     acceptance:
       - id: WS-001-A1
         criterion: "项目/任务/数据库/文件/飞书按阶段接入，中央智能回答、进度与证据可打开右侧 SQL、数据表、图、脚本、文档、执行和浏览器目标。"
-        evidence_refs: ["docs/quality/shared-preparation.md","docs/quality/analysis-flows-20261228.md","verification/tests/bench/test_analysis_flow.py","docs/quality/workbench-flow-20261227.md","desktop/src/features/appShell/__tests__/dlcVisualConformance.test.tsx","desktop/src/features/dock/__tests__/dockViewComposition.test.tsx","desktop/src/features/appShell/__tests__/useAppCommands.test.tsx","desktop/src/features/conversation/workspace/__tests__/AgentTimeline.test.tsx"]
+        evidence_refs: ["docs/quality/fulfillment-analysis.md","docs/quality/shared-preparation.md","docs/quality/analysis-flows-20261228.md","verification/tests/bench/test_analysis_flow.py","docs/quality/workbench-flow-20261227.md","desktop/src/features/appShell/__tests__/dlcVisualConformance.test.tsx","desktop/src/features/dock/__tests__/dockViewComposition.test.tsx","desktop/src/features/appShell/__tests__/useAppCommands.test.tsx","desktop/src/features/conversation/workspace/__tests__/AgentTimeline.test.tsx"]
   - id: WS-002
     title: "复用 WorkbenchReference / Dock Target 作为资源打开合同"
     task: WS-01

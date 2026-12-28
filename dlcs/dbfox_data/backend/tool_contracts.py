@@ -340,7 +340,12 @@ class KeyProfile(ToolInputModel):
 
 
 class SqlValidateInput(DatabaseTargetInput):
-    prepared: bool = Field(default=False, strict=True, description="Validate the program bound by dataset_compose.")
+    for_dataset: bool = Field(default=False, strict=True, description=(
+        "Preserve the SELECT's own scope for dataset_materialize on read-only dev/test sources. "
+        "Live results still show a bounded sample. Over-budget captures fail without publishing partial data."))
+    prepared: bool = Field(default=False, strict=True, description=(
+        "Validate a dataset_compose program by database_id. Omit sql and profile. "
+        "To revise the program, compose again with the original input IDs."))
     sql: str | None = Field(
         default=None,
         min_length=1,

@@ -388,10 +388,14 @@ class ToolDispatcher:
                         sources, _ = ArtifactRepository(
                             db, resource_discovery=self.resource_discovery,
                         ).observed_public_sources(run_id)
-                        if set(command_input.cited_artifact_ids).difference(artifact.id for artifact in sources):
+                        available = {artifact.id for artifact in sources}
+                        missing = command_input.unavailable_citations(available)
+                        if missing:
                             raise ToolInputError(
-                                "An answer source is unavailable. Use only public Artifact IDs "
-                                "from successful observations in this Run."
+                                "Unavailable citations (1-based part/position): " + ", ".join(missing)
+                                + ". Recheck these claims against fresh observations in this Run. "
+                                "Earlier runs and project notes are leads only. Resubmit supported claims "
+                                "with their corresponding current public Artifact IDs."
                             )
                     command_result = registered_function.handle(
                         command_input,

@@ -111,5 +111,7 @@ def data_flow(harness, host, lease, run_id, turn_id, tools, args):
         raise ValueError("Node unavailable")
     if "output" not in result:
         return {"node": result}
-    page = call("flows.preview", {**result["output"], "offset": args.get("offset", 0)})
+    page = call("flows.preview", {**result["output"], "offset": args.get("offset", 0),
+                                  "sort_by": args.get("sort_by"), "descending": args.get("descending", False),
+                                  "fields": args.get("fields", []), "subset": args.get("subset", "all")})
     return {"node": result, **page}

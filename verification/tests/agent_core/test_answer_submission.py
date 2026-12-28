@@ -43,6 +43,15 @@ def test_submission_rejects_invalid_or_authority_bearing_input(value):
         AnswerSubmission.model_validate(value)
 
 
+def test_missing_reference_diagnostics_preserve_fragment_and_citation_order():
+    answer = AnswerSubmission.model_validate({"parts": [
+        {"text": "First claim.", "citations": ["artifact_current", "artifact_old"]},
+        {"text": "Second claim.", "citations": ["artifact_old", "artifact_current"]},
+    ]})
+    assert answer.unavailable_citations({"artifact_current"}) == ["1/2", "2/1"]
+    assert answer.unavailable_citations(answer.cited_artifact_ids) == []
+
+
 @pytest.mark.parametrize("termination", list(TurnTermination))
 def test_submission_cannot_promote_a_failed_or_pending_provider_turn(termination):
     answer = AnswerSubmission.model_validate({"parts": [{"text": "Explanation."}]})
@@ -51,3 +60,13 @@ def test_submission_cannot_promote_a_failed_or_pending_provider_turn(termination
     pending = result.model_copy(update={"tool_calls": [ModelToolCall(id="pending", name="work", arguments={})]})
     assert not pending.has_completed_answer_candidate
     assert not result.messages  # No invented native assistant message.
+
+
+@pytest.mark.parametrize("block", ["{{artifact:artifact_one}}", "```dbfox-ui\n{}\n<div>Test</div>\n```"])
+def test_citation_cannot_break_trailing_block(block):
+    from engine.agent.artifact_embed import has_invalid_artifact_embed_syntax
+    text = "Finding.\n\n" + block
+    answer = AnswerSubmission.model_validate({"parts": [{"text": text, "citations": ["artifact_one"]}]})
+    assert answer.text == text + "\n{{cite:artifact_one}}"
+    assert not has_invalid_artifact_embed_syntax(answer.text)
+    assert answer.citation_claims == [text]

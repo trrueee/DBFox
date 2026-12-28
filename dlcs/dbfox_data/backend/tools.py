@@ -30,9 +30,11 @@ from .artifact_contracts import (
     SQL_ARTIFACT_TYPE,
 )
 from .connection import DataConnectionBoundary
+from .contracts import ComputeBundleSource, FileDatasetHandle
 from .database_selection import select_database
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .sql.dialect_context import canonical_sql_dialect
+from .sql.guardrail import projection_star_locations
 from .key_profile import profile_sql
 from .dataset_compute import bound_program
 from .query_identity import query_fingerprint
@@ -59,7 +61,8 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         "Validate one read-only query against the selected database dialect, "
         "safety rules, and an EXPLAIN dry-run. A successful call creates an "
         "immutable SQL Artifact for later execution. Supply sql OR profile OR prepared=true for dataset_compose. A profile measures "
-        "nulls, distinct keys and duplicates. Add top_k to see frequent tuples and coverage. "
+        "nulls, distinct keys and duplicates. For full snapshots use for_dataset=true before execution, "
+        "then dataset_materialize. Otherwise SQL preview may insert LIMIT 1000. Add top_k to see frequent tuples and coverage. "
         "With two keys in one database, check unmatched rows and join fanout before combining tables."
     )
     input_model = SqlValidateInput
@@ -85,10 +88,13 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         tool_input: SqlValidateInput,
         context: ExtensionToolRunContext,
     ) -> ToolOutcome[SqlValidateOutput]:
-        return self.validate(tool_input, context, streaming=False)
+        return self.validate(tool_input, context, streaming=tool_input.for_dataset or tool_input.prepared)
 
     def validate(self, tool_input, context, *, streaming, parameters=None):
         resource_ref, handle = select_database(context, tool_input.database_id)
+        if (tool_input.for_dataset or tool_input.prepared) and (
+                not handle.is_read_only or handle.environment not in {"dev", "test"}):
+            raise ToolInputError("Dataset reads require an authorized read-only dev/test source.")
         dialect = canonical_sql_dialect(handle.dialect)
         scope = DatabaseSafetyScope(
             resource_id=handle.id,
@@ -137,6 +143,14 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
         safe_sql = str(decision.safe_sql or "")
         if expected and decision.can_execute and sha256(safe_sql.encode()).hexdigest() != expected:
             raise ToolInputError("Validated SQL differs from the bound program.")
+        messages = list(decision.messages)
+        if "select_star" in decision.blocked_reasons:
+            program = (handle.compute_program if isinstance(handle, FileDatasetHandle)
+                       and isinstance(handle.source, ComputeBundleSource) else sql)
+            if program:
+                locations = projection_star_locations(program, dialect)
+                if locations:
+                    messages.append("请逐处显式列出投影列（行:列）" + "、".join(locations) + "。保留 COUNT(*)。")
         output = SqlValidateOutput(
             can_execute=decision.can_execute,
             requires_confirmation=decision.requires_confirmation,
@@ -144,7 +158,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
             original_sql=decision.original_sql,
             risk_level=decision.risk_level,
             blocked_reasons=list(decision.blocked_reasons),
-            messages=list(decision.messages),
+            messages=messages,
             execution_safety_decision=decision_payload,
         )
         fingerprint = query_fingerprint(
@@ -188,6 +202,7 @@ class SqlValidateTool(BaseTool[SqlValidateInput, SqlValidateOutput]):
                 "queryFingerprint": fingerprint,
                 "parameters": dict(parameters or {}),
                 **profile_binding,
+                **({"unwindowed": True} if streaming else {}),
                 **({"source": handle.source.model_dump(mode="json")} if handle.dialect == "duckdb" else {}),
             },
             resource_refs=(resource_ref,),

@@ -6,10 +6,12 @@ by Terminalizer; the durable Markdown/Evidence and frontend contracts are unchan
 
 from __future__ import annotations
 
+import re
 from typing import Annotated
 
 from pydantic import Field, model_validator
 
+from engine.agent.artifact_embed import ARTIFACT_EMBED_PATTERN
 from engine.tools.runtime.base import ToolInputModel
 
 
@@ -26,6 +28,15 @@ class AnswerPart(ToolInputModel):
             "Not Evidence IDs, filenames, paths or permissions."
         ),
     )
+
+    def render(self) -> str:
+        if not self.citations:
+            return self.text
+        # Generated citation markup must not invalidate a standalone embed or
+        # turn a closing Markdown fence into code. Preserve the original claim.
+        line = self.text.rsplit("\n", 1)[-1].strip()
+        block = ARTIFACT_EMBED_PATTERN.fullmatch(line) or re.fullmatch(r"`{3,}|~{3,}", line)
+        return self.text + ("\n" if block else "") + "".join("{{cite:" + uid + "}}" for uid in self.citations)
 
     @model_validator(mode="after")
     def validate_references(self) -> AnswerPart:
@@ -61,14 +72,16 @@ class AnswerSubmission(ToolInputModel):
 
     @property
     def text(self) -> str:
-        return "".join(
-            part.text + "".join("{{cite:" + artifact_id + "}}" for artifact_id in part.citations)
-            for part in self.parts
-        )
+        return "".join(part.render() for part in self.parts)
 
     @property
     def cited_artifact_ids(self) -> set[str]:
         return {artifact_id for part in self.parts for artifact_id in part.citations}
+
+    def unavailable_citations(self, available: set[str]) -> list[str]:
+        """Locate stale references without disclosing any inaccessible artifact metadata."""
+        return [f"{i}/{j}" for i, part in enumerate(self.parts, 1)
+                for j, uid in enumerate(part.citations, 1) if uid not in available]
 
     @property
     def citation_claims(self) -> list[str]:

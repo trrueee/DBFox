@@ -38,3 +38,23 @@ it("renders and updates Vega marks in place and reports the selected datum", asy
   fireEvent.click(bar()!);
   expect(pick).toHaveBeenCalledWith(expect.objectContaining({ k: "A", n: 5 }));
 }, 20000);
+
+it("plots supplied uncertainty on the estimate scale and rejects reversed bounds on refresh", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+  const spec = JSON.stringify({mark:"line", interval:{lower:"lo",upper:"hi",label:"90% 预测区间"},
+    encoding:{x:{field:"month",type:"ordinal",sort:null},y:{field:"qty",type:"quantitative",title:"需求量"}}});
+  const chart = (hi: number) => <Chart spec={spec} label="库存"
+    data={[{month:"B",qty:15,lo:10,hi},{month:"A",qty:20,lo:15,hi:25}]} />;
+  const view = render(chart(20));
+  await waitFor(() => expect(view.getByText("90% 预测区间")).toBeTruthy(), {timeout:5000});
+  expect(view.container.querySelector(".mark-area.role-mark path")).toBeTruthy();
+  expect(view.container.querySelector(".mark-line.role-mark path")).toBeTruthy();
+  const labels = Array.from(view.container.querySelectorAll(".role-axis-label text"), t => t.textContent);
+  expect(labels.filter(s => s === "A" || s === "B")).toEqual(["B", "A"]);
+  view.rerender(chart(9));
+  await waitFor(() => expect(view.getByRole("status").textContent).toContain("上下界"));
+  view.rerender(chart(20));
+  await waitFor(() => expect(view.getByText("90% 预测区间")).toBeTruthy());
+});

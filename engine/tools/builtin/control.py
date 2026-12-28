@@ -138,7 +138,8 @@ class SubmitAnswerCommand(ControlCommand[AnswerSubmission, AcknowledgementOutput
     name = "submit_answer"
     description = (
         "Submit the complete final answer as Markdown fragments with structured citations. "
-        "Put exact observed Artifact IDs in each part's citations; do not write citation markup. "
+        "Cite only public Artifact IDs observed in this run. Recheck prior claims before citing them. "
+        "Put IDs in each part's citations; do not write citation markup. "
         "Parts are concatenated verbatim, so include needed newlines. Call this function alone, "
         "after all work and plan updates. Runtime validates sources and completion; submission "
         "is not proof of task success. Ordinary answers without sources may use assistant text."

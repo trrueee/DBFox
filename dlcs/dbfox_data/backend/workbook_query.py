@@ -1,13 +1,14 @@
 """Restrictions specific to an immutable, single-table workbook query source."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from threading import Timer
 
 import duckdb
 from sqlglot import exp
 
-from .contracts import FileDatasetHandle
+from .contracts import ComputeBundleSource, FileDatasetHandle
 from .sql.readonly_query import parse_single_readonly_query
 from .sql.result_limits import QUERY_TIMEOUT_MS
 from .store import DataStateStore
@@ -15,6 +16,10 @@ from .store import DataStateStore
 _FUNCTIONS = frozenset({
     "SUM", "COUNT", "MAX", "MIN", "AVG", "COALESCE", "NULLIF", "CAST", "ROUND", "ABS",
     "UPPER", "LOWER", "TRIM", "DATE_TRUNC", "TIMESTAMP_TRUNC", "STRFTIME", "EXTRACT",
+    # SQLGlot canonical names for built-in temporal, statistical and window operations.
+    "TIME_TO_STR", "DATE_PART", "DATEDIFF", "SUBSTRING",
+    "PERCENTILE_CONT", "PERCENTILE_DISC", "MEDIAN", "STDDEV_SAMP", "STDDEV_POP",
+    "VARIANCE", "VARIANCE_POP", "CORR", "SQRT", "LAG", "LEAD", "PERCENT_RANK", "NTILE",
     "YEAR", "MONTH", "DAY", "ROW_NUMBER", "RANK", "DENSE_RANK", "IF", "CASE",
     "AND", "OR", "NOT",
     "REGEXP_EXTRACT", "REGEXP_REPLACE", "LIKE", "ILIKE",
@@ -50,10 +55,38 @@ def validate_workbook_query(sql: str) -> None:
                                          "Supported functions: " + ", ".join(sorted(_FUNCTIONS)))
 
 
+def binding_diagnostic(handle: FileDatasetHandle, sql: str, error: duckdb.BinderException) -> str:
+    """Map DuckDB's structured error back to the author's SELECT, never the storage CTEs."""
+    generic = "Workbook query is unsupported or references unavailable data."
+    try:
+        # The Python driver prefixes the JSON with the exception category.
+        raw = str(error)
+        detail = json.loads(raw[raw.index("{"):])
+        if not isinstance(detail, dict) or detail.get("error_subtype") != "COLUMN_NOT_FOUND":
+            return generic
+        bundle = isinstance(handle.source, ComputeBundleSource)
+        program = handle.compute_program if bundle else sql
+        if not program:
+            return generic
+        query = parse_single_readonly_query(program, "duckdb")
+        positions = sorted({(c.this.meta["line"], c.this.meta["col"]) for c in query.find_all(exp.Column)
+                            if c.name == detail.get("name") and "line" in c.this.meta and "col" in c.this.meta})
+        if not positions:
+            return generic
+        # Do not publish driver text, SQL fragments, raw identifiers or literal values.
+        points = "、".join(f"{line}:{col}" for line, col in positions[:8])
+        hint = "请按各输入别名使用原始列名，修改后重新绑定。" if bundle else "请核对数据集列名。"
+        return f"找不到列。请检查 SQL 中同名引用的结束位置（行:列）{points}。{hint}"
+    except (ValueError, RecursionError):
+        return generic
+
+
 def open_workbook_query(handle: FileDatasetHandle):
     DataStateStore.check_file_dataset(handle)
     return duckdb.connect(str(handle.path), read_only=True, config={
         **MANAGED_DUCKDB_CONFIG, "enable_external_access": False, "lock_configuration": True,
+        # DuckDB requires identical configuration for concurrent preview and EXPLAIN.
+        "errors_as_json": True,
     })
 
 

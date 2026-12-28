@@ -7,7 +7,7 @@ import shutil
 import sys
 
 CLIENT = Path(__file__).resolve().parent / "compute"
-PACKAGES = {"duckdb", "pyarrow", "numpy", "polars", "pandas", "scipy", "openpyxl", "matplotlib", "scikit-learn"}
+PACKAGES = {"duckdb", "pyarrow", "numpy", "polars", "pandas", "scipy", "openpyxl", "matplotlib", "scikit-learn", "statsmodels"}
 
 
 def compute_root():

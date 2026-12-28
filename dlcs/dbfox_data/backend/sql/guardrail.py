@@ -12,6 +12,7 @@ from .parser import normalize_dialect as _sqlglot_dialect, parse_sql
 from .readonly_query import (
     READONLY_FORBIDDEN_TYPES,
     is_readonly_query,
+    parse_single_readonly_query,
     readonly_side_effect_functions,
 )
 from .result_limits import MAX_ROWS
@@ -143,6 +144,19 @@ def _projection_has_star(projection: exp.Expression) -> bool:
     if isinstance(inner, exp.Column) and isinstance(inner.this, exp.Star):
         return True
     return False
+
+
+def projection_star_locations(sql: str, dialect: str) -> list[str]:
+    """Locate every blocked projection in the original program, including CTEs."""
+    tree = parse_single_readonly_query(sql, dialect)
+    positions = []
+    for select in tree.find_all(exp.Select):
+        for projection in select.expressions:
+            if _projection_has_star(projection):
+                star = projection.find(exp.Star)
+                if star is not None and "line" in star.meta and "col" in star.meta:
+                    positions.append((star.meta["line"], star.meta["col"]))
+    return [f"{line}:{col}" for line, col in sorted(positions)]
 
 
 def _outer_limit_value(limit: exp.Expression | None) -> int | None:

@@ -17,7 +17,7 @@ Method = Literal["commerce-analysis", "commerce-modeling", "commerce-review",
 _ROOT = Path(__file__).resolve().parent / "commerce"
 _DIGESTS = {
     "semantics.json": "619e4e5afab95da1f2997b5f57b6bef3805df9939d3229196f4be6c3169a2a0f",
-    "skills/commerce-analysis/SKILL.md": "fd2f932db2cf75e1e4cc216675987a6823b42696efc4e3907b925165f337a6aa",
+    "skills/commerce-analysis/SKILL.md": "02012d11b259c4fda250e1acbdd2f3e0d2ce46911ab85b786755fb3d67dcbd2f",
     "skills/commerce-modeling/SKILL.md": "3d15551341cecfd7006c0db34b4f07f19bce58291b9ebc8ec861065825b8175f",
     "skills/commerce-review/SKILL.md": "5c82ad8799f62f9ca952d491914b763a0e97198ea8dcf7b3e5795a9c721eee43",
     "skills/commerce-diagnostics/SKILL.md": "bcf1b353ef4e6cb90c1d17fd0115461e54a78e194ccc591ddc7a0b824c688828",

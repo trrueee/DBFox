@@ -546,15 +546,15 @@ def rank_with_aliases(db, database_id, query, rows, limit, alias_score, *, disti
         ranked = list(winners.values())
     return ranked[:limit]
 
-def active_reviews(db, database_id, version, revision, table_id, term=None):
+def active_reviews(db, database_id, version, revision, table_id, term=None, *, limit=5):
     """Only terms still shared for this exact inventory may participate in discovery."""
     return db.execute(f"""
         SELECT c.* FROM catalog_claims_v1 c WHERE {_MATCH} AND status='confirmed'
         AND (? IS NULL OR c.term=?)
         AND EXISTS(SELECT 1 FROM catalog_terms_v1 a WHERE a.table_id=c.table_id
             AND a.seq=c.seq AND a.expires>?)
-        ORDER BY c.seq DESC LIMIT 5
-    """, (database_id, version, revision, table_id, term, _fold(term) if term else None, _today())).fetchall()
+        ORDER BY c.seq DESC LIMIT ?
+    """, (database_id, version, revision, table_id, term, _fold(term) if term else None, _today(), limit)).fetchall()
 
 
 def reviewed_keys(db, database_id, version, revision, table_id):

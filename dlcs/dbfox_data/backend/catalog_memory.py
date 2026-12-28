@@ -11,30 +11,42 @@ from .resource_kind import DATABASE_RESOURCE_KIND
 from .store import current_catalog_revision
 
 
-def table_memory(store, handle, revision, table_id):
+def table_memory(store, handle, revision, table_id, *, keys_only=False):
     target = _Scope(database_id=handle.id, resource_version=handle.scope_version,
                     catalog_revision=revision, table_id=table_id)
     with store._connect() as db:
         db.execute("BEGIN")
         scope = _scope(db, target, handle.project_id)
         items = []
-        for row in active_reviews(db, *scope):
+        # A presentation window must not silently retire an older candidate.
+        limit = -1 if keys_only else 5
+        for row in active_reviews(db, *scope, limit=limit):
             definition = json.loads(row["body"])
+            if keys_only:
+                items.append(dict(kind="confirmed", grain_keys=definition["keys"]))
+                continue
             items.append(dict(kind="confirmed", topic=row["term"], revision=row["revision"],
                               statement=definition["meaning"], applies_to=definition["applies_when"],
-                              basis=definition["source_id"], recorded_at=row["recorded_at"]))
+                              basis=definition["source_id"], recorded_at=row["recorded_at"],
+                              grain_keys=definition["keys"], grain=definition["grain"],
+                              unit=definition["unit"], time_basis=definition["time_basis"]))
         rows = db.execute("""
             SELECT * FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
                AND catalog_revision=? AND table_id=?
                AND EXISTS(SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
                AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
-             ORDER BY seq DESC LIMIT 5
-        """, (*scope, _today()))
+               AND (?=0 OR json_array_length(n.body,'$.grain_keys')>0)
+             ORDER BY seq DESC LIMIT ?
+        """, (*scope, _today(), keys_only, limit))
         for row in rows:
             finding = json.loads(row["body"])
+            if keys_only:
+                items.append(dict(kind=finding["kind"], grain_keys=finding["grain_keys"]))
+                continue
             items.append(dict(kind=finding["kind"], topic=row["topic"], revision=row["revision"],
                               statement=finding["statement"], applies_to=row["applies"],
-                              basis=finding["basis"], recorded_at=row["recorded_at"]))
+                              basis=finding["basis"], recorded_at=row["recorded_at"],
+                              **{k: finding[k] for k in ("grain_keys", "grain", "unit", "time_basis") if k in finding}))
         return items
 
 

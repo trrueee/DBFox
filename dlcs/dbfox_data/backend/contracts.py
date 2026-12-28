@@ -146,6 +146,7 @@ class TabularFileSource(BaseModel):
 class ResultDatasetSource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    unwindowed: bool = Field(default=False, exclude_if=lambda value: not value)
     result_artifact_id: str
     sql_artifact_id: str
     query_fingerprint: str
