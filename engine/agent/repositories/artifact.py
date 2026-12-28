@@ -551,10 +551,14 @@ class ArtifactRepository:
         # decides whether an explicit dependency can contribute any refs.
         return tuple(prepared)
 
-    def list_for_run(self, run_id: str) -> list[Artifact]:
+    def list_for_run(self, run_id: str, *, invocation_id: str | None = None) -> list[Artifact]:
+        query = select(AgentArtifactRecord).where(AgentArtifactRecord.run_id == run_id)
+        if invocation_id is not None:
+            # A shared Pi run may already contain large unrelated result payloads.
+            query = query.where(func.json_extract(
+                AgentArtifactRecord.provenance_json, "$.tool_invocation_id") == invocation_id)
         rows = self.session.execute(
-            select(AgentArtifactRecord).where(AgentArtifactRecord.run_id == run_id)
-            .order_by(AgentArtifactRecord.sequence, AgentArtifactRecord.created_at)
+            query.order_by(AgentArtifactRecord.sequence, AgentArtifactRecord.created_at)
         ).scalars()
         return [self._domain(row) for row in rows]
 

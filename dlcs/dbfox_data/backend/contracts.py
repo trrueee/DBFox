@@ -227,6 +227,21 @@ class PythonExchangeSource(BaseModel):
         return sha256(payload.encode()).hexdigest()
 
 
+class FlowPythonSource(BaseModel):
+    """Local execution receipt. The operator remains responsible for program semantics."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=1, max_length=4)
+    verification: Literal["local_python"] = "local_python"
+    program_sha256: str
+    parameters_sha256: str
+    parquet_sha256: str
+    environment: str
+
+    def output_version(self, project_id: str, session_id: str) -> str:
+        payload = json_dumps([project_id, session_id, self.model_dump(mode="json")], canonical=True)
+        return sha256(payload.encode()).hexdigest()
+
+
 class ParquetExchangeSource(BaseModel):
     """Explicitly imported bytes. Parentage is declared, not proof of program execution."""
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -241,7 +256,7 @@ class ParquetExchangeSource(BaseModel):
         return sha256(payload.encode()).hexdigest()
 
 
-ManagedDatasetSource = ParquetExchangeSource | ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource | PythonExchangeSource
+ManagedDatasetSource = FlowPythonSource | ParquetExchangeSource | ComputeResultSource | ResultDatasetSource | ReconciledDatasetSource | ComputeBundleSource | PythonExchangeSource
 FileDatasetSource = WorkbookSource | TabularFileSource | ManagedDatasetSource
 
 
@@ -277,7 +292,7 @@ class FileDatasetHandle(BaseModel):
                  "is_nullable": True, "is_primary_key": False,
                  "comment": (
                      "去重汇总字段" if isinstance(self.source, ReconciledDatasetSource)
-                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource, ParquetExchangeSource))
+                     else "多源计算字段" if isinstance(self.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource, FlowPythonSource, ParquetExchangeSource))
                      else "已物化查询字段" if isinstance(self.source, ResultDatasetSource)
                      else f"来源字段 {column.source_column}" if column.source_column else "原表区块上下文，单元格来源见工作簿配方"
                  )}

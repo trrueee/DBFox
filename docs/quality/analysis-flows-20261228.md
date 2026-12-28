@@ -36,7 +36,9 @@
 
 当前安装的 DuckDB 1.5.6、SQLGlot 30.25.0、PyArrow 25.0.1、XYFlow 12.11.2、CodeMirror View 6.43.8 和 TanStack Query 5.101.4 均来自已有依赖。未修改依赖锁或引入新服务。
 
-## 可复查范围
+## 首次交付的可复查范围
+
+后续 Python 本机执行与 DeepSeek 验收见[数据准备协同验证](shared-preparation.md)。以下记录保留首次验收当时的范围。
 
 - [流程集成](../../verification/tests/bench/test_analysis_flow.py)和 [Pi 输入绑定](../../verification/tests/system/test_workbook_analysis.py) 的 test_compose_windows 使用实际 Data 工具，覆盖复合键、复算、历史、失败阻断、环路、Python 回导与程序摘要变化、单输入和连续参数切换。前端串行运行 ProjectResourceSidebar、ConversationCenter、dockViewComposition 三组测试。测试使用可写的临时目录，以免本机默认临时目录导致 SQLite 建表失败。
 - 未验证安装包。Electron 进程在宿主启动前退出，单独查询版本同样返回 0x80000003。未调用 DeepSeek，未验证模型自主完成整条任务。Python 回导检查的是输入与代码摘要、数据类型和结果包，不证明程序实际执行。

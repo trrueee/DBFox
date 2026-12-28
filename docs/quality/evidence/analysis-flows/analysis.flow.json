@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "flow": "analysis",
+  "params": {},
+  "nodes": [
+    {
+      "id": "src_ledger",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 0,
+      "database_id": "control",
+      "resource_version": "",
+      "grain": "控制账：每月一行，expected 为千分之一英镑",
+      "code": "SELECT period, expected FROM ledger ORDER BY period"
+    },
+    {
+      "id": "src_monthly_metrics",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 140,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "月度指标：一个月一行；源端预聚合，区分商品、服务、发票取消、零价/负价及大额反向冲销",
+      "code": "WITH base AS (SELECT l.invoice_id, l.sku, l.units, l.price_mills, l.issued_day, i.market, i.cancelled, i.known_buyer, CASE WHEN l.sku GLOB '[0-9][0-9][0-9][0-9][0-9]*' THEN 1 ELSE 0 END AS is_product, l.units * l.price_mills AS mills FROM line_items l JOIN invoices i ON l.invoice_id = i.invoice_id), big AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills FROM base WHERE ABS(mills) >= 50000000 AND units <> 0), rev_pairs AS (SELECT DISTINCT a.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0 UNION SELECT DISTINCT b.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0), flagged AS (SELECT b.invoice_id, b.sku, b.units, b.price_mills, b.issued_day, b.market, b.cancelled, b.known_buyer, b.is_product, b.mills, CASE WHEN b.invoice_id IN (SELECT invoice_id FROM rev_pairs) THEN 1 ELSE 0 END AS is_large_reversal FROM base b) SELECT substr(issued_day, 1, 7) AS period, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS product_gross_mills, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 1 THEN mills ELSE 0 END) AS product_reversal_gross_mills, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 0 THEN mills ELSE 0 END) AS service_gross_mills, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 THEN mills ELSE 0 END) AS total_gross_mills, SUM(CASE WHEN cancelled = 1 THEN mills ELSE 0 END) AS cancellations_mills, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills < 0 THEN mills ELSE 0 END) AS negative_price_adjustments_mills, SUM(mills) AS net_ledger_mills, COUNT(DISTINCT CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 THEN invoice_id END) AS gross_invoices, COUNT(DISTINCT CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 THEN invoice_id END) AS product_invoices FROM flagged GROUP BY 1 ORDER BY 1"
+    },
+    {
+      "id": "src_dec_window",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 280,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "12月1-9日同窗口同比：一年一行，剔除大额反向冲销对",
+      "code": "WITH base AS (SELECT l.invoice_id, l.sku, l.units, l.price_mills, l.issued_day, i.market, i.cancelled, i.known_buyer, CASE WHEN l.sku GLOB '[0-9][0-9][0-9][0-9][0-9]*' THEN 1 ELSE 0 END AS is_product, l.units * l.price_mills AS mills FROM line_items l JOIN invoices i ON l.invoice_id = i.invoice_id), big AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills FROM base WHERE ABS(mills) >= 50000000 AND units <> 0), rev_pairs AS (SELECT DISTINCT a.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0 UNION SELECT DISTINCT b.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0), flagged AS (SELECT b.invoice_id, b.sku, b.units, b.price_mills, b.issued_day, b.market, b.cancelled, b.known_buyer, b.is_product, b.mills, CASE WHEN b.invoice_id IN (SELECT invoice_id FROM rev_pairs) THEN 1 ELSE 0 END AS is_large_reversal FROM base b) SELECT substr(issued_day, 1, 4) AS year, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS product_gross_ex_reversal_mills, SUM(CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS total_gross_ex_reversal_mills, SUM(CASE WHEN is_large_reversal = 0 THEN mills ELSE 0 END) AS net_ex_reversal_mills, SUM(mills) AS net_all_mills, COUNT(DISTINCT CASE WHEN cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN invoice_id END) AS invoices_ex_reversal FROM flagged WHERE (issued_day BETWEEN '2010-12-01' AND '2010-12-09') OR (issued_day BETWEEN '2011-12-01' AND '2011-12-09') GROUP BY 1 ORDER BY 1"
+    },
+    {
+      "id": "src_market_scorecard",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 420,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "市场记分卡：一个市场一行；商品销售额口径，剔除大额冲销；top1/top5 为近期窗口内按发票金额排名的前1/5张发票占近期销售额，cancel_pct 为取消发票金额/近期销售额（因此通常为负）",
+      "code": "WITH base AS (SELECT l.invoice_id, l.sku, l.units, l.price_mills, l.issued_day, i.market, i.cancelled, i.known_buyer, CASE WHEN l.sku GLOB '[0-9][0-9][0-9][0-9][0-9]*' THEN 1 ELSE 0 END AS is_product, l.units * l.price_mills AS mills FROM line_items l JOIN invoices i ON l.invoice_id = i.invoice_id), big AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills FROM base WHERE ABS(mills) >= 50000000 AND units <> 0), rev_pairs AS (SELECT DISTINCT a.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0 UNION SELECT DISTINCT b.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0), flagged AS (SELECT b.invoice_id, b.sku, b.units, b.price_mills, b.issued_day, b.market, b.cancelled, b.known_buyer, b.is_product, b.mills, CASE WHEN b.invoice_id IN (SELECT invoice_id FROM rev_pairs) THEN 1 ELSE 0 END AS is_large_reversal FROM base b), inv_rev AS (SELECT market, invoice_id, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS rev FROM flagged GROUP BY market, invoice_id), ranked AS (SELECT market, invoice_id, rev, ROW_NUMBER() OVER (PARTITION BY market ORDER BY rev DESC) AS rn FROM inv_rev WHERE rev > 0), conc AS (SELECT market, SUM(CASE WHEN rn = 1 THEN rev ELSE 0 END) AS top1_rev, SUM(CASE WHEN rn <= 5 THEN rev ELSE 0 END) AS top5_rev FROM ranked GROUP BY market), agg AS (SELECT market, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-06' AND '2011-08' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS base_mills, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS recent_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS sep_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-10' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS oct_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS nov_mills, SUM(CASE WHEN issued_day BETWEEN '2011-12-01' AND '2011-12-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS dec11_mills, SUM(CASE WHEN issued_day BETWEEN '2010-12-01' AND '2010-12-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS dec10_mills, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN units ELSE 0 END) AS units_recent, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-06' AND '2011-08' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN units ELSE 0 END) AS units_base, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 1 AND is_product = 1 THEN mills ELSE 0 END) AS cancel_recent, COUNT(DISTINCT CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN invoice_id END) AS inv_recent, COUNT(DISTINCT CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_product = 1 AND is_large_reversal = 0 THEN sku END) AS skus_recent FROM flagged GROUP BY market) SELECT a.market, a.base_mills, a.recent_mills, a.recent_mills - a.base_mills AS delta_mills, ROUND((a.recent_mills - a.base_mills) * 100.0 / NULLIF(a.base_mills, 0), 1) AS growth_pct, a.sep_mills, a.oct_mills, a.nov_mills, a.dec11_mills, a.dec10_mills, ROUND((a.dec11_mills - a.dec10_mills) * 100.0 / NULLIF(a.dec10_mills, 0), 1) AS dec_yoy_pct, a.units_base, a.units_recent, ROUND(a.recent_mills * 1.0 / NULLIF(a.units_recent, 0), 1) AS price_recent_mills, ROUND(a.base_mills * 1.0 / NULLIF(a.units_base, 0), 1) AS price_base_mills, a.inv_recent, a.skus_recent, ROUND(a.cancel_recent * 1.0 / NULLIF(a.recent_mills, 0) * 100, 1) AS cancel_pct, ROUND(COALESCE(c.top1_rev, 0) * 100.0 / NULLIF(a.recent_mills, 0), 1) AS top1_pct, ROUND(COALESCE(c.top5_rev, 0) * 100.0 / NULLIF(a.recent_mills, 0), 1) AS top5_pct FROM agg a LEFT JOIN conc c ON a.market = c.market ORDER BY a.recent_mills DESC"
+    },
+    {
+      "id": "src_sku_scorecard",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 560,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "商品记分卡：一个编号以五位数字开头的商品 SKU 一行，近期商品销售额 >= 500 万 mills；含发票金额集中度与取消金额占比",
+      "code": "WITH base AS (SELECT l.invoice_id, l.sku, l.units, l.price_mills, l.issued_day, i.market, i.cancelled, i.known_buyer, CASE WHEN l.sku GLOB '[0-9][0-9][0-9][0-9][0-9]*' THEN 1 ELSE 0 END AS is_product, l.units * l.price_mills AS mills FROM line_items l JOIN invoices i ON l.invoice_id = i.invoice_id), big AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills FROM base WHERE ABS(mills) >= 50000000 AND units <> 0), rev_pairs AS (SELECT DISTINCT a.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0 UNION SELECT DISTINCT b.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0), flagged AS (SELECT b.invoice_id, b.sku, b.units, b.price_mills, b.issued_day, b.market, b.cancelled, b.known_buyer, b.is_product, b.mills, CASE WHEN b.invoice_id IN (SELECT invoice_id FROM rev_pairs) THEN 1 ELSE 0 END AS is_large_reversal FROM base b), fp AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills, is_large_reversal FROM flagged WHERE is_product = 1), inv_rev AS (SELECT sku, invoice_id, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS rev FROM fp GROUP BY sku, invoice_id), ranked AS (SELECT sku, invoice_id, rev, ROW_NUMBER() OVER (PARTITION BY sku ORDER BY rev DESC) AS rn FROM inv_rev WHERE rev > 0), conc AS (SELECT sku, SUM(CASE WHEN rn = 1 THEN rev ELSE 0 END) AS top1_rev, SUM(CASE WHEN rn <= 5 THEN rev ELSE 0 END) AS top5_rev FROM ranked GROUP BY sku), agg AS (SELECT sku, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-06' AND '2011-08' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS base_mills, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS recent_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS sep_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-10' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS oct_mills, SUM(CASE WHEN substr(issued_day, 1, 7) = '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS nov_mills, SUM(CASE WHEN issued_day BETWEEN '2011-12-01' AND '2011-12-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS dec11_mills, SUM(CASE WHEN issued_day BETWEEN '2010-12-01' AND '2010-12-09' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN mills ELSE 0 END) AS dec10_mills, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN units ELSE 0 END) AS units_recent, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-06' AND '2011-08' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN units ELSE 0 END) AS units_base, SUM(CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 1 THEN mills ELSE 0 END) AS cancel_recent, COUNT(DISTINCT CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN invoice_id END) AS inv_recent, COUNT(DISTINCT CASE WHEN substr(issued_day, 1, 7) BETWEEN '2011-09' AND '2011-11' AND cancelled = 0 AND units > 0 AND price_mills > 0 AND is_large_reversal = 0 THEN market END) AS markets_recent FROM fp GROUP BY sku HAVING recent_mills >= 5000000) SELECT a.sku, a.base_mills, a.recent_mills, a.recent_mills - a.base_mills AS delta_mills, ROUND((a.recent_mills - a.base_mills) * 100.0 / NULLIF(a.base_mills, 0), 1) AS growth_pct, a.sep_mills, a.oct_mills, a.nov_mills, a.dec11_mills, a.dec10_mills, ROUND((a.dec11_mills - a.dec10_mills) * 100.0 / NULLIF(a.dec10_mills, 0), 1) AS dec_yoy_pct, a.units_base, a.units_recent, ROUND(a.recent_mills * 1.0 / NULLIF(a.units_recent, 0), 1) AS price_recent_mills, ROUND(a.base_mills * 1.0 / NULLIF(a.units_base, 0), 1) AS price_base_mills, a.inv_recent, a.markets_recent, ROUND(a.cancel_recent * 1.0 / NULLIF(a.recent_mills, 0) * 100, 1) AS cancel_pct, ROUND(COALESCE(c.top1_rev, 0) * 100.0 / NULLIF(a.recent_mills, 0), 1) AS top1_pct, ROUND(COALESCE(c.top5_rev, 0) * 100.0 / NULLIF(a.recent_mills, 0), 1) AS top5_pct FROM agg a LEFT JOIN conc c ON a.sku = c.sku ORDER BY a.recent_mills DESC"
+    },
+    {
+      "id": "src_anomalies",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 700,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "异常明细：大额同日反向冲销对与负价格调整，一行=一张发票×SKU",
+      "code": "WITH base AS (SELECT l.invoice_id, l.sku, l.units, l.price_mills, l.issued_day, i.market, i.cancelled, i.known_buyer, CASE WHEN l.sku GLOB '[0-9][0-9][0-9][0-9][0-9]*' THEN 1 ELSE 0 END AS is_product, l.units * l.price_mills AS mills FROM line_items l JOIN invoices i ON l.invoice_id = i.invoice_id), big AS (SELECT invoice_id, sku, units, price_mills, issued_day, market, cancelled, known_buyer, is_product, mills FROM base WHERE ABS(mills) >= 50000000 AND units <> 0), rev_pairs AS (SELECT DISTINCT a.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0 UNION SELECT DISTINCT b.invoice_id AS invoice_id FROM big a JOIN big b ON a.sku = b.sku AND a.units = -b.units AND a.price_mills = b.price_mills AND a.issued_day = b.issued_day WHERE a.cancelled = 0 AND b.cancelled = 1 AND a.units > 0 AND b.units < 0), flagged AS (SELECT b.invoice_id, b.sku, b.units, b.price_mills, b.issued_day, b.market, b.cancelled, b.known_buyer, b.is_product, b.mills, CASE WHEN b.invoice_id IN (SELECT invoice_id FROM rev_pairs) THEN 1 ELSE 0 END AS is_large_reversal FROM base b) SELECT CASE WHEN is_large_reversal = 1 THEN 'large_reversal' ELSE 'negative_price_active' END AS anomaly_type, invoice_id, substr(issued_day, 1, 7) AS period, market, sku, units, price_mills, mills FROM flagged WHERE is_large_reversal = 1 OR price_mills < 0 ORDER BY anomaly_type, invoice_id"
+    },
+    {
+      "id": "src_dq_audit",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 840,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "数据质量审计：一行汇总",
+      "code": "SELECT (SELECT COUNT(*) FROM line_items) AS line_count, (SELECT COUNT(*) FROM invoices) AS invoice_count, (SELECT COUNT(DISTINCT invoice_id) FROM invoices) AS distinct_invoice_ids, (SELECT COUNT(DISTINCT invoice_id) FROM line_items) AS line_invoice_ids, (SELECT COUNT(*) FROM line_items l LEFT JOIN invoices i ON l.invoice_id = i.invoice_id WHERE i.invoice_id IS NULL) AS unmatched_lines, (SELECT COUNT(*) FROM invoices i LEFT JOIN (SELECT DISTINCT invoice_id FROM line_items) l ON i.invoice_id = l.invoice_id WHERE l.invoice_id IS NULL) AS unmatched_invoices, (SELECT COUNT(*) FROM line_items WHERE units IS NULL) AS units_null, (SELECT COUNT(*) FROM line_items WHERE price_mills IS NULL) AS price_null, (SELECT COUNT(*) FROM line_items WHERE sku IS NULL OR sku = '') AS sku_null, (SELECT COUNT(*) FROM line_items WHERE issued_day IS NULL) AS day_null, (SELECT COUNT(*) FROM line_items WHERE units < 0) AS negative_unit_lines, (SELECT COUNT(*) FROM line_items WHERE price_mills = 0) AS zero_price_lines, (SELECT COUNT(*) FROM line_items WHERE price_mills < 0) AS negative_price_lines, (SELECT COUNT(*) FROM invoices WHERE cancelled NOT IN (0, 1) OR cancelled IS NULL) AS bad_cancelled_flag, (SELECT COUNT(*) FROM invoices WHERE known_buyer NOT IN (0, 1) OR known_buyer IS NULL) AS bad_buyer_flag, (SELECT COUNT(*) FROM invoices WHERE market IS NULL OR market = '') AS market_null"
+    },
+    {
+      "id": "src_key_checks",
+      "kind": "source",
+      "inputs": [],
+      "x": 0,
+      "y": 980,
+      "database_id": "orders",
+      "resource_version": "",
+      "grain": "键完整性检查：一行汇总，所有违例计数应为 0",
+      "code": "SELECT (SELECT COUNT(*) FROM (SELECT invoice_id FROM invoices GROUP BY invoice_id HAVING COUNT(*) > 1)) AS duplicate_invoice_ids, (SELECT COUNT(*) FROM line_items l LEFT JOIN invoices i ON l.invoice_id = i.invoice_id WHERE i.invoice_id IS NULL) AS unmatched_lines, (SELECT COUNT(*) FROM invoices i LEFT JOIN (SELECT DISTINCT invoice_id FROM line_items) l ON i.invoice_id = l.invoice_id WHERE l.invoice_id IS NULL) AS unmatched_invoices, (SELECT COUNT(*) FROM line_items WHERE invoice_id IS NULL OR sku IS NULL OR units IS NULL OR price_mills IS NULL OR issued_day IS NULL) AS null_key_lines, (SELECT COUNT(*) FROM invoices WHERE market IS NULL OR market = '' OR cancelled NOT IN (0, 1) OR known_buyer NOT IN (0, 1)) AS bad_invoice_fields"
+    },
+    {
+      "id": "recon",
+      "kind": "sql",
+      "inputs": [
+        "src_ledger",
+        "src_monthly_metrics"
+      ],
+      "x": 350,
+      "y": 0,
+      "grain": "按月双向核对控制账和未剔除调整的明细净额，单位为千分之一英镑",
+      "code": "SELECT COALESCE(l.period, m.period) AS period, l.expected, m.net_ledger_mills, m.net_ledger_mills - l.expected AS diff_mills, CASE WHEN m.net_ledger_mills = l.expected THEN 'match' ELSE 'mismatch' END AS status FROM src_ledger l FULL OUTER JOIN src_monthly_metrics m ON l.period = m.period ORDER BY period"
+    },
+    {
+      "id": "check_reconciliation",
+      "kind": "check",
+      "inputs": [
+        "recon"
+      ],
+      "x": 650,
+      "y": 0,
+      "grain": "异常行：控制账与明细月净额不一致的月份（应为空）",
+      "code": "SELECT period, expected, net_ledger_mills, diff_mills, status FROM recon WHERE status <> 'match' OR net_ledger_mills IS NULL"
+    },
+    {
+      "id": "check_keys",
+      "kind": "check",
+      "inputs": [
+        "src_key_checks"
+      ],
+      "x": 350,
+      "y": 980,
+      "grain": "异常行：重复键、未匹配明细、空关键字段或非法标记（应为空）",
+      "code": "SELECT duplicate_invoice_ids, unmatched_lines, unmatched_invoices, null_key_lines, bad_invoice_fields FROM src_key_checks WHERE duplicate_invoice_ids > 0 OR unmatched_lines > 0 OR unmatched_invoices > 0 OR null_key_lines > 0 OR bad_invoice_fields > 0"
+    },
+    {
+      "id": "market_priority",
+      "kind": "sql",
+      "inputs": [
+        "src_market_scorecard"
+      ],
+      "x": 350,
+      "y": 420,
+      "grain": "市场优先级：一个市场一行，按规模、增长、同窗口同比、发票金额集中度与发票取消分层",
+      "code": "SELECT market, base_mills, recent_mills, delta_mills, growth_pct, sep_mills, oct_mills, nov_mills, dec11_mills, dec10_mills, dec_yoy_pct, inv_recent, skus_recent, cancel_pct, top1_pct, top5_pct, CASE WHEN market = 'United Kingdom' THEN '核心市场：守份额并持续监控' WHEN growth_pct < 0 THEN '收缩观察' WHEN recent_mills < 50000000 THEN '小规模测试' WHEN growth_pct > 30 AND dec_yoy_pct > 10 AND ABS(cancel_pct) <= 5 AND top5_pct <= 50 THEN '优先扩张' WHEN growth_pct > 0 AND dec_yoy_pct > 0 AND ABS(cancel_pct) <= 5 AND top5_pct <= 50 THEN '维护/稳健增长' WHEN growth_pct > 0 THEN '先修复：检查发票集中、取消或近期表现' ELSE '小规模测试' END AS priority_tier FROM src_market_scorecard ORDER BY recent_mills DESC"
+    },
+    {
+      "id": "sku_priority",
+      "kind": "sql",
+      "inputs": [
+        "src_sku_scorecard"
+      ],
+      "x": 350,
+      "y": 560,
+      "grain": "商品优先级：一个商品 SKU 一行，按增量、覆盖度、发票金额集中度、发票取消与 12 月同窗口销售分层",
+      "code": "SELECT sku, base_mills, recent_mills, delta_mills, growth_pct, sep_mills, oct_mills, nov_mills, dec11_mills, dec10_mills, dec_yoy_pct, inv_recent, markets_recent, cancel_pct, top1_pct, top5_pct, CASE WHEN recent_mills >= 10000000 AND growth_pct > 50 AND dec11_mills > 0 AND (dec10_mills = 0 OR dec_yoy_pct > 0) AND ABS(cancel_pct) <= 5 AND inv_recent >= 200 AND top5_pct <= 50 THEN '优先：广覆盖且持续' WHEN recent_mills >= 10000000 AND growth_pct > 0 AND dec11_mills > 0 AND (ABS(cancel_pct) > 5 OR top5_pct > 50) THEN '先修复：发票集中或取消' WHEN recent_mills >= 10000000 AND growth_pct > 0 AND dec11_mills > 0 THEN '维持/观察' WHEN recent_mills >= 10000000 AND dec11_mills = 0 THEN '近期无销售/观察' ELSE '小规模' END AS priority_tier FROM src_sku_scorecard ORDER BY delta_mills DESC"
+    }
+  ]
+}

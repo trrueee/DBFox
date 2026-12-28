@@ -49,6 +49,36 @@ def verify(folder):
             assert r.status_code == status, (name, r.status_code, r.text[:500])
             return r.json()
 
+        from io import BytesIO
+        import openpyxl
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        book = openpyxl.Workbook()
+        book.active.append(["sku", "qty"])
+        book.active.append(["X", 2])
+        xlsx, parquet = BytesIO(), BytesIO()
+        book.save(xlsx)
+        pq.write_table(pa.table({"sku": ["X"], "qty": [2]}), parquet)
+        for suffix, content in [("csv", b"sku,qty\nX,2\n"), ("parquet", parquet.getvalue()), ("xlsx", xlsx.getvalue())]:
+            upload = client.post(API + "/conversations/" + scope["session_id"] + "/attachments",
+                headers={**headers, "X-File-Name": "stock." + suffix, "X-Upload-Key": "inventory-" + suffix,
+                         "Content-Type": "application/octet-stream"}, content=content)
+            assert upload.is_success, upload.text[:100]
+            file = upload.json()
+            request = dict(attachment_id=file["id"], source_hash=file["content_sha256"])
+            if suffix == "xlsx":
+                request.update(sheet="Sheet", header_row=1)
+            ref = op("import", request)
+            assert op("preview", ref)["total"] == 1
+            assert op("import", request) == ref
+            if suffix == "csv":
+                steps = [dict(id="stock", kind="dataset", inputs=[], x=0, y=0, **ref),
+                         dict(id="clean", kind="sql", inputs=["stock"], x=1, y=0,
+                              code="SELECT sku, CAST(qty AS BIGINT) AS qty FROM stock")]
+                result = op("run", dict(definition=dict(version=1, flow="stock", nodes=steps, params={})))
+                assert result["results"][-1]["status"] == "success", result
+            op("import", dict(request, source_hash="0"*64), 404)
         first = op("run", dict(definition=flow))
         candidates = op("links", {"sources": flow["nodes"][:2]})["candidates"]
         assert candidates[0]["columns"] == [["shop", "shop"], ["oid", "oid"]], candidates
@@ -65,6 +95,7 @@ def verify(folder):
         rerun = op("run", dict(definition=flow, target="audit", resume=first["id"]))
         assert [r["status"] for r in rerun["results"]] == ["cached", "cached", "success", "success"], rerun
         assert rerun["results"][-1]["rows"] == 0
+        assert "totals/subquery · shop, oid" in rerun["results"][-1]["grouping"]
         assert op("history", dict(flow="orders"))["runs"][0] == rerun
         # A Python result is only reusable for its exact inputs and code.
         from dlcs.dbfox_data.backend.python_exchange_wire import canonical_json, digest
@@ -88,6 +119,27 @@ def verify(folder):
         assert op("run", python)["results"][-1]["status"] == "success"
         flow["nodes"][-1]["code"] += " # changed"
         assert op("run", python)["results"][-1]["error"] == "FLOW_PYTHON_CHANGED"
+        # A project file cannot grant execution. The same host returns typed tables,
+        # reports safe line diagnostics, and authorizes derived data like any other input.
+        from engine.pi_host.compute_env import configure
+        py = flow["nodes"][-1]
+        py.update(database_id="", resource_version="", code="result = inputs['orders']")
+        assert op("run", python)["results"][-1]["error"] == "FLOW_REVIEW_REQUIRED"
+        if configure({})["compute_python"]:
+            py["code"] = "df = inputs['orders'].to_pandas()\nresult = df['missing']"
+            python["reviewed"] = {"external": py["code"]}
+            bad = op("run", python)["results"][-1]
+            assert bad["error"] == "FLOW_PYTHON_ERROR" and "KeyError" in bad["warnings"][0], bad
+            py["code"] = ("import polars as pl\nresult = pl.from_arrow(inputs['orders']).with_columns("
+                          "(pl.col('paid') + params['tolerance']).alias('net'))")
+            python["reviewed"] = {"external": py["code"]}
+            flow["nodes"].append(dict(id="summary", inputs=["external"], code="SELECT SUM(net) AS n FROM external",
+                                      kind="sql", x=10, y=10))
+            python["target"] = "summary"
+            live = op("run", python)
+            assert live["results"][-1]["status"] == "success", live
+            assert op("preview", live["results"][-1]["output"])["rows"] == [["70"]]
+            assert op("activity", {})["runs"] == [live]
         # A failed check stops dependents, not independent branches.
         flow["nodes"].append(dict(id="decision", inputs=["audit"], kind="sql",
                                   code="SELECT count(*) AS n FROM audit", x=2, y=2))

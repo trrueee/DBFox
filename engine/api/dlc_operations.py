@@ -309,7 +309,19 @@ async def invoke_dlc_operation(
 
     # 5. Build execution context
     cancelled = Event()
+    run_python = None
+    if (dlc_id, operation_name) == ("dbfox.data", "flows.run"):
+        from engine.pi_host.flow_python import run_local
+
+        def reviewed_python(**job):
+            if input_data.reviewed.get(job["node"]) != job["code"]:
+                raise DlcOperationError(code="FLOW_REVIEW_REQUIRED", message="请先确认本次 Python 代码。")
+            return run_local(**job)
+
+        run_python = reviewed_python
+
     ctx = DlcOperationContext(
+        run_python=run_python,
         invocation_id="operation_" + uuid4().hex,
         is_cancelled=cancelled.is_set,
         dlc_id=dlc_id,
@@ -328,6 +340,11 @@ async def invoke_dlc_operation(
                 project_id=project_id,
                 snapshot=snapshot,
                 session_factory=SessionLocal,
+                selected_attachment=(
+                    ResourceScopeRef(kind="dbfox.core.attachment", id=input_data.attachment_id,
+                                     version=input_data.source_hash)
+                    if (dlc_id, operation_name) == ("dbfox.data", "flows.import") else None
+                ),
             )
             if project_id is not None
             else None
@@ -376,22 +393,24 @@ async def invoke_dlc_operation(
             project_id=project_id,
         )
 
-    # Only opt-in reads may be interrupted on HTTP disconnect. Never replay.
+    # A supervised Python process also polls this event. Never replay after disconnection.
     async def monitor() -> None:
         while not await request.is_disconnected():
             await asyncio.sleep(0.15)
         cancelled.set()
-        await run_in_threadpool(spec.cancel, ctx.invocation_id)
+        if spec.cancel is not None:
+            await run_in_threadpool(spec.cancel, ctx.invocation_id)
 
     async def execute_once():
-        if spec.cancel is None:
+        if spec.cancel is None and ctx.run_python is None:
             return await run_in_threadpool(spec.handler, input_data, ctx)
         watcher = asyncio.create_task(monitor())
         try:
             return await run_in_threadpool(spec.handler, input_data, ctx)
         except asyncio.CancelledError:
             cancelled.set()
-            await run_in_threadpool(spec.cancel, ctx.invocation_id)
+            if spec.cancel is not None:
+                await run_in_threadpool(spec.cancel, ctx.invocation_id)
             raise
         finally:
             watcher.cancel()

@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { ReactFlow, Handle, Position, Background, Controls, type NodeProps, type Node } from "@xyflow/react";
+import {
+  ReactFlow,
+  Panel,
+  useReactFlow,
+  Handle,
+  Position,
+  Background,
+  Controls,
+  type NodeProps,
+  type Node,
+} from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { DatabaseIcon, FileCodeIcon, GitBranchIcon } from "@/components/icons";
 import { EditorState, Compartment } from "@codemirror/state";
@@ -64,29 +74,56 @@ export function Editor({
   return <div className="prep-code" ref={host} />;
 }
 
-type CardNode = Node<{ step: Step; result?: Result; active: boolean }, "step">;
-function Card({ data: { step, result, active } }: NodeProps<CardNode>) {
+type CardNode = Node<{ running: boolean; step: Step; result?: Result; active: boolean }, "step">;
+function Card({ data: { step, result, active, running } }: NodeProps<CardNode>) {
   const source = step.kind === "source" || step.kind === "dataset";
   const Icon = source ? DatabaseIcon : step.kind === "profile" ? GitBranchIcon : FileCodeIcon;
   return (
-    <div className="prep-card" data-active={active} data-state={result?.status}>
+    <div className="prep-card" data-active={active} data-state={running ? "running" : result?.status}>
       {!source && <Handle type="target" position={Position.Left} />}
-      <header>
+      <header title={step.id}>
         <Icon size={16} />
         <strong>{step.id}</strong>
       </header>
       <div>
         {kinds[step.kind]}
         <span>
-          {result ? labels[result.status] + (result.rows != null ? " · " + result.rows + " 行" : "") : "未运行"}
+          {running
+            ? "运行中"
+            : result
+              ? labels[result.status] + (result.rows != null ? " · " + result.rows + " 行" : "")
+              : "未运行"}
         </span>
       </div>
-      {step.grain && <small>{step.grain}</small>}
+      {step.grain && <small title={step.grain}>{step.grain}</small>}
       <Handle type="source" position={Position.Right} />
     </div>
   );
 }
 const nodeTypes = { step: Card };
+
+function Focus({ active, steps }: { active: string; steps: Step[] }) {
+  const { fitView } = useReactFlow<CardNode>();
+  const current = steps.find((step) => step.id === active);
+  if (!current) return null;
+  function focus(neighbors: boolean) {
+    const nodes = steps.filter(
+      (n) => n.id === active || (neighbors && (n.inputs.includes(active) || current?.inputs.includes(n.id))),
+    );
+    void fitView({
+      nodes: nodes.map(({ id }) => ({ id })),
+      maxZoom: 1.15,
+      padding: 0.23,
+      duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180,
+    });
+  }
+  return (
+    <Panel position="bottom-right" className="prep-row">
+      <button onClick={() => focus(false)}>聚焦节点</button>
+      <button onClick={() => focus(true)}>上下游</button>
+    </Panel>
+  );
+}
 export function Canvas({
   nodes,
   active,
@@ -95,7 +132,9 @@ export function Canvas({
   patch,
   connect,
   busy,
+  running,
 }: {
+  running?: string;
   nodes: Step[];
   active: string;
   results: Result[];
@@ -116,7 +155,12 @@ export function Canvas({
         id: step.id,
         type: "step",
         position: positions[step.id] ?? { x: step.x, y: step.y },
-        data: { step, result: results.find((r) => r.id === step.id), active: step.id === active },
+        data: {
+          step,
+          running: step.id === running,
+          result: results.find((r) => r.id === step.id),
+          active: step.id === active,
+        },
       }))}
       edges={nodes.flatMap((n) =>
         n.inputs.map((source) => ({
@@ -145,6 +189,7 @@ export function Canvas({
       onConnect={(c) => connect(c.source, c.target)}
       onNodeClick={(_, n) => select(n.id)}
     >
+      <Focus active={active} steps={nodes} />
       <Background gap={18} size={1} color="var(--line-subtle)" />
       <Controls orientation="horizontal" showInteractive={false} />
     </ReactFlow>

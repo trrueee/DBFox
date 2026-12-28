@@ -28,7 +28,7 @@ from .catalog_pack import method
 from .connection import DataConnectionBoundary
 from .contracts import (
     ComputeBundleSource, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
-    ParquetExchangeSource, PythonExchangeSource, ResultDatasetSource, TabularFileSource, WorkbookSource,
+    ParquetExchangeSource, FlowPythonSource, PythonExchangeSource, ResultDatasetSource, TabularFileSource, WorkbookSource,
 )
 from .database_selection import select_database
 from .inventory import InspectedTable
@@ -95,7 +95,7 @@ def _dataset_info(handle: FileDatasetHandle) -> dict[str, Any]:
             info.update(sheet=source.sheet, header_row=source.header_row)
     if isinstance(source, ResultDatasetSource):
         info["result_artifact_id"] = source.result_artifact_id
-    if isinstance(source, (ParquetExchangeSource, PythonExchangeSource)):
+    if isinstance(source, (ParquetExchangeSource, FlowPythonSource, PythonExchangeSource)):
         info.update(verification=source.verification, input_ids=[item.resource.id for item in source.inputs])
     if isinstance(source, ParquetExchangeSource):
         info.update(filename=source.filename, parquet_sha256=source.parquet_sha256)

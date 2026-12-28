@@ -1,4 +1,4 @@
-import { keyExceptions } from "./rules";
+import { joinQuery, keyExceptions } from "./rules";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { type Api, type Step, type Ref, type Sample, type Result, errors, labels } from "./flow";
@@ -97,7 +97,9 @@ export function Keys({
   sources,
   change,
   check,
+  join,
 }: {
+  join: (sql: string) => void;
   check: (sql: string) => void;
   sources: Step[];
   api: Api;
@@ -189,55 +191,71 @@ export function Keys({
         ＋ 关联列
       </button>
       {a && b && node.keys.length > 0 && (
-        <details>
-          <summary>按键生成对账检查</summary>
-          <p>分别汇总两侧，列出空键、缺失和超出预期的重复。可选同单位的精确金额列，检查空值和总额差异。</p>
+        <>
           <div className="prep-row">
-            <select
-              aria-label="期望基数"
-              value={cardinality}
-              onChange={(e) => setCardinality(e.target.value as "one" | "many")}
-            >
-              <option value="many">左一对右多</option>
-              <option value="one">一对一</option>
-            </select>
-            {[a, b].map((d, j) => (
-              <label key={j}>
-                {node.inputs[j]}
-                <select
-                  value={amount[j]}
-                  onChange={(e) => {
-                    const pair: [string, string] = [...amount];
-                    pair[j] = e.target.value;
-                    setAmount(pair);
-                  }}
-                >
-                  <option value="">不比较金额</option>
-                  {d.columns
-                    .filter((c) => /^(U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?$|DECIMAL\()/.test(c.type))
-                    .map((c) => (
-                      <option key={c.name}>{c.name}</option>
-                    ))}
-                </select>
-              </label>
+            {(["LEFT", "INNER", "FULL OUTER"] as const).map((how, i) => (
+              <button
+                key={how}
+                disabled={node.keys.some(
+                  ([l, r]) => !a.columns.some((c) => c.name === l) || !b.columns.some((c) => c.name === r),
+                )}
+                onClick={() => join(joinQuery(node, a.columns, b.columns, how))}
+              >
+                生成{["左", "内", "全外"][i]}关联
+              </button>
             ))}
-            <button
-              disabled={
-                !!amount[0] !== !!amount[1] ||
-                new Set(node.keys.map((pair) => pair[0])).size !== node.keys.length ||
-                new Set(node.keys.map((pair) => pair[1])).size !== node.keys.length ||
-                node.keys.some(([l, r]) => l === amount[0] || r === amount[1]) ||
-                node.keys.some(([l, r]) => {
-                  const type = a.columns.find((c) => c.name === l)?.type;
-                  return !type || type !== b.columns.find((c) => c.name === r)?.type;
-                })
-              }
-              onClick={() => check(keyExceptions(node, cardinality, amount[0] ? amount : undefined))}
-            >
-              生成可编辑的异常查询
-            </button>
+            <small>保留两侧所有列，同名右列加 right_ 前缀。关联前请检查放大和未匹配风险。</small>
           </div>
-        </details>
+          <details>
+            <summary>按键生成对账检查</summary>
+            <p>分别汇总两侧，列出空键、缺失和超出预期的重复。可选同单位的精确金额列，检查空值和总额差异。</p>
+            <div className="prep-row">
+              <select
+                aria-label="期望基数"
+                value={cardinality}
+                onChange={(e) => setCardinality(e.target.value as "one" | "many")}
+              >
+                <option value="many">左一对右多</option>
+                <option value="one">一对一</option>
+              </select>
+              {[a, b].map((d, j) => (
+                <label key={j}>
+                  {node.inputs[j]}
+                  <select
+                    value={amount[j]}
+                    onChange={(e) => {
+                      const pair: [string, string] = [...amount];
+                      pair[j] = e.target.value;
+                      setAmount(pair);
+                    }}
+                  >
+                    <option value="">不比较金额</option>
+                    {d.columns
+                      .filter((c) => /^(U?(TINY|SMALL|BIG|HUGE)?INT(EGER)?$|DECIMAL\()/.test(c.type))
+                      .map((c) => (
+                        <option key={c.name}>{c.name}</option>
+                      ))}
+                  </select>
+                </label>
+              ))}
+              <button
+                disabled={
+                  !!amount[0] !== !!amount[1] ||
+                  new Set(node.keys.map((pair) => pair[0])).size !== node.keys.length ||
+                  new Set(node.keys.map((pair) => pair[1])).size !== node.keys.length ||
+                  node.keys.some(([l, r]) => l === amount[0] || r === amount[1]) ||
+                  node.keys.some(([l, r]) => {
+                    const type = a.columns.find((c) => c.name === l)?.type;
+                    return !type || type !== b.columns.find((c) => c.name === r)?.type;
+                  })
+                }
+                onClick={() => check(keyExceptions(node, cardinality, amount[0] ? amount : undefined))}
+              >
+                生成可编辑的异常查询
+              </button>
+            </div>
+          </details>
+        </>
       )}
     </>
   );
@@ -268,8 +286,16 @@ export function Output({ api, result, profile }: { api: Api; result: Result; pro
           输入 · {result.inputs.join("、")} → {result.id}
         </small>
       )}
+      {!!result.grouping?.length && (
+        <div className="prep-row">
+          <small>本节点与上游 SQL 的明确分组列 · 仅作粒度线索，需核对实际统计对象</small>
+          {result.grouping.map((group) => (
+            <code key={group}>{group}</code>
+          ))}
+        </div>
+      )}
       {result.warnings.length > 0 && (
-        <details>
+        <details open={!!result.error}>
           <summary>运行提示 · {result.warnings.length}</summary>
           {result.warnings.map((w, i) => (
             <p key={i}>{w}</p>
@@ -280,7 +306,7 @@ export function Output({ api, result, profile }: { api: Api; result: Result; pro
       {isFetching && <p>正在核对快照…</p>}
       {metrics && (
         <p>
-          内连接 {metrics.inner_rows} 行 · 多对多键 {metrics.many_to_many_keys} 个<br />
+          当前输入实测 · 内连接 {metrics.inner_rows} 行 · 多对多键 {metrics.many_to_many_keys} 个<br />
           左侧 {metrics.left_rows} 行，未匹配 {metrics.left_unmatched_rows}，被放大 {metrics.left_amplified_rows}。
           右侧 {metrics.right_rows} 行，未匹配 {metrics.right_unmatched_rows}，被放大 {metrics.right_amplified_rows}
           。

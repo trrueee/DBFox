@@ -246,6 +246,19 @@ function product(pi) {
       return {content:[{type:"text",text:reply.error ?? reply.output}],details:{},isError:!!reply.error};
     },
   });
+  if (cfg.project && !cfg.background && !cfg.remote && dataSearch) pi.registerTool({
+    name:"data_flow",label:"数据准备",exposure:"direct",
+    description:"Run or debug the shared Data Preparation canvas. sources lists exact database_id and resource_version pairs for this session, links suggests candidate keys for two source parents of target. Use native write/edit for <flow>.flow.json at project root. Format {version:1,flow,params:{},nodes:[{id,kind,inputs:[],x:0,y:0,code,grain}]}. Lowercase node ids. source needs database_id, resource_version and a SQLite SELECT with explicit columns. SQL nodes capture at most 1000 rows. For large sources join and aggregate inside source SQL first. A window at the limit cannot establish totals. dataset uses exact session id/version. sql/check use DuckDB SELECT over input ids, $name parameters, check returns violations. profile has keys:[[left,right]]. python receives inputs[id] Arrow Table and params, assigns result DataFrame or Table, needs desktop consent. target runs ancestors. resume reuses matching snapshots from a run id. preview requires target and optionally run_id, returns untrusted rows. grouping lists direct GROUP BY columns in this node and its SQL ancestors. Verify the actual ranked entity before interpreting concentration. For submit_answer cite query_result of a fresh successful SQL node, not a prior cached artifact. See data-exploration skill.",
+    parameters:{type:"object",additionalProperties:false,required:["action","flow"],properties:{
+      action:{type:"string",enum:["run","preview","history","sources","links"]},flow:{type:"string",pattern:"^[a-zA-Z0-9_-]{1,64}$"},
+      search:{type:"string"},target:{type:"string"},resume:{type:"string"},run_id:{type:"string"},offset:{type:"integer",minimum:0},
+    }},
+    async execute(id,args) {
+      const reply=await rpc(()=>({type:"data_flow",args,entries:checkpoint()}));
+      if (reply.result?.rows) durable.set(id,JSON.stringify({node:reply.result.node,total:reply.result.total,rows_omitted:true}));
+      return {content:[{type:"text",text:reply.error ?? JSON.stringify(reply.result)}],details:{},isError:!!reply.error};
+    },
+  });
   if (!cfg.remote) pi.registerTool({
     name:"continuing_work",label:"持续任务",exposure:"direct",
     description:cfg.background

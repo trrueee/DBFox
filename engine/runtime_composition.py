@@ -605,6 +605,7 @@ def build_dlc_action_runs_host(
     project_id: str | None,
     snapshot: RuntimeContributionSnapshot,
     session_factory: Callable[[], Session],
+    selected_attachment: ResourceScopeRef | None = None,
 ):
     """Compose one DLC Workbench action host without leaking product lookup into DLC code."""
 
@@ -628,6 +629,7 @@ def build_dlc_action_runs_host(
         )
 
     return DlcActionRunsHostImpl(
+        selected_attachment=selected_attachment,
         dlc_id=dlc_id,
         project_id=project_id,
         snapshot=snapshot,

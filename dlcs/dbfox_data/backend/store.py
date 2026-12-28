@@ -27,7 +27,7 @@ from .contracts import (
     FileDatasetHandle,
     ProfileWithDatabases,
     ManagedDatasetSource,
-    PythonExchangeSource,
+    FlowPythonSource, PythonExchangeSource,
     ParquetExchangeSource,
     ReconciledDatasetSource,
     ResultDatasetSource,
@@ -1751,7 +1751,7 @@ class DataStateStore:
             if depth or not publishing:
                 self.check_file_dataset(handle)
             source = handle.source
-            if isinstance(source, (ComputeBundleSource, PythonExchangeSource, ParquetExchangeSource)):
+            if isinstance(source, (ComputeBundleSource, FlowPythonSource, PythonExchangeSource, ParquetExchangeSource)):
                 version = source.output_version(handle.project_id, handle.session_id)
                 if (handle.scope_version != version or handle.id != "dataset_" + version[:32]
                         or (not isinstance(source, ParquetExchangeSource) and (
@@ -1809,7 +1809,7 @@ class DataStateStore:
             self._check_dataset_scope(handle, publishing=True)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource, PythonExchangeSource, ParquetExchangeSource)):
+            if isinstance(handle.source, (ComputeBundleSource, ComputeResultSource, FlowPythonSource, PythonExchangeSource, ParquetExchangeSource)):
                 # Hold the writer fence across final generation and digest checks.
                 self._check_dataset_scope(handle, publishing=True)
             if db.execute("SELECT 1 FROM retired_dataset_sessions WHERE id = ?", (handle.session_id,)).fetchone():
@@ -1869,7 +1869,7 @@ class DataStateStore:
             pending = []
             for handle in remaining:
                 source = handle.source
-                if isinstance(source, (ComputeBundleSource, PythonExchangeSource, ParquetExchangeSource)):
+                if isinstance(source, (ComputeBundleSource, FlowPythonSource, PythonExchangeSource, ParquetExchangeSource)):
                     available = all(item.resource in authorized for item in source.inputs)
                 elif isinstance(source, ManagedDatasetSource):
                     available = source.resource in authorized

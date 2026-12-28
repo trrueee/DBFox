@@ -18,7 +18,10 @@ from engine.agent.artifact import ArtifactSelectionSuggestion
 from engine.agent.control import LeaseAwareRunControl
 from engine.agent.definition import AgentDefinition
 from engine.agent.lease_heartbeat import heartbeat_session_lease
+from engine.agent.references import ConversationInputReference, ReferencedObject
 from engine.agent.repositories.artifact import ArtifactRepository
+from engine.attachments import AttachmentService, AttachmentError, ATTACHMENT_RESOURCE_KIND
+from engine.resource import ResourceScopeRef
 from engine.agent.repositories.session import SessionRepository
 from engine.agent.resource_refs import RunResourceDiscovery
 from engine.agent.run import SessionLeaseConflict
@@ -57,6 +60,7 @@ class DlcActionRunsHostImpl:
         resource_resolver: CompositeResourceResolver,
         resource_authorizer: ActionResourceAuthorizer,
         resource_discovery: RunResourceDiscovery,
+        selected_attachment: ResourceScopeRef | None = None,
     ) -> None:
         self._dlc_id = dlc_id
         self._project_id = project_id
@@ -66,6 +70,7 @@ class DlcActionRunsHostImpl:
         self._resource_resolver = resource_resolver
         self._resource_authorizer = resource_authorizer
         self._resource_discovery = resource_discovery
+        self._selected_attachment = selected_attachment
 
     def start(
         self,
@@ -133,12 +138,27 @@ class DlcActionRunsHostImpl:
                 aggregate = sessions.create(project_id=project_id, title=title.strip())
                 normalized_session_id = str(aggregate.id)
 
+            references = ()
+            selected = self._selected_attachment
             try:
-                resource_refs = self._resource_authorizer(
-                    db, project_id, requested_resources,
-                    normalized_session_id if session_id else None,
-                )
-            except ValueError:
+                if selected is not None:
+                    # Admit exactly the file explicitly selected in the foreground.
+                    # Other staged files stay outside the durable input frontier.
+                    if (not session_id or selected.kind != ATTACHMENT_RESOURCE_KIND
+                            or [(r.kind, r.id) for r in requested_resources] != [(selected.kind, selected.id)]):
+                        raise ValueError("Invalid attachment selection")
+                    owner = AttachmentService(db).owned(normalized_session_id, selected.id)
+                    if owner.content_sha256 != selected.version:
+                        raise ValueError("Attachment changed")
+                    resource_refs = (selected,)
+                    references = (ConversationInputReference(label=owner.display_name,
+                                  object=ReferencedObject(kind=selected.kind, id=selected.id, version=selected.version)),)
+                else:
+                    resource_refs = self._resource_authorizer(
+                        db, project_id, requested_resources,
+                        normalized_session_id if session_id else None,
+                    )
+            except (ValueError, AttachmentError):
                 raise DlcOperationError(
                     code="ACTION_RESOURCE_UNAVAILABLE",
                     message="The requested resource is unavailable in this Workbench conversation.",
@@ -148,6 +168,7 @@ class DlcActionRunsHostImpl:
             admission = sessions.admit(
                 session_id=normalized_session_id,
                 resource_refs=resource_refs,
+                references=references,
                 content=question.strip(),
                 idempotency_key=(
                     str(idempotency_key).strip()
@@ -162,6 +183,11 @@ class DlcActionRunsHostImpl:
                     "owner_id": self._dlc_id,
                 },
             )
+            if references:
+                try:
+                    AttachmentService(db).admit(normalized_session_id, admission.input_id, references)
+                except AttachmentError as exc:
+                    raise DlcOperationError(code=exc.code, message="请重新选择会话文件。") from None
             run = db.get(AgentRun, admission.run_id)
             if run is None or str(run.status) != "queued":
                 raise DlcOperationError(
@@ -246,6 +272,67 @@ class DlcActionRunsHostImpl:
         )
 
 
+def invoke_action_tool(tool_name, raw_input, *, owner_tools, dispatcher, lease, run_id, turn_id,
+                       materialization, session_factory, control) -> DlcActionToolResult:
+    """Settle one owned Tool on the caller's existing lease and turn."""
+    provider_name = owner_tools.get(tool_name)
+    if provider_name is None:
+        raise DlcOperationError(
+            code="ACTION_TOOL_FORBIDDEN",
+            message="A capability may invoke only its own action Tools.",
+        )
+    call = ModelToolCall(
+        id=f"action_call_{uuid4().hex}",
+        name=provider_name,
+        arguments=dict(raw_input),
+    )
+    dispatch = dispatcher.request(
+        lease=lease,
+        run_id=run_id,
+        turn_id=turn_id,
+        call=call,
+        materialization=materialization,
+        control=control,
+        release_on_stopper=False,
+    )
+    if dispatch.outcome is not ToolDispatchOutcome.REQUESTED or dispatch.invocation is None:
+        return DlcActionToolResult(
+            status="failed",
+            output={},
+            error_code=(
+                "ACTION_APPROVAL_REQUIRED"
+                if dispatch.outcome is ToolDispatchOutcome.WAITING_APPROVAL
+                else "ACTION_TOOL_REJECTED"
+            ),
+        )
+    completed = dispatcher.execute_requested_unsettled(
+        lease,
+        dispatch.invocation,
+        control=control,
+    )
+    if completed is None:
+        return DlcActionToolResult(
+            status="failed",
+            output={},
+            error_code="ACTION_TOOL_REJECTED",
+        )
+    tool_result = completed.result
+    dispatcher.settle_executed(
+        lease,
+        dispatch.invocation,
+        completed,
+        control=control,
+    )
+    with session_factory() as db:
+        artifacts = tuple(ArtifactRepository(db).list_for_run(run_id, invocation_id=dispatch.invocation.id))
+    return DlcActionToolResult(
+        status="success" if tool_result.status == "success" else "failed",
+        output=dict(tool_result.output or {}),
+        artifacts=artifacts,
+        error_code=tool_result.error_code,
+    )
+
+
 class _DlcActionRunImpl:
     def __init__(
         self,
@@ -274,7 +361,6 @@ class _DlcActionRunImpl:
         self._turn_id = turn_id
         self._definition = definition
         self._completed = False
-        self._call_sequence = 0
         self._heartbeat_stop = Event()
         self._lease_lost = Event()
         self._heartbeat = Thread(
@@ -297,68 +383,10 @@ class _DlcActionRunImpl:
     def invoke(self, tool_name: str, raw_input: dict[str, Any]) -> DlcActionToolResult:
         if self._completed:
             raise RuntimeError("The action Run is already terminal")
-        provider_name = self._owner_tools.get(tool_name)
-        if provider_name is None:
-            raise DlcOperationError(
-                code="ACTION_TOOL_FORBIDDEN",
-                message="A capability may invoke only its own action Tools.",
-            )
-        self._call_sequence += 1
-        call = ModelToolCall(
-            id=f"action_call_{self._call_sequence}_{uuid4().hex}",
-            name=provider_name,
-            arguments=dict(raw_input),
-        )
-        control = self._control()
-        dispatch = self._dispatcher.request(
-            lease=self._lease,
-            run_id=self._run_id,
-            turn_id=self._turn_id,
-            call=call,
-            materialization=self._materialization,
-            control=control,
-            release_on_stopper=False,
-        )
-        if dispatch.outcome is not ToolDispatchOutcome.REQUESTED or dispatch.invocation is None:
-            return DlcActionToolResult(
-                status="failed",
-                output={},
-                error_code=(
-                    "ACTION_APPROVAL_REQUIRED"
-                    if dispatch.outcome is ToolDispatchOutcome.WAITING_APPROVAL
-                    else "ACTION_TOOL_REJECTED"
-                ),
-            )
-        completed = self._dispatcher.execute_requested_unsettled(
-            self._lease,
-            dispatch.invocation,
-            control=control,
-        )
-        if completed is None:
-            return DlcActionToolResult(
-                status="failed",
-                output={},
-                error_code="ACTION_TOOL_REJECTED",
-            )
-        tool_result = completed.result
-        self._dispatcher.settle_executed(
-            self._lease,
-            dispatch.invocation,
-            completed,
-            control=control,
-        )
-        with self._session_factory() as db:
-            artifacts = tuple(
-                artifact
-                for artifact in ArtifactRepository(db).list_for_run(self._run_id)
-                if artifact.provenance.get("tool_invocation_id") == dispatch.invocation.id
-            )
-        return DlcActionToolResult(
-            status="success" if tool_result.status == "success" else "failed",
-            output=dict(tool_result.output or {}),
-            artifacts=artifacts,
-            error_code=tool_result.error_code,
-        )
+        return invoke_action_tool(tool_name, raw_input, owner_tools=self._owner_tools,
+                                  dispatcher=self._dispatcher, lease=self._lease, run_id=self._run_id,
+                                  turn_id=self._turn_id, materialization=self._materialization,
+                                  session_factory=self._session_factory, control=self._control())
 
     def complete(
         self,

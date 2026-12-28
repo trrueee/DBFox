@@ -1,6 +1,6 @@
 import type { Step } from "./flow";
 
-function identifier(name: string) {
+export function identifier(name: string) {
   return '"' + name.replaceAll('"', '""') + '"';
 }
 
@@ -40,5 +40,30 @@ export function keyExceptions(node: Step, cardinality: "one" | "many", amount?: 
     keys.join(", ") +
     ")\nWHERE " +
     exceptions.join("\n   OR ")
+  );
+}
+
+type Field = { name: string; type: string };
+export function joinQuery(node: Step, left: Field[], right: Field[], how: "LEFT" | "INNER" | "FULL OUTER") {
+  const names = new Set(left.map((c) => c.name.toLowerCase()));
+  const fields = left.map((c) => "a." + identifier(c.name));
+  for (const c of right) {
+    let name = c.name;
+    while (names.has(name.toLowerCase())) name = "right_" + name;
+    names.add(name.toLowerCase());
+    fields.push("b." + identifier(c.name) + " AS " + identifier(name));
+  }
+  const on = node.keys.map(([a, b]) => "a." + identifier(a) + " = b." + identifier(b)).join(" AND ");
+  return (
+    "SELECT " +
+    fields.join(", ") +
+    "\nFROM " +
+    identifier(node.inputs[0]) +
+    " a\n" +
+    how +
+    " JOIN " +
+    identifier(node.inputs[1]) +
+    " b ON " +
+    on
   );
 }

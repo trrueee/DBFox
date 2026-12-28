@@ -258,3 +258,50 @@
     flex-basis: 32%;
   }
 }
+.prep-review {
+  margin: auto;
+  width: min(640px, 90vw);
+  max-height: 80vh;
+  overflow: auto;
+  background: var(--surface-raised);
+  color: var(--color-text-primary);
+  border: 1px solid var(--line-subtle);
+  border-radius: 14px;
+  box-shadow: 0 12px 42px color-mix(in srgb, var(--color-text-primary) 18%, transparent);
+  padding: 20px;
+}
+.prep-review::backdrop {
+  background: color-mix(in srgb, var(--color-text-primary) 28%, transparent);
+}
+.prep-review pre,
+.prep-recipe {
+  background: var(--surface-navigation);
+  border-radius: 8px;
+  padding: 10px;
+  margin-block: 8px;
+}
+.prep-review pre {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.prep-review .prep-row {
+  justify-content: flex-end;
+}
+.prep-card[data-state="running"] {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+.prep-recipe .prep-row {
+  margin-block: 8px;
+}
+
+.prep-canvas[data-compact="true"] {
+  min-height: 112px;
+  flex: 0 0 18%;
+}
+.prep-card[data-state="review"] span,
+.prep-card[data-state="blocked"] span {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}

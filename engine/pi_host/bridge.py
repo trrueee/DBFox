@@ -460,13 +460,30 @@ class PiHarness:
                     host.send({"error": message})
                 continue
             if background_tools is not None:
-                if kind in {"project_path","data_open","confirm","preview_app"} or (kind == "invoke" and event["name"] not in background_tools):
+                if kind in {"project_path","data_open","confirm","preview_app","data_flow"} or (kind == "invoke" and event["name"] not in background_tools):
                     raise ValueError("Unattended permission denied")
                 if kind in {"invoke","checkpoint","start"}:
                     with self.session_factory() as db:
                         authorize = feishu.for_run if remote else continuing.authorized
                         if not authorize(db, RunRepository(db).get(run_id), self.snapshot):
                             raise ValueError("Background authority changed")
+            if kind == "data_flow":
+                from engine.pi_host.flows import data_flow
+
+                if not turn_id or not shell_env:
+                    raise ValueError("Preparation requires a foreground project turn")
+                with self.session_factory() as db:
+                    checkpoint(db, lease, turn_id, event["entries"])
+                    db.commit()
+                try:
+                    result = data_flow(self, host, lease, run_id, turn_id, tools, event["args"])
+                except DlcOperationError as exc:
+                    host.send({"error": exc.code + " " + exc.message})
+                except (OSError, ValueError, KeyError, TypeError, RecursionError):
+                    host.send({"error": "Check the project file, flow name, node, session and input versions."})
+                else:
+                    host.send({"result": result})
+                continue
             if kind == "data_close":
                 channels.pop(event["id"]).close()
                 host.send({})

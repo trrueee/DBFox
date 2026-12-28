@@ -49,10 +49,17 @@ export type Result = {
   ms: number;
   error?: string;
   warnings: string[];
+  grouping?: string[];
+  query_result?: string;
   artifact?: string;
 };
 export type Report = {
   id: string;
+  flow: string;
+  actor: "user" | "pi";
+  running?: string;
+  file_sha?: string;
+  cancelled?: boolean;
   started: string;
   target?: string;
   planned: number;
@@ -69,6 +76,12 @@ export const labels = {
   blocked: "上游未通过",
 };
 export const errors: Record<string, string> = {
+  FLOW_DUCKDB_SCOPE: "当前表达式超出受管 DuckDB 的支持范围。可改用源端 SQL 或本机 Python。",
+  FLOW_CAST_REQUIRED: "导出前请将 HUGEINT、INTERVAL 或带时区的时间转换为明确的兼容类型。",
+  FLOW_PYTHON_ERROR: "Python 运行失败。",
+  FLOW_ENVIRONMENT: "未安装开放计算环境。",
+  FLOW_REVIEW_REQUIRED: "需要确认后才能执行本地程序。",
+  FLOW_CANCELLED: "本次执行已取消。",
   FLOW_WINDOW: "窗口检查未发现异常，仍需确认总体范围。",
   FLOW_UPSTREAM: "先检查上游异常或待回导的结果。",
   FLOW_VIOLATIONS: "查询返回了违反规则的记录，查看结果定位差异。",

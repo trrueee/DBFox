@@ -20,7 +20,7 @@ from dbfox_dlc_api import (
 from .artifact_contracts import SQL_ARTIFACT_TYPE, RESULT_VIEW_ARTIFACT_TYPE, SNAPSHOT_ARTIFACT_TYPE
 from .contracts import (
     ComputeBundleSource, ComputeInputBinding, ComputeResultSource, DatabaseHandle, FileDatasetHandle,
-    ManagedDatasetSource, ParquetExchangeSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
+    ManagedDatasetSource, ParquetExchangeSource, FlowPythonSource, PythonExchangeSource, ResultDatasetSource, WorkbookColumn,
 )
 from .dataset_limits import MAX_DATASET_BYTES, MAX_DATASET_CELLS, MAX_DATASET_COLUMNS, MAX_DATASET_ROWS
 from .dataset_materialization import capture_schema, publish_dataset, snapshot_writer
@@ -75,7 +75,7 @@ class DatasetSummary(DatasetRef):
 
 class DatasetDescription(DatasetSummary):
     input_versions: tuple[ComputeInputBinding, ...] = ()
-    python_execution: Literal["operator_submitted_unverified", "external_program_unverified"] | None = None
+    python_execution: Literal["operator_submitted_unverified", "external_program_unverified", "local_python"] | None = None
     sha256: str
 
 
@@ -151,7 +151,15 @@ def _snapshot(store, context, handle, sql):
         check = action.invoke("sql_validate", {"database_id": handle.id, "sql": sql})
         if (check.status != "success" or not check.output.get("can_execute")
                 or check.output.get("requires_confirmation")):
-            _deny("COMPUTE_SQL_REJECTED")
+            reasons = {"select_star": "请用明确列名替换 SELECT *。",
+                       "schema_error": "EXPLAIN 未识别表或字段，请核对来源与上游列名。",
+                       "syntax_error": "EXPLAIN 发现语法错误，请核对节点 SQL 方言。",
+                       "guardrail_reject": "请使用单条只读 SELECT，明确投影列并检查表达式。"}
+            hints = [reasons[r] for r in check.output.get("blocked_reasons", []) if r in reasons]
+            if check.output.get("requires_confirmation"):
+                hints.append("此查询需要人工审批，流程不会代为确认。")
+            raise DlcOperationError(code="COMPUTE_SQL_REJECTED", status_code=409,
+                                    message=" ".join(hints) or "请核对已授权的表、字段和只读 SQL。")
         validation = _artifact(check, SQL_ARTIFACT_TYPE, ref)
         safe = validation.payload["safeSql"]
         bundle = isinstance(handle, FileDatasetHandle)
@@ -230,7 +238,8 @@ def _compile(program, aliases, handles):
     compiled = query.sql(dialect="duckdb", comments=False)
     guard = guardrail_check(compiled, "duckdb")
     if guard["result"] == "reject":
-        _deny("COMPUTE_SQL_REJECTED")
+        raise DlcOperationError(code="COMPUTE_SQL_REJECTED", status_code=409,
+                                message="请检查 DuckDB SELECT 投影、嵌套层数和只读表达式。")
     validate_workbook_query(guard["safeSql"])
     return compiled, sha256(guard["safeSql"].encode()).hexdigest()
 
@@ -433,7 +442,7 @@ def compute_operations(store):
             requested_resources=requested, session_id=context.session_id,
         ) as action:
             handles = [_authorized(store, context, ref) for ref in data.inputs]
-            bundle, sql = prepare_compute_bundle(store, data, handles, cancelled=lambda: False)
+            bundle, sql = prepare_compute_bundle(store, data, handles, cancelled=context.is_cancelled)
             action.complete(summary="已核验并冻结输入版本。")
         return _snapshot(store, context, bundle, sql)
 
@@ -474,9 +483,9 @@ def compute_operations(store):
             column_count=len(handle.columns), created_at=handle.created_at, sha256=handle.file_sha256,
             has_program=isinstance(handle.source, ComputeResultSource),
             input_versions=(handle.source.computation.inputs if isinstance(handle.source, ComputeResultSource)
-                            else handle.source.inputs if isinstance(handle.source, (ParquetExchangeSource, PythonExchangeSource)) else ()),
+                            else handle.source.inputs if isinstance(handle.source, (ParquetExchangeSource, FlowPythonSource, PythonExchangeSource)) else ()),
             python_execution=(handle.source.verification
-                              if isinstance(handle.source, (PythonExchangeSource, ParquetExchangeSource)) else None),
+                              if isinstance(handle.source, (FlowPythonSource, PythonExchangeSource, ParquetExchangeSource)) else None),
         )
 
     def program(data, context):

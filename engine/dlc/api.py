@@ -277,6 +277,8 @@ class DlcOperationContext:
     resource_refs: tuple[ResourceScopeRef, ...] = ()
     resource_resolver: Callable[[ResourceScopeRef], Any] | None = None
 
+    # Only installed for supervised local computation. Never obtained from project files.
+    run_python: Callable[..., str] | None = None
     frame: OperationFrame | None = None
     invocation_id: str = ""
     is_cancelled: Callable[[], bool] = lambda: False

@@ -183,7 +183,7 @@ export function registerComputeWorkbench(host, React) {
         query.offset > 0 ? h("button", { type: "button", onClick: () => setQuery({ ...query, offset: Math.max(0, query.offset - 30) }) }, "上一页") : null,
         Number.isInteger(catalog?.next_offset) ? h("button", { type: "button", onClick: () => setQuery({ ...query, offset: catalog.next_offset }) }, "下一页") : null),
       description ? h("section", { "aria-label": "数据字段" }, h("h3", null, description.name),
-        description.python_execution ? h("p", null, "外部提交 · 执行未经验证") : null,
+        description.python_execution ? h("p", null, description.python_execution === "local_python" ? "本机 Python · 数据准备流程" : "外部提交 · 执行未经验证") : null,
         h("ul", null, description.columns.map((column) => h("li", { key: column.name },
           column.name + " · " + column.type))),
         h("button", { type: "button", onClick: () => setDescription(null) }, "收起字段")) : null,
