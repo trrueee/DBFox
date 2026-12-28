@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
+  GitBranchIcon,
   WarningCircleIcon,
   SidebarSimpleIcon,
   PlusIcon,
@@ -37,6 +38,7 @@ import { selectActiveConversationId } from "../../stores/workspaceStore";
 import { useProjectState } from "../projects/useProjectState";
 import type { ConversationSummary } from "../../types/conversation";
 import type { ResourceConnectorContribution } from "./types";
+import { CORE_DOCK_VIEW_TYPES } from "../dlc/coreContributionIds";
 import { openProjectWorkbench } from "./ProjectWorkbench";
 import { ResourceIcon } from "../../components/resources/resourcePresentation";
 import { conversationTitle } from "../conversation/conversationTitle";
@@ -185,6 +187,14 @@ export function ProjectResourceSidebar({
           onClick={() => showSmartQueryHome()}
         />
         <SidebarNavRow icon={<MagnifyingGlassIcon />} label="搜索" onClick={onSearch} aria-haspopup="dialog" />
+        {activeProjectId && <SidebarNavRow icon={<GitBranchIcon />} label="数据准备" onClick={() => {
+          if (mainSurface?.kind !== "conversation" && mainSurface?.kind !== "new-conversation") showSmartQueryHome();
+          openConversationCenter();
+          const state = useWorkspaceStore.getState();
+          state.openDockTab({ viewType: CORE_DOCK_VIEW_TYPES.engineering,
+            viewKey: "flow:" + state.ensureActiveWorkbenchScope(), projectId: activeProjectId,
+            title: "数据准备", closeable: true });
+        }} />}
         {threadCounts.running + threadCounts.waiting > 0 ? <div className="product-sidebar__thread-counts" role="status" aria-label="线程状态概览">
           {threadCounts.running > 0 ? <span><ThreadBeacon status="running" decorative />{threadCounts.running} 进行中</span> : null}
           {threadCounts.waiting > 0 ? <span><ThreadBeacon status="waiting_approval" decorative />{threadCounts.waiting} 待介入</span> : null}

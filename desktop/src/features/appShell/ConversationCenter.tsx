@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useState } from "react";
 import {
   PlusIcon,
 } from "@/components/icons";
@@ -8,7 +8,6 @@ import {
   useWorkspaceStore,
   selectActiveWorkbench,
   selectActiveWorkbenchScopeId,
-  getActiveWorkbenchKey,
 } from "../../stores/workspaceStore";
 import { getUserErrorMessage } from "../../lib/api/client";
 import { SmartQueryHome } from "../workspace/SmartQueryHome";
@@ -21,6 +20,7 @@ import { captureWorkbenchInput } from "../resources/workbenchInput";
 import type { PiInputOptions } from "../../types/conversation";
 import { PiOptions } from "../conversation/workspace/PiOptions";
 import { ComposerContext } from "../conversation/workspace/ComposerContext";
+import { ensureDraft } from "../conversation/ensureDraft";
 import { openComputerDock } from "../computer/openComputerDock";
 
 const ConversationWorkspace = lazy(() =>
@@ -63,33 +63,13 @@ export function ConversationCenter({ onNewProject }: ConversationCenterProps) {
   const setAskInputValue = useWorkspaceStore(state => state.setDraftInput);
   const [submitting, setSubmitting] = useState(false);
   const activeScope = useWorkspaceStore(selectActiveWorkbenchScopeId);
-  const draftCreations = useRef(new Map<string, Promise<string>>());
   const [submitFailure, setSubmitFailure] = useState<{ projectId: string; scopeId: string; error: unknown } | null>(null);
   const submitError = submitFailure?.projectId === activeProjectId && submitFailure.scopeId === activeScope ? submitFailure.error : null;
   const [options, setOptions] = useState<PiInputOptions>({});
   const [pendingSubmission, setPendingSubmission] = useState<PendingSubmission | null>(null);
   const displayAsk = pendingAsk ?? askInputValue;
-  const ensureDraftConversation = useCallback(async (title = "附件分析") => {
-    const state = useWorkspaceStore.getState();
-    const existing = selectActiveWorkbench(state).draftConversationId;
-    if (existing) return existing;
-    const capturedScope = state.ensureActiveWorkbenchScope();
-    const capturedKey = getActiveWorkbenchKey(state);
-    const pending = draftCreations.current.get(capturedScope);
-    if (pending) return pending;
-    const requests = draftCreations.current;
-    const request: Promise<string> = useConversationStore.getState().createAndOpenConversation(displayAsk.trim() || title)
-      .then((detail) => {
-        const current = useWorkspaceStore.getState();
-        if (current.workbenchByConversation[capturedKey]?.scopeId !== capturedScope) throw new Error("草稿已变化，请重新开始。");
-        current.setDraftConversationId(detail.id, capturedKey);
-        return detail.id;
-      }).finally(() => {
-        if (requests.get(capturedScope) === request) requests.delete(capturedScope);
-      });
-    requests.set(capturedScope, request);
-    return request;
-  }, [displayAsk]);
+  const ensureDraftConversation = useCallback((title = "附件分析") =>
+    ensureDraft(displayAsk.trim() || title), [displayAsk]);
   const attachment = useAttachmentInput(ensureDraftConversation, references);
 
   const handleSubmitAsk = useCallback(async () => {

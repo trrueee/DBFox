@@ -12,6 +12,8 @@
 >
 > 代码边界：`dlcs/dbfox_data/`、`engine/representation.py`、`engine/api/agent_results.py`
 
+[分析准备画布](analysis-flows.md)复用本链路，提供跨源流程、复合键探查、可编辑的差异查询与快照复用。
+
 ## 1. 所有权
 
 Data 是随产品交付的内置模块。Core 拥有 Project identity、冻结的 `ResourceScopeRef`、工具与审批生命周期和 Artifact/View envelope。连接、数据库、Catalog、SQL、结果、备份与 Data Workbench 由 `dbfox.data` 拥有。

@@ -189,7 +189,7 @@ class ComputeBundleSource(BaseModel):
     """Keep the private SQL text out of model-facing provenance."""
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=2, max_length=4)
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=1, max_length=4)
     language: Literal["sql"]
     policy: Literal["bounded-duckdb.v1", "bounded-duckdb.v2"]
     program_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")

@@ -54,7 +54,7 @@ class NamedInput(DatasetRef):
 
 
 class ComputeRequest(_Request):
-    inputs: tuple[NamedInput, ...] = Field(min_length=2, max_length=4)
+    inputs: tuple[NamedInput, ...] = Field(min_length=1, max_length=4)
     language: Literal["sql", "python"]
     program: str = Field(min_length=1, max_length=8192)
 
@@ -329,7 +329,11 @@ def bound_program(store, ref):
 
 
 class ComposeInput(ToolInputModel):
-    database_ids: list[Identifier] = Field(min_length=2, max_length=4)
+    database_ids: list[Identifier] = Field(min_length=1, max_length=4)
+    aliases: list[Identifier] | None = Field(default=None, min_length=1, max_length=4,
+        description="Optional ordered SQL names, e.g. the input IDs in a .flow.json node.")
+    parameters: dict[str, str | int | bool | float | None] = Field(default_factory=dict,
+        description="Scalar $name parameters for a DuckDB flow SELECT. Never include credentials.")
     sql: str | None = Field(default=None, min_length=1, max_length=8192)
     left_columns: list[Identifier] | None = Field(default=None, min_length=1, max_length=8)
     right_columns: list[Identifier] | None = Field(default=None, min_length=1, max_length=8)
@@ -346,7 +350,7 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
     name = "dataset_compose"
     group = "query"
     description = (
-        "Bind 2-4 distinct prepared file or dataset_materialize IDs from this session, in order as s1,s2,... "
+        "Bind 1-4 distinct prepared file or dataset_materialize IDs from this session, in order as s1,s2,... or supplied aliases. "
         "Supply left_columns and right_columns for two-input key overlap and fanout, OR one DuckDB SELECT "
         "using every alias. Only captured rows are compared. No query runs here. Pass the returned database_id "
         "to sql_validate with prepared=true, then sql_execute_readonly."
@@ -381,13 +385,18 @@ class DatasetComposeTool(BaseTool[ComposeInput, ComposeOutput]):
         program = tool_input.sql
         left, right = tool_input.left_columns, tool_input.right_columns
         try:
-            if program is None and left and right:
+            if tool_input.aliases and len(tool_input.aliases) != len(parents):
+                raise ToolInputError("Use exactly one alias per input.")
+            if program is None and left and right and not tool_input.aliases and not tool_input.parameters:
                 program = dataset_profile_sql(parents, KeyProfile(
                     left=ProfileKey(table="s1", columns=left), right=ProfileKey(table="s2", columns=right)))
             elif not program or left or right:
                 raise ToolInputError("Supply SQL alone or both ordered key lists.")
+            elif tool_input.parameters:
+                from .engineering import bind_parameters
+                program = bind_parameters(program, tool_input.parameters, "duckdb")
             request = ComputeRequest(inputs=tuple(
-                NamedInput(alias=f"s{i}", database_id=h.id, resource_version=h.scope_version)
+                NamedInput(alias=tool_input.aliases[i-1] if tool_input.aliases else f"s{i}", database_id=h.id, resource_version=h.scope_version)
                 for i, h in enumerate(parents, 1)
             ), program=program, language="sql")
             bundle, _ = prepare_compute_bundle(self._store, request, parents, cancelled=context.is_cancelled)
@@ -477,7 +486,7 @@ def compute_operations(store):
         bundle = store.resolve(handle.source.resource)
         return SavedProgram(job_id=handle.source.job_id(), source=handle.source, program=bundle.compute_program)
 
-    def operation(name, request, response, handler, capabilities):
+    def operation(name, request, response, handler, capabilities, *, max_output_bytes=1_048_576):
         def invoke(data, context):
             if not context.project_id or not context.session_id:
                 _deny()
@@ -488,12 +497,14 @@ def compute_operations(store):
                 _deny()
 
         return DlcOperationSpec(name=name, input_model=request, output_model=response, handler=invoke,
-                                scope="session", capabilities=capabilities)
+                                scope="session", capabilities=capabilities, max_output_bytes=max_output_bytes)
 
     from .analysis_plans import plan_operations
+    from .engineering import flow_operations
 
     write = ("filesystem_read", "filesystem_write")
     return (
+        *flow_operations(store, capture, compute, operation),
         *plan_operations(store, compute, operation),
         operation("datasets.list", DatasetListRequest, DatasetList, listing, ("filesystem_read",)),
         operation("datasets.capture", CaptureRequest, SnapshotReceipt, capture, write),

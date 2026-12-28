@@ -431,6 +431,8 @@ class DataStateStore:
             catalog_knowledge.initialize(connection)
             catalog_notes.initialize(connection)
             initialize_plans(connection)
+            from .engineering import initialize as initialize_flows
+            initialize_flows(connection)
             connection.execute("""CREATE TABLE IF NOT EXISTS python_exchanges (
                 id TEXT PRIMARY KEY, project_id TEXT NOT NULL, session_id TEXT NOT NULL,
                 status TEXT NOT NULL CHECK (status IN ('waiting', 'cancelled', 'imported')),
@@ -1916,6 +1918,7 @@ class DataStateStore:
             db.execute("BEGIN IMMEDIATE")
             db.execute("DELETE FROM published_window_settings WHERE session_id = ?", (session_id,))
             db.execute("DELETE FROM python_exchanges WHERE session_id = ?", (session_id,))
+            db.execute("DELETE FROM engineering_runs WHERE session_id = ?", (session_id,))
             db.execute("DELETE FROM analysis_plans WHERE session_id = ?", (session_id,))
             db.execute("INSERT OR IGNORE INTO retired_dataset_sessions VALUES (?)", (session_id,))
             rows = db.execute("SELECT id FROM file_datasets WHERE session_id = ?", (session_id,)).fetchall()

@@ -106,6 +106,13 @@ def test_compose_windows(runtime):
         }), ctx)
 
     keys = dict(left_columns=["商品类别", "币种"], right_columns=["商品类别", "币种"])
+    # Pi can reuse a single input and the exact query from a canvas step.
+    # Parameter binding must not mutate the shared SQLGlot parse cache.
+    for threshold, expected in [(0, left.row_count), (1, 0)]:
+        single = bind(left, aliases=["orders"], parameters={"threshold": threshold},
+                      sql="SELECT COUNT(*) AS n FROM orders WHERE $threshold = 0")
+        window, _, _ = query(runtime, compose._store.get_file_dataset(single.database_id), prepared_program=True)
+        assert int(window.output.rows[0]["n"]) == expected
     profile = bind(left, right, **keys)
     assert profile.input_rows == [left.row_count, right.row_count]
     bundle = compose._store.get_file_dataset(profile.database_id)

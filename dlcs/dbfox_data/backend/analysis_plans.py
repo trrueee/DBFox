@@ -54,7 +54,7 @@ class FrozenPlan(PlanKey):
     created_at: str
     program: str = Field(min_length=1, max_length=8192)
     program_sha256: str
-    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=2, max_length=4)
+    inputs: tuple[ComputeInputBinding, ...] = Field(min_length=1, max_length=4)
     original: OriginalResult
 
 

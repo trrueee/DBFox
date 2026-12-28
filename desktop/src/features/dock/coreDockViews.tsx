@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import {
+  GitBranchIcon,
   SparkleIcon,
   TerminalWindowIcon,
   MonitorIcon,
@@ -24,6 +25,7 @@ const ArtifactsDockContent = lazy(() =>
 const ExecutionJobsDock = lazy(() =>
   import("./ExecutionJobsDock").then((module) => ({ default: module.ExecutionJobsDock })),
 );
+const EngineeringDock = lazy(() => import("../engineering/EngineeringDock"));
 const ComputerDock = lazy(() => import("../computer/ComputerDock").then(module => ({ default: module.ComputerDock })));
 const BrowserDock = lazy(() => import("../browser/BrowserDock").then(module => ({ default: module.BrowserDock })));
 const InteractiveDock = lazy(() => import("../generatedUi/InteractiveDocument").then(m => ({ default: m.InteractiveDock })));
@@ -36,6 +38,17 @@ function ArtifactTabIcon({ view }: { view: WorkspaceDockTab }) {
 }
 
 export const coreDockViews: readonly DockViewContribution[] = [
+  {
+    viewType: CORE_DOCK_VIEW_TYPES.engineering,
+    preferredWidth: 820,
+    icon: () => <GitBranchIcon {...iconProps} />,
+    resolveTitle: () => "数据准备",
+    isVisible: (view, context) => !!view.projectId && view.projectId === context.activeProjectId,
+    render: (view, context) => view.projectId && view.projectId === context.activeProjectId
+      ? <Suspense fallback={<LoadingState label="正在打开数据准备" />}>
+          <EngineeringDock key={view.viewKey} projectId={view.projectId} />
+        </Suspense> : null,
+  },
   {
     viewType: CORE_DOCK_VIEW_TYPES.projectWorkbench,
     icon: view => useDlcStore.getState().contributions.connectors.find(item => item.id === view.stateKey)?.icon,
