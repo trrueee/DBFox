@@ -53,6 +53,7 @@ def table_memory(store, handle, revision, table_id, *, keys_only=False):
 def _plan(db, candidate, revision, today):
     """Choose the next review step without exposing saved prose or making a write."""
     retired = False
+    related = None
     # Look up the exact physical structure, even when the user used a new business
     # term. A matching grouping is not evidence of identical metric definitions.
     rows = db.execute("""
@@ -71,7 +72,25 @@ def _plan(db, candidate, revision, today):
         ORDER BY n.seq DESC
     """, (json.dumps(candidate["structure"]["tables"]), candidate["database_id"], candidate["resource_version"]))
     for row in rows:
-        if json.loads(row["pattern"]) != candidate["structure"]:
+        previous = json.loads(row["pattern"])
+        current = candidate["structure"]
+        if previous != current:
+            # A different measurement on the same grouping can be a useful
+            # counterexample. Do not classify it as a repeat, or revive withdrawn work.
+            if (related is None and candidate["current"] and not row["retired"]
+                    and revision == row["catalog_revision"] and not (row["due"] and row["due"] <= today)
+                    and all(previous.get(k) == current[k] for k in ("tables", "grouped_by", "join_equalities"))):
+                differences = []
+                for role in ("measure", "where", "having", "qualify"):
+                    before = [r for r in previous.get("roles", []) if r["role"] == role]
+                    after = [r for r in current["roles"] if r["role"] == role]
+                    if before != after:
+                        differences.append(role)
+                if "roles" not in previous:
+                    differences = ["prior_scope_incomplete"]
+                if differences:
+                    related = dict(note_id=row["seq"], schema=row["schema_name"], table=row["table_name"],
+                                   differs_in=differences)
             continue
         if row["retired"]:
             # No unsolicited prompt to recreate a deliberately retired method.
@@ -85,6 +104,8 @@ def _plan(db, candidate, revision, today):
         return "compare"
     if retired:
         return None
+    if related:
+        candidate["related"] = related
     return "consider_record" if candidate["current"] else "verify_again"
 
 
@@ -163,5 +184,5 @@ class CatalogMemory:
                 data["learning_candidates"] = items
         if not leads and not data.get("learning_candidates"):
             return ()
-        return (ContextFragment(source_id=self.id, source_version="2", lane="resource",
+        return (ContextFragment(source_id=self.id, source_version="3", lane="resource",
                                 content=json_dumps(data)),)

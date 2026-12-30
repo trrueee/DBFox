@@ -17,6 +17,31 @@ from .sql.parser import parse_sql
 from .store import DataStateStore, current_catalog_revision
 
 
+def _analysis_roles(select, field):
+    """Retain operator shape and physical operands, never values or projection aliases."""
+    roles = []
+
+    def add(role, expr):
+        if expr.find(exp.Select, exp.Window) is not None:
+            return
+        columns = [field(c) for c in expr.find_all(exp.Column)]
+        if not all(columns):
+            return
+        # SQLGlot node kinds are grammar, not arbitrary function or literal text.
+        # Preserve repeated operands, CASE, DISTINCT, FILTER and arithmetic.
+        shape = [node.key for node in expr.walk() if not isinstance(node, exp.Identifier)]
+        roles.append({"role": role, "operators": shape, "columns": columns})
+
+    for projection in select.expressions:
+        value = projection.unalias()
+        if value.find(exp.AggFunc) is not None:
+            add("measure", value)
+    for clause in ("where", "having", "qualify"):
+        if predicate := select.args.get(clause):
+            add(clause, predicate.this)
+    return roles
+
+
 def _patterns(payload):
     """Only direct physical bindings. Never guess through a CTE, expression or ambiguous name."""
     sql = payload.get("safeSql")
@@ -68,8 +93,12 @@ def _patterns(payload):
             columns = [field(node) for node in group.expressions]
             if all(columns):
                 pattern["grouped_by"] = columns
+            else:
+                pattern["unresolved_group"] = True
         if select.args.get("where") or select.args.get("having") or select.args.get("qualify"):
             pattern["filtered"] = True
+        if roles := _analysis_roles(select, field):
+            pattern["roles"] = roles
         patterns.append(pattern)
     return patterns
 
@@ -78,6 +107,7 @@ def _mentioned(pattern, request):
     """Match complete identifiers, including names embedded in a Han sentence."""
     names = {parts[-1] for parts in pattern["tables"]}
     names.update(col[-1] for col in pattern.get("grouped_by", ()))
+    names.update(col[-1] for role in pattern.get("roles", ()) for col in role["columns"])
     for group in pattern.get("join_equalities", ()):
         names.update(col[-1] for pair in group for col in pair)
     for side in ("left", "right"):
@@ -103,6 +133,9 @@ def _executed_patterns(ref, sql, result):
 
 def _catalog_pattern(db, database_id, pattern):
     """Resolve each identifier exactly. Do not persist derived names or SQL literals."""
+    if pattern.get("unresolved_group"):
+        # A derived grain is not an ungrouped population total.
+        return None
     tables = {}
     for parts in pattern["tables"]:
         if len(parts) not in (1, 2):
@@ -124,12 +157,14 @@ def _catalog_pattern(db, database_id, pattern):
     try:
         groups = [field(col) for col in pattern.get("grouped_by", [])]
         joins = [[[field(a), field(b)] for a, b in group] for group in pattern.get("join_equalities", [])]
+        roles = [dict(role, columns=[field(c) for c in role["columns"]]) for role in pattern.get("roles", ())]
     except (KeyError, ValueError):
         return None
-    if not groups and not joins:
+    if not groups and not joins and not any(r["role"] == "measure" for r in roles):
         return None
     scope = {"tables": [[t["schema_name"], t["table_name"]] for t in tables.values()],
-             "grouped_by": groups, "join_equalities": joins, "filtered": bool(pattern.get("filtered"))}
+             "grouped_by": groups, "join_equalities": joins, "filtered": bool(pattern.get("filtered")),
+             "roles": roles}
     if len(json_dumps(scope).encode()) <= 1400:
         return scope
     return None
@@ -156,7 +191,7 @@ def result_structure(db, context, ref, table_id, result_id, requested):
         scope = _catalog_pattern(db, ref.id, pattern)
         if scope == requested:
             return
-    raise ToolInputError("No matching cataloged join or grouping. Omit result_artifact_id for a narrative note.")
+    raise ToolInputError("No matching query structure. Omit result_artifact_id for a narrative note.")
 
 
 def learning_candidates(db, input, refs):
@@ -174,7 +209,7 @@ def learning_candidates(db, input, refs):
             continue
         ref, = result.resource_refs
         for pattern in _executed_patterns(ref, source.payload, result.payload):
-            if not (pattern.get("grouped_by") or pattern.get("join_equalities")):
+            if not (pattern.get("grouped_by") or pattern.get("join_equalities") or pattern.get("roles")):
                 continue
             scope = _catalog_pattern(db, ref.id, pattern)
             if not scope:
@@ -231,7 +266,7 @@ class QueryContext:
                     or source.payload["queryFingerprint"] != result.payload.get("queryFingerprint")):
                 continue
             ref, = result.resource_refs
-            if ref.kind != DATABASE_RESOURCE_KIND or (active and ref not in active):
+            if ref not in active:
                 continue
             try:
                 if source.payload.get("keyProfile") is not None:
@@ -260,8 +295,8 @@ class QueryContext:
                 break
         if not leads:
             return ()
-        return (ContextFragment(source_id=self.id, source_version="2", lane="evidence",
+        return (ContextFragment(source_id=self.id, source_version="3", lane="evidence",
             content=json_dumps({"historical_query_patterns": leads,
                 "limits": "Partial structure only. Prior execution does not establish valid joins or current "
-                          "values. key_profile records keys tested, not outcomes. Filters and expressions "
-                          "omitted. Inspect current sources and revalidate."})),)
+                          "values. key_profile records keys tested, not outcomes. Roles show operators and "
+                          "direct operands only. Literals and parameters omitted. Recheck populations and units."})),)

@@ -84,7 +84,7 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 - **跨会话的项目观察**。通过 [catalog_note](../../dlcs/dbfox_data/backend/catalog_notes.py) 关联到一个当前授权的数据库表。搜索可匹配主题、别名、声明列和结构涉及的物理表名，沿用 Catalog 的词组匹配、候选排序和分页，正文与依据留给按需检查。搜索结果中的 agent_note 和 confirmed_match 相互独立。
 
-- **同会话内的查询线索**。参考 [OpenMetadata 的使用关系](https://docs.open-metadata.org/v1.12.x/how-to-guides/data-discovery/discover)及 [DataHub 的 SQL 解析](https://github.com/datahub-project/datahub/blob/master/docs/lineage/sql_parsing.md)，[QueryContext](../../dlcs/dbfox_data/backend/query_context.py) 从内核已授权的近期 Artifact 中匹配完成运行的查询和执行结果，核对来源、版本和查询指纹。使用 SQLGlot 的作用域解析提取直接物理表、等值连接和分组。最多保留三组不同结构和 2,200 字符的条目。省略表达式、谓词值和业务行，保留可回查的结果引用。不会把 CTE 名当成物理表，也不从校验成功推导已执行。旧查询只提供探索方向。没有建立第二份历史库。
+- **同会话内的查询线索**。参考 [OpenMetadata 的使用关系](https://docs.open-metadata.org/v1.12.x/how-to-guides/data-discovery/discover)及 [DataHub 的 SQL 解析](https://github.com/datahub-project/datahub/blob/master/docs/lineage/sql_parsing.md)，[QueryContext](../../dlcs/dbfox_data/backend/query_context.py) 从内核已授权的近期 Artifact 中匹配完成运行的查询和执行结果，核对来源、版本和查询指纹。使用 SQLGlot 的作用域解析提取直接物理表、等值连接、分组和度量结构。最多保留三组不同结构和 2,200 字符的条目。保留可回查的结果引用，省略 SQL 原文、谓词值和业务行。不会把 CTE 名当成物理表，也不从校验成功推导已执行。旧查询只提供探索方向。没有建立第二份历史库。
 - **项目内明确共享的解释**。通过现有 catalog.review 操作可用 project: 前缀声明非内置实体，如 `project:station`。草案须由人确认并同意分享。两侧实体和键角色集合一致时，即使列名无共同字面，也可以按角色生成候选。键类型、单位、时间基准、粒度和适用范围不同会在路径中标出。候选保留两侧术语和修订。必须实时检查完整解释并验证值域。撤回或过期后不再用它产生候选。Agent 无权自行确认事实。
 
 关联判断参考 [MetricFlow 的实体图](https://docs.getdbt.com/docs/build/join-logic) 和 [RAT-SQL](https://aclanthology.org/2020.acl-main.677/) 对关系的显式处理。项目不要求先建立完整语义层。语义角色、完整主键、角色前缀和桥表是不同来源的线索，不能只靠匹配覆盖率确认身份。跨来源推断始终标记为未验证。实测与边界见[关联实验](../quality/schema-linking.md)。
@@ -93,14 +93,17 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 在已授权的普通数据库分析中，Pi 可直接使用 `catalog_note`。用户只需提出业务问题。AI 自行规划主题、适用范围和别名，发现可复用的粒度、单位、关联方法或用户更正时决定记录、合并、修订或停用。只读计算和上下文装配本身不写库。模型可以决定跳过，不保证每次都生成笔记。业务定义仍须人工明确确认才会标为已确认，AI 笔记无此依赖。
 
-[CatalogMemory](../../dlcs/dbfox_data/backend/catalog_memory.py) 按当前授权、来源代次和目录修订生成索引。在最近执行结果中核对 SQL 指纹，提取可解析的物理表、分组和等值关联。候选仅含结构、结果引用和复查提示，省略谓词值、原始行和笔记正文。自动召回和维护建议都不作为数据证据。以下是 `learning_candidates` 的规划规则。
+[CatalogMemory](../../dlcs/dbfox_data/backend/catalog_memory.py) 按当前授权、来源代次和目录修订生成索引。在最近执行结果中核对 SQL 指纹，提取可解析的物理表、分组、等值关联与聚合。候选仅含结构、结果引用和复查提示，省略谓词值、原始行和笔记正文。自动召回和维护建议都不作为数据证据。以下是 `learning_candidates` 的规划规则。
 
 | 条件 | AI 下一步 |
 | --- | --- |
 | 当前结构未见过 | `consider_record`，检查原表和同范围知识，判断是否值得沉淀 |
+| 同表、分组与连接下存在另一口径 | 当前候选可带 `related.note_id` 和 `differs_in`，供对照仍有效的笔记，旧版结构缺失标记为 `prior_scope_incomplete` |
 | 相同结构已有笔记 | `compare`，按 prior.note_id 查看范围，复用相同结论，有新增依据才修订 |
 | 目录变化或到达复查日期 | `recheck`，重新检查当前结构和数据 |
 | 仅在历史结果中多次出现 | `verify_again`，先重新执行验证，不直接附加历史结构 |
+
+`roles` 保留聚合投影、WHERE、HAVING、QUALIFY 的运算符种类及可直接绑定的列。条件聚合、先筛行再聚合和只对汇总结果筛选会产生不同结构。窗口、子查询或列来源不清的表达式跳过，无法解析的分组不作为全表聚合保存。结构有损，参数、常量和业务解释需另查，即使两个查询结构相同也可能选取不同人群。实现参照 [MetricFlow 对度量和过滤位置的区分](https://github.com/dbt-labs/metricflow/blob/main/metricflow_semantics/specs/metric_spec.py)和 [CHESS 的上下文检索](https://arxiv.org/abs/2405.16755)。项目笔记与可复用程序各自保留适用条件，参见 [Data Formulator 对分析经验的提炼](https://github.com/microsoft/data-formulator/blob/main/py-src/data_formulator/agents/agent_workflow_distill.py)。实际例子见[邮件增量复算](../quality/mail-increment.md)。
 
 例如订单与退款联合查询后，模型可以记录“店铺和订单号共同定位订单”的适用范围和测量依据。查询过同样的列不足以证明唯一性。附加结构时，准入阶段核验可访问结果、派生关系、来源和结构，写入时继续校验目录和修订。撤销后不再主动推荐重建相同方法。只读、飞书私密上下文或缺少权限时跳过共享写入。示例中的来源版本和修订由当前 schema_inspect 提供。
 

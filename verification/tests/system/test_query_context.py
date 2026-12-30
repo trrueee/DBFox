@@ -3,7 +3,7 @@ import sqlite3
 from contextlib import closing
 
 from dlcs.dbfox_data.backend.artifact_contracts import RESULT_VIEW_ARTIFACT_TYPE, SQL_ARTIFACT_TYPE
-from dlcs.dbfox_data.backend.query_context import QueryContext
+from dlcs.dbfox_data.backend.query_context import QueryContext, _patterns
 from dlcs.dbfox_data.backend.store import DataStateStore
 from engine.agent.artifact import Artifact, ArtifactRelation, ArtifactRelationType
 from engine.agent.context_fragment import ContextArtifactObservation, ContextContributionInput
@@ -11,6 +11,26 @@ from engine.resource import ResourceScopeRef
 from engine.runtime_composition import build_attempt_resource_resolver, build_product_tool_registry
 from engine.tools.runtime import ToolRunContext
 from verification.tests.system.test_dbfox_data_domain_model import _data_tool, _invoke, _snapshot
+
+
+def test_method_roles_distinguish_populations_and_aggregates_without_sql_values():
+    def roles(sql):
+        return _patterns({"dialect": "sqlite", "safeSql": sql})[0]["roles"]
+
+    all_rows = roles("SELECT arm, AVG(amount) AS value FROM sample GROUP BY arm")
+    assert all_rows == roles("SELECT s.arm, AVG(s.amount) AS other FROM sample s GROUP BY s.arm")
+    assert all_rows != roles("SELECT arm, SUM(amount) FROM sample GROUP BY arm")
+    selected = roles("SELECT arm, AVG(amount) FROM sample WHERE converted=1 GROUP BY arm")
+    assert selected[-1]["role"] == "where" and selected[-1]["columns"] == [["sample", "converted"]]
+    assert selected != roles("SELECT arm, AVG(amount) FROM sample WHERE visited=1 GROUP BY arm")
+    conditional = roles("SELECT COUNT(*), COUNT(DISTINCT account), "
+                        "AVG(CASE WHEN status='private-value' THEN amount END) FROM sample")
+    assert "star" in conditional[0]["operators"] and "distinct" in conditional[1]["operators"]
+    assert "case" in conditional[2]["operators"] and "private-value" not in json.dumps(conditional)
+    assert "roles" not in _patterns({"dialect": "sqlite", "safeSql":
+        "SELECT SUM(amount) FROM a JOIN b ON a.id=b.id"})[0]
+    assert _patterns({"dialect": "sqlite", "safeSql":
+        "SELECT SUM(amount) FROM sample GROUP BY date(created)"})[0]["unresolved_group"]
 
 
 def test_only_matching_completed_evidence_contributes_physical_patterns(tmp_path):
@@ -47,6 +67,9 @@ def test_only_matching_completed_evidence_contributes_physical_patterns(tmp_path
     assert scope["join_equalities"] == [[[["readings", "site"], ["locations", "id"]],
                                          [["readings", "tenant"], ["locations", "tenant"]]]]
     assert not context(source)
+    assert not contributor.build(ContextContributionInput(
+        run_id="next", session_id="s", current_request="readings", recent_artifacts=(result, source),
+        resource_refs=()))
     assert not context(result, source, active=ref.model_copy(update={"version": "1:2"}))
     assert not context(result.model_copy(update={"run_status": "failed"}), source)
     assert not context(result, source.model_copy(update={"payload": {"queryFingerprint": "another"}}))

@@ -55,12 +55,20 @@ class Finding(BaseModel):
     revisit_on: date | None = None
 
 
+class QueryRole(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    role: Literal["measure", "where", "having", "qualify"]
+    operators: list[str]
+    columns: list[list[Identifier]]
+
+
 class QueryStructure(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     tables: list[list[Identifier]] = Field(min_length=1, max_length=6)
     grouped_by: list[list[Identifier]]
     join_equalities: list[list[list[list[Identifier]]]]
     filtered: bool
+    roles: list[QueryRole] = Field(default_factory=list)
 
 
 class NoteInput(DatabaseTargetInput):
@@ -74,7 +82,7 @@ class NoteInput(DatabaseTargetInput):
     expected_revision: int = Field(default=0, ge=0, le=2**63-1, strict=True)
     finding: Finding | None = None
     result_artifact_id: ArtifactId | None = Field(default=None, description=(
-        "For reusable joins/grouping, supply result_artifact_id and structure from one current learning_candidate."))
+        "For reusable joins, groupings or measures, supply result_artifact_id and structure from one current learning_candidate."))
     structure: QueryStructure | None = None
     before: Number | None = None
 
@@ -241,6 +249,7 @@ class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
             aliases.add(_fold(db.execute("SELECT table_name FROM catalog_tables WHERE id=?", (table_id,)).fetchone()[0]))
             if req.structure:
                 aliases.update(_fold(t[-1]) for t in req.structure.tables)
+                aliases.update(_fold(c[-1]) for role in req.structure.roles for c in role.columns)
             db.executemany("INSERT INTO catalog_note_terms_v1(alias,seq) VALUES (?,?)",
                            [(a, seq) for a in aliases if a])
         row = db.execute("SELECT * FROM catalog_notes_v1 WHERE seq=?", (seq,)).fetchone()

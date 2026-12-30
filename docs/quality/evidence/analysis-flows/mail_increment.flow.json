@@ -1,0 +1,54 @@
+{
+  "flow": "mail_increment",
+  "version": 1,
+  "params": {
+    "margin": 0.4,
+    "cost": 0.15
+  },
+  "nodes": [
+    {
+      "id": "audience",
+      "kind": "source",
+      "inputs": [],
+      "code": "SELECT segment, visit, conversion, spend FROM mailing",
+      "grain": "每位随机分配客户，含零消费",
+      "x": 0,
+      "y": 80,
+      "database_id": "campaign",
+      "resource_version": ""
+    },
+    {
+      "id": "basis",
+      "kind": "sql",
+      "inputs": [
+        "audience"
+      ],
+      "code": "SELECT segment, COUNT(*) AS assigned, SUM(visit) AS visited, SUM(conversion) AS buyers,\n       ROUND(SUM(spend), 2) AS spend_usd, AVG(spend) AS per_assigned,\n       AVG(CASE WHEN conversion=1 THEN spend END) AS per_buyer\nFROM audience GROUP BY segment ORDER BY segment",
+      "grain": "分配组两周消费，美元，分别按全组与购买者计算",
+      "x": 260,
+      "y": 0
+    },
+    {
+      "id": "impact",
+      "kind": "python",
+      "inputs": [
+        "audience"
+      ],
+      "code": "import pandas as pd\nfrom scipy.stats import ttest_ind\n\nd = inputs['audience'].to_pandas()\na, b, c = 'Mens E-Mail', 'Womens E-Mail', 'No E-Mail'\nif d.isna().any().any() or set(d.segment) != {a,b,c}:\n    raise ValueError('Check missing data and assignment labels')\ngroups = {k: v.spend for k, v in d.groupby('segment')}\npairs = [(a,c), (b,c), (a,b)]\nrows = []\nfor left, right in pairs:\n    x, y = groups[left], groups[right]\n    ci = ttest_ind(x, y, equal_var=False).confidence_interval(1 - .05 / len(pairs))\n    rows.append((left, right, int(right == c), x.mean()-y.mean(), ci.low, ci.high))\nresult = pd.DataFrame(rows, columns=['arm','baseline','extra_sends','delta','lo','hi'])",
+      "grain": "每位分配客户消费差，美元，三组两两对比的 Bonferroni 同时 95% 区间（近似）",
+      "x": 260,
+      "y": 170
+    },
+    {
+      "id": "scenario",
+      "kind": "sql",
+      "inputs": [
+        "impact"
+      ],
+      "code": "SELECT arm, baseline,\n       delta * $margin - extra_sends * $cost AS contribution,\n       lo * $margin - extra_sends * $cost AS lower_usd,\n       hi * $margin - extra_sends * $cost AS upper_usd\nFROM impact",
+      "grain": "假设两种邮件同价、贡献率相同且非负，每位分配客户的增量贡献与区间，美元",
+      "x": 530,
+      "y": 170
+    }
+  ]
+}

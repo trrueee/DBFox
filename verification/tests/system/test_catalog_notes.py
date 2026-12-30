@@ -148,21 +148,26 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
             idempotency_key=name, scope_refs=source.refs, resources=source.resources,
             artifact_loader=artifacts.get, artifact_relation_loader=lambda *_: ())
 
-    for name, args in (("sql_validate", {"sql": "SELECT a.ref, SUM(a.fee) FROM incoming a "
-                           "JOIN other b ON a.ref=b.ref WHERE b.ref != 'private-filter' GROUP BY a.ref"}),
-                       ("sql_execute_readonly", {"validation_artifact_id": "sql"})):
-        tool = _data_tool(source.registry, name)
-        outcome = tool.run(tool.input_model.model_validate(args), invocation(name))
-        for a in outcome.artifacts:
-            artifacts[a.key] = Artifact(id=a.key, session_id="s", run_id="r", type=a.type, title=a.title,
-                payload=a.payload, resource_refs=a.resource_refs, schema_version=a.schema_version,
-                relations=[dict(relation=ArtifactRelationType.VALIDATED_BY, artifact_id="safety")] if a.key == "sql"
-                else [dict(relation=ArtifactRelationType.DERIVED_FROM, artifact_id="sql")] if a.key == "result" else [])
+    def execute(sql):
+        artifacts.clear()
+        for name, args in (("sql_validate", {"sql": sql}),
+                           ("sql_execute_readonly", {"validation_artifact_id": "sql"})):
+            tool = _data_tool(source.registry, name)
+            outcome = tool.run(tool.input_model.model_validate(args), invocation(name))
+            for a in outcome.artifacts:
+                artifacts[a.key] = Artifact(id=a.key, session_id="s", run_id="r", type=a.type, title=a.title,
+                    payload=a.payload, resource_refs=a.resource_refs, schema_version=a.schema_version,
+                    relations=[dict(relation=ArtifactRelationType.VALIDATED_BY, artifact_id="safety")] if a.key == "sql"
+                    else [dict(relation=ArtifactRelationType.DERIVED_FROM, artifact_id="sql")] if a.key == "result" else [])
+        return tuple(ContextArtifactObservation(artifact_id=a.id, artifact_type=a.type, observation_id=a.id,
+            schema_version=a.schema_version, payload=a.payload, resource_refs=a.resource_refs, run_status="running")
+            for a in artifacts.values())
+
+    sql = ("SELECT a.ref, SUM(a.fee) FROM incoming a "
+           "JOIN other b ON a.ref=b.ref WHERE b.ref != 'private-filter' GROUP BY a.ref")
+    recent = execute(sql)
     memory = next(c for c in (f(None) for f in source.snapshot.context_contributors)
                   if c.id == "dbfox.data.catalog_memory")
-    recent = tuple(ContextArtifactObservation(artifact_id=a.id, artifact_type=a.type, observation_id=a.id,
-        schema_version=a.schema_version, payload=a.payload, resource_refs=a.resource_refs, run_status="running")
-        for a in artifacts.values())
     context = ContextContributionInput(session_id="s", run_id="r", current_request="关联检查",
                                        resource_refs=source.refs, recent_artifacts=recent)
     fragment, = memory.build(context)
@@ -173,6 +178,9 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     structure = candidate["structure"]
     assert structure["join_equalities"] == [[[["main", "incoming", "ref"], ["main", "other", "ref"]]]]
     assert structure["grouped_by"] == [["main", "incoming", "ref"]] and structure["filtered"]
+    measure, population = structure["roles"]
+    assert measure["operators"] == ["sum", "column"] and measure["columns"] == [["main", "incoming", "fee"]]
+    assert population["role"] == "where" and population["columns"] == [["main", "other", "ref"]]
     assert not memory.build(context.model_copy(update={"resource_refs": ()}))
     older = tuple(a.model_copy(update={"run_status": "completed"}) for a in recent)
     assert not memory.build(context.model_copy(update={"recent_artifacts": older}))
@@ -192,6 +200,9 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     assert tool.admit(req, ctx).status == "allowed"
     forged = req.model_copy(update={"structure": req.structure.model_copy(update={"filtered": False})})
     assert tool.admit(forged, ctx).status == "blocked"
+    wrong_metric = req.structure.roles[0].model_copy(update={"operators": ["avg", "column"]})
+    wrong = req.structure.model_copy(update={"roles": [wrong_metric, *req.structure.roles[1:]]})
+    assert tool.admit(req.model_copy(update={"structure": wrong}), ctx).status == "blocked"
     assert tool.admit(req.model_copy(update={"result_artifact_id": "unavailable"}), ctx).status == "blocked"
     tool.run(req, ctx)
     found = source.inspect()["agent_notes"]["items"][0]
@@ -204,6 +215,16 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     plan, = json.loads(fragment.content)["learning_candidates"]
     assert plan["plan"] == "compare"
     assert plan["prior"] == {"schema": "main", "table": "incoming", "note_id": found["note_id"]}
+    # A new conversation independently executes a different measurement and population.
+    other_query = execute(sql.replace("SUM(", "AVG(").replace("WHERE b.ref", "WHERE a.ref"))
+    followup = context.model_copy(update={"session_id": "new", "run_id": "new-run",
+                                          "recent_artifacts": other_query})
+    fragment, = memory.build(followup)
+    different, = json.loads(fragment.content)["learning_candidates"]
+    assert different["plan"] == "consider_record"
+    assert different["related"] == dict(plan["prior"], differs_in=["measure", "where"])
+    assert "prior" not in different
+    execute(sql)
     # Retiring a separate scope must not hide the still-active method.
     other = req.model_copy(update={"applies_to": "Operations"})
     tool.run(other, ctx)
@@ -212,6 +233,8 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     fragment, = memory.build(context)
     assert json.loads(fragment.content)["learning_candidates"][0]["prior"] == plan["prior"]
     source.refresh()
+    fragment, = memory.build(followup)
+    assert "related" not in json.loads(fragment.content)["learning_candidates"][0]
     fragment, = memory.build(context)
     stale, = json.loads(fragment.content)["learning_candidates"]
     assert stale["plan"] == "recheck" and stale["prior"] == plan["prior"]

@@ -231,6 +231,8 @@ def register(host: BackendExtensionHost) -> None:
             "compare means inspect prior.note_id on its schema/table, reuse unchanged findings; recheck means "
             "retest stale notes before revision; verify_again means historical only, re-run before recording. "
             "A structure match alone proves neither scope, correctness nor business meaning. "
+            "related.note_id suggests a possible contrast or incomplete prior scope. Inspect differs_in and "
+            "the prior note. Roles omit literal values. Recheck filters, observation periods and denominators. "
             "Select durable grains, units, joins, business terms and pitfalls, including corrections even without "
             "a query candidate. Organize by source, table, stable topic and applies_to; use searchable aliases. "
             "Use catalog_note to record a concise observation with basis, or a hypothesis for inferences. "
