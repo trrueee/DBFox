@@ -249,5 +249,6 @@ class ProgramData:
         self.tools["query_data"].stream(
             ref, handle, request["sql"], invocation, stopped, approve,
             lambda cursor, metadata: encode(cursor, handle.dialect, sink, request["format"], checkpoint, metadata),
+            parameters=request.get("parameters"),
         )
         self.check()

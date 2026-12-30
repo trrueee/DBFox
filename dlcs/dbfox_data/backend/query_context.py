@@ -131,11 +131,8 @@ def _executed_patterns(ref, sql, result):
         return []
 
 
-def _catalog_pattern(db, database_id, pattern):
-    """Resolve each identifier exactly. Do not persist derived names or SQL literals."""
-    if pattern.get("unresolved_group"):
-        # A derived grain is not an ungrouped population total.
-        return None
+def resolved_inputs(db, database_id, pattern):
+    """Resolve direct input fields even when the complete operation is unsuitable for reuse."""
     tables = {}
     for parts in pattern["tables"]:
         if len(parts) not in (1, 2):
@@ -160,11 +157,19 @@ def _catalog_pattern(db, database_id, pattern):
         roles = [dict(role, columns=[field(c) for c in role["columns"]]) for role in pattern.get("roles", ())]
     except (KeyError, ValueError):
         return None
-    if not groups and not joins and not any(r["role"] == "measure" for r in roles):
+    return {"tables": [[t["schema_name"], t["table_name"]] for t in tables.values()],
+            "grouped_by": groups, "join_equalities": joins, "filtered": bool(pattern.get("filtered")),
+            "roles": roles}
+
+
+def _catalog_pattern(db, database_id, pattern):
+    if pattern.get("unresolved_group"):
+        # A derived grain is not an ungrouped population total.
         return None
-    scope = {"tables": [[t["schema_name"], t["table_name"]] for t in tables.values()],
-             "grouped_by": groups, "join_equalities": joins, "filtered": bool(pattern.get("filtered")),
-             "roles": roles}
+    scope = resolved_inputs(db, database_id, pattern)
+    if not scope or not (scope["grouped_by"] or scope["join_equalities"]
+                         or any(r["role"] == "measure" for r in scope["roles"])):
+        return None
     if len(json_dumps(scope).encode()) <= 1400:
         return scope
     return None

@@ -161,5 +161,9 @@ def test_preview_explains_unresolved_projection(tmp_path):
     source = Catalog(tmp_path, "CREATE TABLE incoming(ref TEXT, fee INTEGER);", "incoming")
     with pytest.raises(ToolInputError, match="Unknown column a.fee"):
         source.call("query_data", sql="SELECT a.fee FROM (SELECT ref FROM incoming) a")
+    with pytest.raises(ToolInputError, match="(?i)function unavailable_measure is unavailable"):
+        source.call("query_data", sql="SELECT unavailable_measure(fee) FROM incoming")
+    with pytest.raises(ToolInputError, match="projection_mismatch.*2, 1"):
+        source.call("query_data", sql="SELECT ref, fee FROM incoming UNION ALL SELECT ref FROM incoming")
     with pytest.raises(ToolInputError, match="explicitly"):
         source.call("query_data", sql="SELECT * FROM incoming LIMIT 1")

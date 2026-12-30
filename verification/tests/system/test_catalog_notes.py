@@ -55,6 +55,32 @@ def table_memory(source):
     return detail.memory
 
 
+def test_preview_recalls_current_inputs_without_copying_prior_claims(source):
+    tool = _data_tool(source.registry, "query_data")
+
+    def preview(sql):
+        ctx = ToolRunContext.for_invocation(request=None, tool_name=tool.name, invocation_id="preview",
+            idempotency_key="preview", scope_refs=source.refs, resources=source.resources)
+        result = tool.run(tool.input_model.model_validate(dict(sql=sql)), ctx)
+        view = tool.project_observation(status="success", output=result.model_dump(mode="json"), artifacts=[])
+        assert "related_notes" not in view.facts
+        return view.provider_payload.get("related_notes", [])
+
+    note(source)
+    sql = "SELECT AVG(t.fee) AS value FROM incoming t"
+    assert preview(sql) == [dict(note_id=source.inspect()["agent_notes"]["items"][0]["note_id"],
+                                 schema="main", table="incoming", kind="hypothesis", shared_columns=["fee"])]
+    assert preview("SELECT avg(fee) FROM incoming GROUP BY lower(ref)") == preview(sql)
+    assert not preview("SELECT SUM(1) AS fee FROM incoming")
+    assert not preview("SELECT COUNT(ref) FROM other")
+    note(source, "retire", expected_revision=1)
+    assert not preview(sql)
+    note(source, expected_revision=2)
+    assert preview(sql)
+    source.refresh()
+    assert not preview(sql)
+
+
 def test_automatic_recall_and_table_summary_only_project_active_versions(source):
     source.review(definition=definition())
     assert not table_memory(source) and not recall(source, "实际收款")

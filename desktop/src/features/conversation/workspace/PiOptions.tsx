@@ -12,7 +12,8 @@ export function PiOptions({ value, onChange, disabled, runs = [] }: {
   runs?: ConversationRun[];
 }) {
   const origins = runs.filter(run => run.status === "completed" || (
-    run.status === "failed" && !run.cancel_requested && run.error?.code.startsWith("MODEL_PROVIDER_")
+    run.status === "failed" && !run.cancel_requested
+    && (run.error?.code.startsWith("MODEL_PROVIDER_") || run.error?.code === "AGENT_DELIVERY_INCOMPLETE")
     && run.result.pi_checkpoint
   ));
   const origin = origins.find(run => run.id === value.branch_from_run_id);

@@ -80,7 +80,15 @@ assert not check["unequal_matched_totals"]
 - 搜索中的 `agent_note.note_id` 可交给 schema_inspect 的 `note_id`。更多条目用 `notes_before` 续读。留意结构变化、复查日期和相互矛盾的解释。观察只描述当时的范围，不能直接当成业务确认。
 - 同主题同范围修订时传当前 expected_revision。需要追溯时用 history，过时可 retire。范围不同的口径可以并存。复核后再更新旧目录上的结论。
 
+预览或学习候选里的 related_notes 是由实际引用列找到的待核实线索。shared_columns 说明相遇的原因，不能证明两次业务问题相同。用 schema_inspect 的 note_id 找回原口径，若结论影响行动，可从当前数据独立估计，再比较旧笔记的依据和偏差来源。
+
+## 可复算的工作经验
+
+交接时，稳定的业务语义适合留在目录。容易变化的数值或复杂判断，更适合保留从授权来源直接取数的 SQL、Python 或已有画布流程。可通过 dbfox.query_arrow 在程序内获取数据，避免从对话重抄统计量。把容易变动的决策条件作为参数，在程序旁说明适用人群、失败条件、复核方法和哪些输入变化会推翻判断。把实际运行过的程序相对路径写入 basis，方便接手人检查。未执行的草稿不能称为已验证。
+
 可共享的项目术语和交付约定可保留在 knowledge/，复用程序可放在 scripts/、queries/。用原生查找和读取按需访问。项目 skills/ 下的 SKILL.md 只是候选方法，显式信任和安装前不自动执行。工作区权限与数据库权限分开，项目文件不要复制受限内容。
+
+项目 SQL 可用命名值参数（如 `:cutoff`），由驱动绑定，表名和列名不能用参数替代。沿用现有计算时，可把变化的条件放在 JSON 对象文件，运行 `dbfox query SOURCE --sql-file queries/model.sql --params-file scope.json --output result.parquet --receipt run.dbfox.json`。也可用 `dbfox.query_arrow(source, sql, parameters=values)`。无参数时省略参数文件。可选的版本记录只跟踪本地文件，`dbfox check run.dbfox.json` 能定位变化。它不确认数据库仍然相同，也不证明业务假设成立。
 
 ## 选择计算位置
 

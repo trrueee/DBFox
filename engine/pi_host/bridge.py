@@ -90,6 +90,29 @@ _GUIDANCE = (
 )
 
 
+def _local_lineage(folder, visible):
+    """Connect visible files using local receipts. Never expand paths supplied by receipt content."""
+    links = []
+    names = set(visible)
+    for path in [p for p in visible if p.endswith(".dbfox.json")][:6]:
+        try:
+            record = load_object(folder.read_text_file(path).content)
+            if record.get("format") != "dbfox.files.v1":
+                continue
+            link = {"receipt": path}
+            for role in ("inputs", "outputs"):
+                files = record.get(role)
+                if not isinstance(files, dict) or not files or not files.keys() <= names:
+                    break
+                link[role] = sorted(files)
+            else:
+                if len(canonical_dumps([*links, link])) <= 900:
+                    links.append(link)
+        except (OSError, ValueError, KeyError, RecursionError):
+            continue
+    return links
+
+
 def project_inventory(folder):
     """Surface entry points without loading project instructions or following a whole tree."""
     listing = folder.list_directory()
@@ -131,8 +154,12 @@ def project_inventory(folder):
             if size <= budget:
                 sample.append(entry.relative_path)
                 budget -= size
-    return {"names": names, "partial": listing.truncated or len(names) != len(listing.entries),
-            "nested_examples": sample}
+    inventory = {"names": names, "partial": listing.truncated or len(names) != len(listing.entries),
+                 "nested_examples": sample}
+    links = _local_lineage(folder, [n for n in names if not n.endswith("/")] + sample)
+    if links:
+        inventory["declared_file_links_unverified"] = links
+    return inventory
 
 
 class PiHarness:
@@ -321,7 +348,8 @@ class PiHarness:
                             "Inside programs SOURCE can be a unique granted name or exact ID (dbfox.sources()). "
                             "dbfox sources, dbfox search [SOURCE] TERM, dbfox inspect SOURCE TABLE, "
                             "dbfox --help for comparing catalogs and browsing tables. "
-                            "dbfox query SOURCE --sql-file query.sql --output rows.parquet. "
+                            "dbfox query SOURCE --sql-file query.sql --output rows.parquet "
+                            "[--params-file values.json for :name bindings] [--receipt run.dbfox.json]. "
                             "Python: import dbfox; with dbfox.query_arrow(source, sql) as batches: ... "
                             "Files persist in the project. Never display the command environment.")
         with account_session(target, account, control), open_host(self.node, control) as host:
@@ -391,6 +419,7 @@ class PiHarness:
         answer = None
         failure = None
         evidence: list[str] = []
+        reported_gaps = set()
         while True:
             event = host.receive(control.deadline)
             kind = event["type"]
@@ -642,7 +671,18 @@ class PiHarness:
                             raise RunControlError("AGENT_DELIVERY_INCOMPLETE", "数据快照引用无效。") from exc
                     context = ContextAssembler(db, resource_discovery=self.discover).for_completion(
                         self._product(db, run_id))
-                    decision = self.delivery.evaluate_delivery(context=context, model_result=answer)
+                    decision = self.delivery.evaluate_delivery(context=context, model_result=answer, allow_retry=True)
+                # Let Pi handle an actionable delivery gap while the live observations
+                # are still available. Never infer citations from prose or replay actions.
+                if (decision.kind is CompletionKind.REPAIR and decision.missing == ["structured_evidence"]
+                        and answer.submitted_answer is None and context.citable_artifact_ids
+                        and event.get("boundary") and background_tools is None and not office and not remote):
+                    gap = frozenset(context.citable_artifact_ids)
+                    if gap not in reported_gaps:
+                        reported_gaps.add(gap)
+                        answer = None
+                        host.send({"deliveryFeedback": decision.reason})
+                        continue
                 if decision.kind is not CompletionKind.SYNTHESIZE:
                     raise RunControlError("AGENT_DELIVERY_INCOMPLETE", decision.reason)
                 evidence = decision.evidence_artifact_ids

@@ -132,7 +132,9 @@ def restore(
 
 
 def recovery_turn(run: AgentRun) -> str | None:
-    if run.status != "failed" or run.cancel_requested or not str(run.error_code).startswith("MODEL_PROVIDER_"):
+    if run.status != "failed" or run.cancel_requested:
+        return None
+    if run.error_code != "AGENT_DELIVERY_INCOMPLETE" and not str(run.error_code).startswith("MODEL_PROVIDER_"):
         return None
     return load_object(str(run.result_json or "{}")).get("pi_checkpoint")
 

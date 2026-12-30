@@ -105,6 +105,10 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 `roles` 保留聚合投影、WHERE、HAVING、QUALIFY 的运算符种类及可直接绑定的列。条件聚合、先筛行再聚合和只对汇总结果筛选会产生不同结构。窗口、子查询或列来源不清的表达式跳过，无法解析的分组不作为全表聚合保存。结构有损，参数、常量和业务解释需另查，即使两个查询结构相同也可能选取不同人群。实现参照 [MetricFlow 对度量和过滤位置的区分](https://github.com/dbt-labs/metricflow/blob/main/metricflow_semantics/specs/metric_spec.py)和 [CHESS 的上下文检索](https://arxiv.org/abs/2405.16755)。项目笔记与可复用程序各自保留适用条件，参见 [Data Formulator 对分析经验的提炼](https://github.com/microsoft/data-formulator/blob/main/py-src/data_formulator/agents/agent_workflow_distill.py)。实际例子见[邮件增量复算](../quality/mail-increment.md)。
 
+[DS-Agent](https://arxiv.org/abs/2402.17453)根据执行反馈重新选择案例，[ExpeL](https://arxiv.org/abs/2308.10144)区分具体经验和可迁移判断。[Data Formulator 的检索实现](https://github.com/microsoft/data-formulator/blob/main/py-src/data_formulator/knowledge/store.py)会利用当前表名。DBFox 在查询成功后用物理输入补充问题文本检索，具体计算留在可编辑的项目程序中。
+
+实际执行的列也能找回没有 SQL 结构的历史观察。只读预览和未匹配到既有方法的当前学习候选，可按参与聚合、分组、筛选和等值连接的物理列关联同表笔记。按共享列数、记录新旧排列，最多返回三条 `related_notes`，使用 `schema_inspect(note_id)` 查看原文。预览仅向本次调用提供线索，不能据此绑定查询证据。来源代次、目录修订、复查日期、撤销均影响召回。
+
 例如订单与退款联合查询后，模型可以记录“店铺和订单号共同定位订单”的适用范围和测量依据。查询过同样的列不足以证明唯一性。附加结构时，准入阶段核验可访问结果、派生关系、来源和结构，写入时继续校验目录和修订。撤销后不再主动推荐重建相同方法。只读、飞书私密上下文或缺少权限时跳过共享写入。示例中的来源版本和修订由当前 schema_inspect 提供。
 
 ```json
@@ -213,12 +217,15 @@ dbfox discover "客户" "付款" --source SOURCE --source OTHER
 dbfox inspect SOURCE orders --structure-only
 dbfox inspect SOURCE orders --column amount --column 金额
 dbfox query SOURCE --sql-file analysis.sql --output orders.parquet
+dbfox query SOURCE --sql-file queries/model.sql --params-file scope.json --output run.parquet --receipt run.dbfox.json
 dbfox query SOURCE --sql-file - --format arrow
 ```
 
 省略来源时 search 逐个返回本次命令获授权来源的首屏。指定来源后可用 `--cursor` 续读。tables 和 inspect 的游标是 JSON 对象，search 的游标是字符串。Python 可用 `dbfox.search_sources(term)`、`dbfox.iter_search(source, term)` 和 `dbfox.discover(sources, terms)`。程序调用已注册的目录工具，同样受命令授权约束。
 
 最后一条从标准输入读取 UTF-8 SQL，向标准输出交付二进制。调用方必须检查退出码。Windows PowerShell 直接用文件参数避免文本重编码。输出只创建新文件，同目录暂存完成后通过硬链接发布。也可以在 [Python 客户端](../../engine/pi_host/compute/dbfox.py) 中用 `with dbfox.query_arrow(source, sql) as reader` 按批消费，或用 `dbfox.query_file(source, sql, path)` 保存。
+
+可复用 SQL 用 `:name` 占位，`--params-file` 接收 JSON 标量字典。Python 的 `query_arrow` 和 `query_file` 对应 `parameters=`。与已有应用查询共享 SQLGlot 占位符核对、驱动绑定和带参数的查询指纹。值不用于拼接 SQL，不传入凭据。可选的 `--receipt` 用已有 `dbfox.track` 记录项目相对路径的 SQL、参数文件和结果版本。Pi 启动时只在已列出的文件中展示声明的输入输出关系，不依据版本文件打开其他路径。用 `dbfox check run.dbfox.json` 复核本地变动，数据库内容和结论仍需独立验证。
 
 完整流从 [单次查询](../../dlcs/dbfox_data/backend/direct_query.py) 获得内存中的 SQL 和安全 Artifact。流式校验保留用户 SQL 的行数语义，预览的自动 LIMIT 不应用于程序流。危险语句、显式列要求、来源范围和数据库超时继续生效。需要确认的读取会显示实际执行 SQL。数据库驱动消费游标，DuckDB 直接交付 Arrow 批次。源 ID、代次与查询指纹写入 Arrow schema 元数据。不同查询不保证在同一事务快照内。
 

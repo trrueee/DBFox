@@ -20,7 +20,7 @@ _DIGESTS = {
     "skills/commerce-analysis/SKILL.md": "a1db69c3aec537bd7b00ff9c34a8b9b3f0230aa7fdaa365a608f52b06bbd7a74",
     "skills/commerce-modeling/SKILL.md": "3d15551341cecfd7006c0db34b4f07f19bce58291b9ebc8ec861065825b8175f",
     "skills/commerce-review/SKILL.md": "5c82ad8799f62f9ca952d491914b763a0e97198ea8dcf7b3e5795a9c721eee43",
-    "skills/commerce-diagnostics/SKILL.md": "bcf1b353ef4e6cb90c1d17fd0115461e54a78e194ccc591ddc7a0b824c688828",
+    "skills/commerce-diagnostics/SKILL.md": "e1ea164382795bb4c6f304ecddf5b3379419a166d355a7b3fd63c61cb9c8ed72",
     "skills/commerce-quality/SKILL.md": "d6a3a1477d5899bb9ea20c81cf3bcbef3c9433b7866db2befed1c0b616e9131c",
 }
 

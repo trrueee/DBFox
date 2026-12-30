@@ -1,6 +1,6 @@
 """Client for the current confirmed DBFox command. Uses only stdlib until Arrow is requested."""
 import argparse
-from contextlib import contextmanager, ExitStack
+from contextlib import contextmanager, ExitStack, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -91,11 +91,11 @@ def inspect(source, table, *, column_terms=None, cursor=None, knowledge_term=Non
                                        column_terms=column_terms, cursor=cursor, knowledge_term=knowledge_term)))
 
 
-def _query(source, sql, format):
+def _query(source, sql, format, parameters):
     # Withhold the IPC end marker / Parquet footer until the server confirms
     # successful transaction cleanup and a final authority check.
     tail = b""
-    for block in _chunks("query", source=source, sql=sql, format=format):
+    for block in _chunks("query", source=source, sql=sql, format=format, parameters=parameters):
         data = tail + block
         if len(data) > 8:
             yield data[:-8]
@@ -131,10 +131,10 @@ class _Reader:
 
 
 @contextmanager
-def query_arrow(source, sql):
+def query_arrow(source, sql, *, parameters=None):
     """Use as a context manager. Iteration streams batches, read_all() materializes locally."""
     import pyarrow.ipc as ipc
-    raw = _Reader(_query(source, sql, "arrow"))
+    raw = _Reader(_query(source, sql, "arrow", parameters))
     try:
         with ipc.open_stream(raw) as reader:
             yield reader
@@ -158,13 +158,13 @@ def _output_file(path, replace):
         Path(tmp.name).unlink(missing_ok=True)
 
 
-def query_file(source, sql, output, *, replace=False):
+def query_file(source, sql, output, *, replace=False, parameters=None):
     path = Path(output)
     format = {".parquet": "parquet", ".arrow": "arrow"}.get(path.suffix.lower())
     if format is None:
         raise ValueError("Use .parquet or .arrow (IPC stream).")
     with _output_file(path, replace) as tmp:
-        for block in _query(source, sql, format):
+        for block in _query(source, sql, format, parameters):
             tmp.write(block)
 
 
@@ -426,6 +426,8 @@ def main():
     sql = cmd.add_mutually_exclusive_group(required=True)
     sql.add_argument("--sql")
     sql.add_argument("--sql-file", help="UTF-8 path, or - for stdin")
+    cmd.add_argument("--params-file", help="JSON object of scalar values bound to :name placeholders")
+    cmd.add_argument("--receipt", help="Record local SQL, parameter file and output versions using dbfox.track")
     target = cmd.add_mutually_exclusive_group(required=True)
     target.add_argument("--format", choices=["arrow", "parquet"], help="binary stdout")
     target.add_argument("--output", help="new .parquet or .arrow file")
@@ -451,18 +453,30 @@ def main():
         if args.action == "check" and not result["files_match"]:
             sys.exit(1)
         return
-    statement = args.sql if args.sql is not None else (
-        sys.stdin.buffer.read().decode("utf-8-sig") if args.sql_file == "-"
-        else Path(args.sql_file).read_text(encoding="utf-8-sig"))
-    if args.output:
-        query_file(args.source, statement, args.output, replace=args.replace)
-    else:
-        if args.replace:
-            parser.error("--replace requires --output")
-        if sys.stdout.isatty():
-            parser.error("Pipe binary output to a program or use --output.")
-        for block in _query(args.source, statement, args.format):
-            sys.stdout.buffer.write(block)
+    receipt = nullcontext()
+    if args.receipt:
+        if not args.sql_file or args.sql_file == "-" or not args.output:
+            parser.error("--receipt requires --sql-file and --output with relative project paths")
+        inputs = [args.sql_file] + ([args.params_file] if args.params_file else [])
+        receipt = track(args.receipt, inputs=inputs, outputs=[args.output], replace=args.replace)
+    with receipt:
+        statement = args.sql if args.sql is not None else (
+            sys.stdin.buffer.read().decode("utf-8-sig") if args.sql_file == "-"
+            else Path(args.sql_file).read_text(encoding="utf-8-sig"))
+        values = None
+        if args.params_file:
+            values = json.loads(Path(args.params_file).read_text(encoding="utf-8-sig"))
+            if not isinstance(values, dict):
+                parser.error("--params-file requires a JSON object")
+        if args.output:
+            query_file(args.source, statement, args.output, replace=args.replace, parameters=values)
+        else:
+            if args.replace:
+                parser.error("--replace requires --output")
+            if sys.stdout.isatty():
+                parser.error("Pipe binary output to a program or use --output.")
+            for block in _query(args.source, statement, args.format, values):
+                sys.stdout.buffer.write(block)
 
 
 if __name__ == "__main__":

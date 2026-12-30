@@ -153,6 +153,8 @@ def _snapshot(store, context, handle, sql):
                 or check.output.get("requires_confirmation")):
             reasons = {"select_star": "请用明确列名替换 SELECT *。",
                        "schema_error": "EXPLAIN 未识别表或字段，请核对来源与上游列名。",
+                       "function_unavailable": "来源不支持该函数或参数组合，可在下游 SQL 或 Python 节点计算。",
+                       "projection_mismatch": "集合运算两侧的结果列数不同，请核对每段 SELECT 的投影列。",
                        "syntax_error": "EXPLAIN 发现语法错误，请核对节点 SQL 方言。",
                        "guardrail_reject": "请使用单条只读 SELECT，明确投影列并检查表达式。"}
             hints = [reasons[r] for r in check.output.get("blocked_reasons", []) if r in reasons]

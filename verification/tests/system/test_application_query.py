@@ -87,8 +87,9 @@ def test_production_review_pins_definition_but_not_values(tmp_path):
     module = import_module(spec.handler.__module__)
     renderer = import_module(module.__package__ + ".sql.bound_parameters")
     for dialect in ("postgresql", "mysql"):
-        statement, values = module._statement(spec.input_model.model_validate({
+        query_spec = spec.input_model.model_validate({
             **request, "sql":"SELECT id FROM readings WHERE id = :n AND label LIKE 'x%'"
-        }), dialect)
+        })
+        statement, values = renderer.bind_values(query_spec.sql, query_spec.parameters, dialect)
         sql, args = renderer.render_dbapi_sql(statement, dialect, values)
         assert "%(dbfox_p0)s" in sql and "x%%" in sql and args == {"dbfox_p0":1}

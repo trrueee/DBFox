@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 from uuid import uuid4
+from pydantic import ConfigDict, TypeAdapter
+from sqlglot.errors import SqlglotError
 
 from dbfox_dlc_api import (
     Artifact, BaseTool, Field, ToolExecutionSpec, ToolInputError, ToolObservationProjection,
@@ -10,12 +12,22 @@ from dbfox_dlc_api import (
 )
 
 from .database_selection import select_database
+from .contracts import DatabaseHandle
+from .catalog_memory import preview_leads
 from .resource_kind import DATABASE_RESOURCE_KIND as DATABASE
-from .tool_contracts import DatabaseTargetInput, QueryResultOutput, SqlExecuteReadonlyInput, SqlValidateInput
+from .sql.bound_parameters import bind_values
+from .tool_contracts import DatabaseTargetInput, JsonObject, QueryResultOutput, SqlExecuteReadonlyInput, SqlValidateInput
 
 
 class QueryInput(DatabaseTargetInput):
     sql: str = Field(min_length=1, max_length=50_000)
+
+
+_VALUES = TypeAdapter(dict[str, str | int | float | bool | None], config=ConfigDict(strict=True, allow_inf_nan=False))
+
+
+class PreviewOutput(QueryResultOutput):
+    related_notes: list[JsonObject] = Field(default_factory=list)
 
 
 class _Read:
@@ -41,6 +53,10 @@ class _Read:
             reason = "SQL rejected: " + ", ".join(output.blocked_reasons)
             if "select_star" in output.blocked_reasons:
                 reason += ". Name the projected columns explicitly, even with LIMIT."
+            for code in ("function_unavailable", "projection_mismatch"):
+                if code in output.blocked_reasons:
+                    prefix = f"EXPLAIN dry-run failed ({code}): "
+                    reason += ". " + " ".join(m[len(prefix):] for m in output.messages if m.startswith(prefix))
             if "schema_error" in output.blocked_reasons:
                 for message in output.messages:
                     missing = re.fullmatch(
@@ -77,16 +93,17 @@ class _Read:
                 and self.approve(subject["safety"]["safeSql"]) and not self.is_cancelled())
 
 
-class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
+class QueryDataTool(BaseTool[QueryInput, PreviewOutput]):
     name = "query_data"
     group = "query"
     description = (
         "Run one read-only SELECT with explicit columns for a small preview or aggregate. "
         "Returns bounded rows, no saved result. For approval, citations or snapshots use "
-        "sql_validate then sql_execute_readonly."
+        "sql_validate then sql_execute_readonly. related_notes are unverified pointers from matching "
+        "physical inputs. Inspect with schema_inspect(note_id). Check prior claims against live results."
     )
     input_model = QueryInput
-    output_model = QueryResultOutput
+    output_model = PreviewOutput
     presentation = ToolPresentation(title="只读查询预览", category="query")
     policy = ToolPolicy(allowed_execution_modes=("user_requested_read", "agent_autonomous_read"))
     execution = ToolExecutionSpec(
@@ -94,8 +111,8 @@ class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
         required_resources=(ToolResourceRequirement(kind=DATABASE, selector_field="database_id"),),
     )
 
-    def __init__(self, validator, executor):
-        self.validator, self.executor = validator, executor
+    def __init__(self, validator, executor, store):
+        self.validator, self.executor, self.store = validator, executor, store
 
     def cancel(self, invocation_id):
         self.executor.cancel(invocation_id)
@@ -108,7 +125,8 @@ class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
         if any(c["rule"] in ("auto_limit", "limit_hard_cap")
                for c in validation.output.execution_safety_decision["guardrail"]["checks"]):
             result = result.model_copy(update={"warnings": [*result.warnings, "Server applied a preview LIMIT."]})
-        return result
+        leads = preview_leads(self.store, ref, handle.dialect, result.safe_sql) if isinstance(handle, DatabaseHandle) else []
+        return PreviewOutput(**result.model_dump(), related_notes=leads)
 
     def project_observation(self, *, status, output, artifacts):
         if status != "success":
@@ -116,12 +134,18 @@ class QueryDataTool(BaseTool[QueryInput, QueryResultOutput]):
         facts = {k: output[k] for k in ("columns", "column_types", "warnings")}
         facts["returned_rows"] = len(output["rows"])
         facts["truncated"] = output["truncated"] or len(output["rows"]) < output["row_count"]
+        hints = {"related_notes": output["related_notes"]} if output.get("related_notes") else {}
         return ToolObservationProjection(summary="只读查询预览（行值仅本次执行可见，恢复后需重新查询）", facts=facts,
-                                         provider_payload={**facts, "rows": output["rows"],
+                                         provider_payload={**facts, **hints, "rows": output["rows"],
                                                            "executed_sql": output["safe_sql"]})
 
     def stream(self, ref, handle, sql, invocation, cancelled, approve, consume, *, parameters=None):
         read = _Read(ref, handle, invocation, "agent_autonomous_read", cancelled, approve)
+        if parameters is not None:
+            try:
+                sql, parameters = bind_values(sql, _VALUES.validate_python(parameters), handle.dialect)
+            except (ValueError, SqlglotError) as exc:
+                raise ToolInputError("Supply scalar values matching the named SQL placeholders.") from exc
         validation = self.validator.validate(SqlValidateInput(database_id=ref.id, sql=sql), read, streaming=True, parameters=parameters)
         request = read.bind(validation)
         artifact = read.artifact(request.validation_artifact_id)

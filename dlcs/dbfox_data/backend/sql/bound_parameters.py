@@ -12,7 +12,7 @@ from sqlglot.dialects.duckdb import DuckDB
 
 from dbfox_dlc_api import json_dumps
 
-from .parser import normalize_dialect
+from .parser import normalize_dialect, parse_sql
 
 
 _INTERNAL_PARAMETER = re.compile(r"^dbfox_p\d+$")
@@ -22,6 +22,23 @@ class _DuckDBBoundGenerator(DuckDB.Generator):
     def placeholder_sql(self, expression: exp.Placeholder) -> str:
         name = expression.name
         return f"${name}" if name else "?"
+
+
+def bind_values(sql, parameters, dialect):
+    if not parameters:
+        return sql, {}
+    trees = parse_sql(sql, dialect)
+    if len(trees) != 1 or not isinstance(trees[0], exp.Query):
+        raise ValueError("Expected one query")
+    tree = trees[0].copy()  # never mutate the shared parser cache
+    slots = {name: f"dbfox_p{i}" for i, name in enumerate(sorted(parameters))}
+    nodes = list(tree.find_all(exp.Placeholder))
+    if (any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) for name in slots)
+            or {node.name for node in nodes} != slots.keys()):
+        raise ValueError("Parameter declaration mismatch")
+    for node in nodes:
+        node.replace(exp.Placeholder(this=slots[node.name]))
+    return tree.sql(dialect=normalize_dialect(dialect)), {slots[k]: v for k, v in parameters.items()}
 
 
 def parameter_fingerprint(parameters: Mapping[str, Any] | None) -> str | None:

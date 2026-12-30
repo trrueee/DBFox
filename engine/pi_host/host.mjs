@@ -404,7 +404,11 @@ function product(pi) {
   });
   pi.on("agent_before_settle",async event=>{
     if (event.outcome!=="completed") return;
-    const reply=await rpc(()=>({type:"delivery",entries:checkpoint()}));
+    const reply=await rpc(()=>({type:"delivery",boundary:true,entries:checkpoint()}));
+    if (reply.deliveryFeedback) {
+      return {continue:true,entries:[{type:"custom_message",customType:"dbfox.delivery",
+        content:reply.deliveryFeedback,display:false}]};
+    }
     await queueInputs(reply);
   });
 }

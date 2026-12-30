@@ -6,15 +6,11 @@ from decimal import Decimal
 from hashlib import sha256
 import json
 import math
-import re
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlglot import exp
 
 from dbfox_dlc_api import DlcOperationError, DlcOperationSpec
-
-from .sql.parser import normalize_dialect, parse_sql
 
 Scalar = str | int | float | bool | None
 
@@ -35,23 +31,6 @@ class QueryResponse(BaseModel):
     version: str
     observed_at: str | None = None
     review_sql: str | None = None
-
-
-def _statement(request, dialect):
-    if not request.parameters:
-        return request.sql, {}
-    trees = parse_sql(request.sql, dialect)
-    if len(trees) != 1 or not isinstance(trees[0], exp.Query):
-        raise ValueError("Expected one query")
-    tree = trees[0].copy()  # never mutate the shared parser cache
-    slots = {name: f"dbfox_p{i}" for i, name in enumerate(sorted(request.parameters))}
-    nodes = list(tree.find_all(exp.Placeholder))
-    if (any(not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) for name in slots)
-            or {node.name for node in nodes} != slots.keys()):
-        raise ValueError("Parameter declaration mismatch")
-    for node in nodes:
-        node.replace(exp.Placeholder(this=slots[node.name]))
-    return tree.sql(dialect=normalize_dialect(dialect)), {slots[k]: v for k, v in request.parameters.items()}
 
 
 def _cell(value):
@@ -80,7 +59,6 @@ def operation(store, tool):
         try:
             ref = resolve()
             handle = store.resolve(ref)
-            statement, parameters = _statement(request, handle.dialect)
 
             def approve(safe_sql):
                 nonlocal review
@@ -113,8 +91,8 @@ def operation(store, tool):
                                      fingerprint=provenance["dbfox.query_fingerprint"],
                                      observed_at=datetime.now(timezone.utc).isoformat())
 
-            result = tool.stream(ref, handle, statement, invocation, context.is_cancelled,
-                                 approve, consume, parameters=parameters)
+            result = tool.stream(ref, handle, request.sql, invocation, context.is_cancelled,
+                                 approve, consume, parameters=request.parameters)
             if resolve() != ref:
                 raise PermissionError()
             return result

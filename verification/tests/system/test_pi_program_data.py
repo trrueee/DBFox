@@ -14,12 +14,37 @@ import pytest
 
 from engine.agent.resource_refs import ProjectResourceDescriptor
 from engine.pi_host import program_data
+from engine.pi_host.bridge import _local_lineage
+from engine.pi_host.session import recovery_turn
 from engine.pi_host.arrow_stream import encode
 from engine.pi_host.compute import dbfox
 from engine.pi_host.compute_env import CLIENT
 from engine.pi_host.program_data import ProgramData, DATABASE, WORKSPACE
 from engine.tools.materialization import materialize_tools
 from verification.tests.system.test_catalog_knowledge import Catalog
+
+
+def test_recoverable_delivery_needs_a_settled_tool_turn():
+    run = SimpleNamespace(status="failed", error_code="AGENT_DELIVERY_INCOMPLETE",
+                          cancel_requested=False, result_json="{}")
+    assert recovery_turn(run) is None
+    run.result_json = json.dumps({"pi_checkpoint": "completed-tools"})
+    assert recovery_turn(run) == "completed-tools"
+    run.cancel_requested = True
+    assert recovery_turn(run) is None
+    run.cancel_requested = False
+    run.error_code = "AGENT_RUNTIME_ERROR"
+    assert recovery_turn(run) is None
+
+
+def test_only_visible_paths_link_local_results_to_programs():
+    receipt = dict(format="dbfox.files.v1", inputs={"queries/q.sql": "private"}, outputs={"out.parquet": "private"})
+    files = {"run.dbfox.json": json.dumps(receipt), "invalid.dbfox.json": "{",
+             "other.dbfox.json": json.dumps(dict(receipt, inputs={"../outside": "private"}))}
+    folder = SimpleNamespace(read_text_file=lambda path: SimpleNamespace(content=files[path]))
+    assert not _local_lineage(folder, [*files, "queries/q.sql"])
+    assert _local_lineage(folder, [*files, "queries/q.sql", "out.parquet"]) == [
+        dict(receipt="run.dbfox.json", inputs=["queries/q.sql"], outputs=["out.parquet"])]
 
 
 def test_local_handover_versions_survive_failed_rerun(tmp_path, monkeypatch):
@@ -121,6 +146,21 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
         subprocess.run([sys.executable, "-I", str(CLIENT / "dbfox.py"), "query", "sales",
                         "--sql-file", "read.sql", "--output", "result.parquet"], cwd=tmp_path, check=True)
         assert pq.ParquetFile(tmp_path / "result.parquet").metadata.num_rows == 9001
+        query = "SELECT id FROM readings WHERE id >= :start AND label = :group_name"
+        params = dict(start=9000, group_name="sample")
+        with dbfox.query_arrow("sales", query, parameters=dict(params, group_name="x' OR 1=1 --")) as reader:
+            assert reader.read_all().num_rows == 0
+        with pytest.raises(RuntimeError, match="named SQL placeholders"):
+            dbfox.query_file("sales", query, output, parameters={"start": 1}, replace=True)
+        assert pq.ParquetFile(output).metadata.num_rows == 9001
+        (tmp_path / "filter.sql").write_text(query, encoding="utf8")
+        (tmp_path / "scope.json").write_text(json.dumps(params), encoding="utf8")
+        subprocess.run([sys.executable, "-I", str(CLIENT / "dbfox.py"), "query", "sales",
+                        "--sql-file", "filter.sql", "--params-file", "scope.json",
+                        "--receipt", "scope.dbfox.json", "--output", "tail.parquet"], cwd=tmp_path, check=True)
+        assert pq.read_table(tmp_path / "tail.parquet")["id"].to_pylist() == [9000, 9001]
+        receipt = json.loads((tmp_path / "scope.dbfox.json").read_bytes())
+        assert set(receipt["inputs"]) == {"filter.sql", "scope.json"} and "sample" not in str(receipt)
         with pytest.raises(FileExistsError):
             dbfox.query_file("sales", sql, output)
         dbfox.query_file("sales", sql + " LIMIT 1", output, replace=True)

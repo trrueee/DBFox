@@ -184,7 +184,8 @@ class TrustGate:
             if dry_run is not None:
                 if dry_run.ok:
                     messages.append("EXPLAIN dry-run validated safe_sql.")
-                elif dry_run.blocked_reason in ("syntax_error", "schema_error"):
+                elif dry_run.blocked_reason in ("syntax_error", "schema_error", "function_unavailable",
+                                                "projection_mismatch"):
                     blocked_reasons.append(dry_run.blocked_reason)
                     messages.append(
                         f"EXPLAIN dry-run failed ({dry_run.blocked_reason}): {dry_run.message}"

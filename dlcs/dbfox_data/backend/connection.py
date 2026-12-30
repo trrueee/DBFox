@@ -19,6 +19,7 @@ from pymysql.err import MySQLError
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Connection
 from sqlalchemy.pool import NullPool
+from sqlglot import exp
 from dbfox_dlc_api import ToolInputError
 
 from .connection_primitives import (
@@ -172,7 +173,7 @@ class DataConnectionBoundary:
                 return DryRunResult(ok=False, blocked_reason="schema_error", message="Workbook query is unsupported or references unavailable data.")
         dialect = handle.dialect
         try:
-            parse_single_readonly_query(sql, dialect)
+            query = parse_single_readonly_query(sql, dialect)
         except ReadonlyQueryError as exc:
             return DryRunResult(
                 ok=False,
@@ -203,6 +204,23 @@ class DataConnectionBoundary:
                 )
         except Exception as exc:
             reason = classify_dry_run_error(exc, dialect)
+            if reason == "projection_mismatch":
+                widths = [(len(op.left.selects), len(op.right.selects)) for op in query.find_all(exp.SetOperation)
+                          if isinstance(op.left, exp.Query) and isinstance(op.right, exp.Query)
+                          and len(op.left.selects) != len(op.right.selects)]
+                detail = " Projected column counts (left, right): " + str(widths[:5]) if widths else ""
+                return DryRunResult(False, reason, "Set operations need equal column counts." + detail)
+            if reason == "function_unavailable":
+                # Never expose driver text or names referenced inside a database view.
+                label = "A function or operator"
+                match = re.fullmatch(r"no such function: ([a-zA-Z_][a-zA-Z_0-9]{0,127})", str(exc))
+                if dialect == "sqlite" and match:
+                    names = {str(f.name if isinstance(f, exp.Anonymous) else f.sql_name()).lower()
+                             for f in query.find_all(exp.Func)}
+                    if match[1].lower() in names:
+                        label = f"Function {match[1]}"
+                return DryRunResult(False, reason, f"{label} is unavailable for these arguments in {dialect}. "
+                                    "Check the signature or compute the expression downstream on query results.")
             if dialect == "sqlite" and reason == "schema_error":
                 # Only point at simple identifiers already present in this statement.
                 # Never pass driver text, view internals or connection details through.

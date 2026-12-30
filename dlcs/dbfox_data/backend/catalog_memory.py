@@ -1,12 +1,14 @@
 """Read-only projections of project knowledge. Never open a user database here."""
 import json
+import sqlite3
 
 from dbfox_dlc_api import ContextFragment, json_dumps
+from sqlglot.errors import SqlglotError
 
 from .catalog_knowledge import (_Scope, _scope, _today, active_reviews, rank_with_aliases,
                                 search_clock)
 from .catalog_notes import rank
-from .query_context import learning_candidates
+from .query_context import _patterns, learning_candidates, resolved_inputs
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .store import current_catalog_revision
 
@@ -48,6 +50,51 @@ def table_memory(store, handle, revision, table_id, *, keys_only=False):
                               basis=finding["basis"], recorded_at=row["recorded_at"],
                               **{k: finding[k] for k in ("grain_keys", "grain", "unit", "time_basis") if k in finding}))
         return items
+
+
+def _shared_inputs(db, database_id, version, revision, structures):
+    """Look up current observations by physical operands, independently of the user's vocabulary."""
+    operands = set()
+    for scope in structures:
+        operands.update(tuple(c) for r in scope["roles"] for c in r["columns"])
+        operands.update(tuple(c) for c in scope["grouped_by"])
+        operands.update(tuple(c) for group in scope["join_equalities"] for pair in group for c in pair)
+    if not operands:
+        return []
+    rows = db.execute("""
+        WITH hits AS (
+          SELECT n.seq, t.schema_name, t.table_name, json_extract(n.body,'$.kind') AS kind,
+                 json_extract(q.value,'$[2]') AS col
+          FROM json_each(?) q
+          JOIN catalog_tables t ON t.database_resource_id=?
+            AND t.schema_name=json_extract(q.value,'$[0]') AND t.table_name=json_extract(q.value,'$[1]')
+          JOIN catalog_notes_v1 n ON n.table_id=t.id AND n.database_id=t.database_resource_id
+          WHERE n.source_version=? AND n.catalog_revision=?
+            AND EXISTS (SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
+            AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
+            AND (col IN (SELECT value FROM json_each(n.body,'$.columns'))
+              OR col IN (SELECT value FROM json_each(n.body,'$.grain_keys')))
+        )
+        SELECT seq,schema_name,table_name,kind,json_group_array(col) AS shared
+        FROM hits GROUP BY seq ORDER BY count(*) DESC,seq DESC LIMIT 3
+    """, (json.dumps(sorted(operands)), database_id, version, revision, _today()))
+    return [dict(note_id=r["seq"], schema=r["schema_name"], table=r["table_name"],
+                 kind=r["kind"], shared_columns=json.loads(r["shared"])) for r in rows]
+
+
+def preview_leads(store, ref, dialect, sql):
+    """A successful ephemeral preview can find prior work, but cannot validate or attach a note."""
+    try:
+        with store._connect() as db:
+            db.execute("BEGIN")
+            revision = current_catalog_revision(db, ref.id, ref.version)
+            if not revision or not search_clock(db, ref.id)[2]:
+                return []
+            patterns = _patterns({"safeSql": sql, "dialect": dialect})
+            structures = filter(None, (resolved_inputs(db, ref.id, p) for p in patterns))
+            return _shared_inputs(db, ref.id, ref.version, revision, structures)
+    except (sqlite3.Error, SqlglotError, KeyError, ValueError, RecursionError):
+        return []
 
 
 def _plan(db, candidate, revision, today):
@@ -106,6 +153,11 @@ def _plan(db, candidate, revision, today):
         return None
     if related:
         candidate["related"] = related
+    elif candidate["current"]:
+        matches = _shared_inputs(db, candidate["database_id"], candidate["resource_version"],
+                                 revision, [candidate["structure"]])
+        if matches:
+            candidate["related_notes"] = matches
     return "consider_record" if candidate["current"] else "verify_again"
 
 

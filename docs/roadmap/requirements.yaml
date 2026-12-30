@@ -1452,7 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
-    # 2026-12-30 已执行 SQL 的聚合与筛选结构用于项目内口径对照。Hillstrom 为开发者独立复算，未验证模型自主复用。
+    # 2026-12-30 已执行 SQL 的聚合与筛选结构用于项目内口径对照。随后完成 Hillstrom 与 CDNOW 真实多轮工作。
+    # 已验证程序复用与交付失败分支恢复，尚不能可靠修订历史区间。见 docs/quality/mail-increment.md。
     # 2026-12-28 项目知识在分析中自动召回并提出维护建议。复验见 verification/testkit/pi_knowledge_smoke.py
     # 与 verification/tests/system/test_catalog_notes.py。离线脚本覆盖跨会话记录、更正、停用和停止召回，未测真实模型自主采用率。
     # 2026-12-19 项目观察、修订和按需发现已实现。合同见 docs/architecture/data-sql-results.md，
