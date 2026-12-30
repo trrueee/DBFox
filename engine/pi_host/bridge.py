@@ -348,8 +348,9 @@ class PiHarness:
                             "Inside programs SOURCE can be a unique granted name or exact ID (dbfox.sources()). "
                             "dbfox sources, dbfox search [SOURCE] TERM, dbfox inspect SOURCE TABLE, "
                             "dbfox --help for comparing catalogs and browsing tables. "
-                            "dbfox query SOURCE --sql-file query.sql --output rows.parquet "
-                            "[--params-file values.json for :name bindings] [--receipt run.dbfox.json]. "
+                            "Reproduce results from the actual saved program: dbfox query SOURCE --sql-file query.sql "
+                            "--format preview [--params-file values.json for :name bindings]. For full results replace "
+                            "--format preview with --output rows.parquet [--receipt run.dbfox.json]. "
                             "Python: import dbfox; with dbfox.query_arrow(source, sql) as batches: ... "
                             "Files persist in the project. Never display the command environment.")
         with account_session(target, account, control), open_host(self.node, control) as host:
@@ -576,6 +577,11 @@ class PiHarness:
                         # a spelling that could resolve to a different filesystem entry.
                         if allowed and not any(c.isspace() and c != " " for c in str(target)):
                             path = {"root": str(folder.root), "target": str(target), "generation": str(ref.version)}
+                            if tool == "read" and target.suffix.lower() == ".sql":
+                                try:
+                                    path["sqlVersion"] = folder.read_text_file(event["path"]).sha256
+                                except (ValueError, OSError):
+                                    pass  # Large files still support Pi's paginated read.
                             if tool in {"write", "edit"} and target.exists():
                                 stat = target.stat()
                                 path["version"] = f"{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}"

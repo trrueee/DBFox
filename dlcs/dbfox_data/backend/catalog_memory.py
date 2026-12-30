@@ -7,7 +7,7 @@ from sqlglot.errors import SqlglotError
 
 from .catalog_knowledge import (_Scope, _scope, _today, active_reviews, rank_with_aliases,
                                 search_clock)
-from .catalog_notes import rank
+from .catalog_notes import UNSUPPORTED, rank
 from .query_context import _patterns, learning_candidates, resolved_inputs
 from .resource_kind import DATABASE_RESOURCE_KIND
 from .store import current_catalog_revision
@@ -32,23 +32,26 @@ def table_memory(store, handle, revision, table_id, *, keys_only=False):
                               basis=definition["source_id"], recorded_at=row["recorded_at"],
                               grain_keys=definition["keys"], grain=definition["grain"],
                               unit=definition["unit"], time_basis=definition["time_basis"]))
-        rows = db.execute("""
-            SELECT * FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
+        rows = db.execute(f"""
+            SELECT n.*, {UNSUPPORTED} AS unsupported FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
                AND catalog_revision=? AND table_id=?
                AND EXISTS(SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
                AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
                AND (?=0 OR json_array_length(n.body,'$.grain_keys')>0)
              ORDER BY seq DESC LIMIT ?
-        """, (*scope, _today(), keys_only, limit))
+        """, (_today(), *scope, _today(), keys_only, limit))
         for row in rows:
             finding = json.loads(row["body"])
             if keys_only:
+                if row["unsupported"]:
+                    continue
                 items.append(dict(kind=finding["kind"], grain_keys=finding["grain_keys"]))
                 continue
             items.append(dict(kind=finding["kind"], topic=row["topic"], revision=row["revision"],
+                              note_id=row["seq"], premise_changed=bool(row["unsupported"]),
                               statement=finding["statement"], applies_to=row["applies"],
                               basis=finding["basis"], recorded_at=row["recorded_at"],
-                              **{k: finding[k] for k in ("grain_keys", "grain", "unit", "time_basis") if k in finding}))
+                              **{k: finding[k] for k in ("grain_keys", "grain", "unit", "time_basis", "depends_on") if k in finding}))
         return items
 
 
@@ -61,7 +64,7 @@ def _shared_inputs(db, database_id, version, revision, structures):
         operands.update(tuple(c) for group in scope["join_equalities"] for pair in group for c in pair)
     if not operands:
         return []
-    rows = db.execute("""
+    rows = db.execute(f"""
         WITH hits AS (
           SELECT n.seq, t.schema_name, t.table_name, json_extract(n.body,'$.kind') AS kind,
                  json_extract(q.value,'$[2]') AS col
@@ -72,12 +75,13 @@ def _shared_inputs(db, database_id, version, revision, structures):
           WHERE n.source_version=? AND n.catalog_revision=?
             AND EXISTS (SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
             AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
+            AND NOT {UNSUPPORTED}
             AND (col IN (SELECT value FROM json_each(n.body,'$.columns'))
               OR col IN (SELECT value FROM json_each(n.body,'$.grain_keys')))
         )
         SELECT seq,schema_name,table_name,kind,json_group_array(col) AS shared
         FROM hits GROUP BY seq ORDER BY count(*) DESC,seq DESC LIMIT 3
-    """, (json.dumps(sorted(operands)), database_id, version, revision, _today()))
+    """, (json.dumps(sorted(operands)), database_id, version, revision, _today(), _today()))
     return [dict(note_id=r["seq"], schema=r["schema_name"], table=r["table_name"],
                  kind=r["kind"], shared_columns=json.loads(r["shared"])) for r in rows]
 
@@ -103,8 +107,8 @@ def _plan(db, candidate, revision, today):
     related = None
     # Look up the exact physical structure, even when the user used a new business
     # term. A matching grouping is not evidence of identical metric definitions.
-    rows = db.execute("""
-        SELECT n.seq,n.catalog_revision,t.schema_name,t.table_name,
+    rows = db.execute(f"""
+        SELECT n.seq,n.catalog_revision,t.schema_name,t.table_name,{UNSUPPORTED} AS unsupported,
                json_extract(n.body,'$.revisit_on') AS due,
                json_extract(n.body,'$.query_structure') AS pattern,
                next.body IS NULL AND next.seq IS NOT NULL AS retired
@@ -117,14 +121,14 @@ def _plan(db, candidate, revision, today):
         WHERE json_type(n.body,'$.query_structure')='object'
           AND (next.seq IS NULL OR next.body IS NULL)
         ORDER BY n.seq DESC
-    """, (json.dumps(candidate["structure"]["tables"]), candidate["database_id"], candidate["resource_version"]))
+    """, (today, json.dumps(candidate["structure"]["tables"]), candidate["database_id"], candidate["resource_version"]))
     for row in rows:
         previous = json.loads(row["pattern"])
         current = candidate["structure"]
         if previous != current:
             # A different measurement on the same grouping can be a useful
             # counterexample. Do not classify it as a repeat, or revive withdrawn work.
-            if (related is None and candidate["current"] and not row["retired"]
+            if (related is None and candidate["current"] and not row["retired"] and not row["unsupported"]
                     and revision == row["catalog_revision"] and not (row["due"] and row["due"] <= today)
                     and all(previous.get(k) == current[k] for k in ("tables", "grouped_by", "join_equalities"))):
                 differences = []
@@ -146,7 +150,7 @@ def _plan(db, candidate, revision, today):
         if not candidate["current"]:
             return "verify_again"
         candidate["prior"] = dict(note_id=row["seq"], schema=row["schema_name"], table=row["table_name"])
-        if revision != row["catalog_revision"] or (row["due"] and row["due"] <= today):
+        if row["unsupported"] or revision != row["catalog_revision"] or (row["due"] and row["due"] <= today):
             return "recheck"
         return "compare"
     if retired:
@@ -175,7 +179,14 @@ class CatalogMemory:
             hint = dict(database_id=ref.id, resource_version=ref.version, catalog_revision=revision,
                         schema=row["schema_name"], table=row["table_name"])
             if note := row.get("agent_note"):
-                hint["agent_note"] = {k: note[k] for k in ("note_id", "topic", "kind", "matching_scopes")}
+                hint["agent_note"] = {k: note[k] for k in ("note_id", "topic", "kind", "matching_scopes", "revision")}
+                # A business topic can look like a project filename. Carry the
+                # actual catalog address, without injecting the prior answer.
+                parts = [p for p in (hint["schema"], hint["table"]) if p]
+                target = ".".join(parts)
+                if len(target) <= 256 and all("." not in p and p == p.strip() for p in parts):
+                    hint["schema_inspect"] = dict(database_id=ref.id, targets=[target],
+                                                  note_id=note["note_id"], column_terms=[])
             if match := row.get("confirmed_match"):
                 hint["knowledge_term"] = match["term"]
             leads.append((row["score"], hint))
@@ -236,5 +247,5 @@ class CatalogMemory:
                 data["learning_candidates"] = items
         if not leads and not data.get("learning_candidates"):
             return ()
-        return (ContextFragment(source_id=self.id, source_version="3", lane="resource",
+        return (ContextFragment(source_id=self.id, source_version="4", lane="resource",
                                 content=json_dumps(data)),)

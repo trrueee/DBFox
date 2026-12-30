@@ -5,6 +5,21 @@ import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {prepareProjectSearch,workspaceTools} from "../../../engine/pi_host/workspace.mjs";
 
+test("saved SQL distinguishes exact preview inputs from newly edited programs", async t=>{
+  const root=await mkdtemp(join(tmpdir(),"pi-sql-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const target=join(root,"report.sql");
+  const previewInputs=new Set(["original"]);
+  const tools=workspaceTools({cwd:root,project:true,skills:new Set(),previewInputs,
+    projectPath:async tool=>({root,target,generation:1,
+      sqlVersion:tool==="read" && (await readFile(target,"utf8"))==="SELECT 1" ? "original" : "changed"}),
+    confirm:async()=>true,data:async()=>assert.fail("A file edit cannot authorize a query")});
+  const run=async(name,args)=>(await tools.find(t=>t.name===name).execute("id",{path:"report.sql",...args})).content.at(-1).text;
+  assert.match(await run("write",{content:"SELECT 1"}),/match a successful/);
+  assert.match(await run("edit",{edits:[{oldText:"SELECT 1",newText:"SELECT 2"}]}),/No exact/);
+  assert.match(await run("read",{}),/No exact/);
+});
+
 test("Pi finds project files and reads matching lines offline with its private search binary",async t=>{
   const cwd=await mkdtemp(join(tmpdir(),"pi-search-"));
   const root=join(cwd,"project");

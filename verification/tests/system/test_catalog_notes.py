@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from dbfox_dlc_api import ContextContributionInput, ToolInputError
+from dbfox_dlc_api import ContextContributionInput, DlcOperationError, ToolInputError
 from engine.agent.artifact import Artifact, ArtifactRelationType
 from engine.agent.context_fragment import ContextArtifactObservation
 from engine.runtime_composition import build_product_tool_registry
@@ -55,6 +55,45 @@ def table_memory(source):
     return detail.memory
 
 
+def test_revisions_propagate_without_rewriting_history_or_other_scopes(source):
+    root = note(source)["items"][0]["note_id"]
+    def derive(topic, parent, revision=0):
+        return note(source, topic=topic, expected_revision=revision,
+                    finding=dict(FINDING, aliases=[topic], depends_on=[parent]))["items"][0]["note_id"]
+
+    child = derive("结算额", root)
+    leaf = derive("经营建议", child)
+    assert recall(source, "经营建议")
+    with pytest.raises(ToolInputError):
+        derive("净收款", leaf, 1)
+    assert recall(source, "实际收入")
+    note(source, applies_to="other")
+    assert recall(source, "经营建议")
+    correction = note(source, expected_revision=1, finding=dict(FINDING, basis="corrected"))["items"][0]
+    assert correction["recheck_note_ids"] == [child, leaf]
+    updated = correction["note_id"]
+    assert not recall(source, "经营建议") and not recall(source, "结算额")
+    item = source.inspect(note_id=leaf)["agent_notes"]["items"][0]
+    assert item["needs_recheck"] and item["premise_changed"]
+    assert item["finding"]["depends_on"] == [child]
+    assert note(source, "history", topic="经营建议")["items"][0]["premise_changed"]
+    with pytest.raises(ToolInputError):
+        derive("经营建议", child, 1)
+    assert next(i for i in table_memory(source) if i["note_id"] == leaf)["premise_changed"]
+    with pytest.raises(ToolInputError):
+        derive("新建议", child)
+    new_child = derive("结算额", updated, 1)
+    assert not recall(source, "经营建议")
+    derive("经营建议", new_child, 1)
+    assert recall(source, "经营建议")
+    for project, target in [("other", updated), ("ours", root)]:
+        with pytest.raises(DlcOperationError):
+            _invoke(source.snapshot, "catalog.withdraw_note", project, dict(source.scope, note_id=target))
+    _invoke(source.snapshot, "catalog.withdraw_note", "ours", dict(source.scope, note_id=updated))
+    assert not recall(source, "经营建议") and recall(source, "实际收入")
+    assert note(source, "history")["items"][0]["retired"]
+
+
 def test_preview_recalls_current_inputs_without_copying_prior_claims(source):
     tool = _data_tool(source.registry, "query_data")
 
@@ -90,6 +129,8 @@ def test_automatic_recall_and_table_summary_only_project_active_versions(source)
     lead, = recall(source, "对照实际收入与实际收款")
     assert lead["knowledge_term"] == "交易口径" and lead["agent_note"]["kind"] == "hypothesis"
     assert lead["database_id"] == source.db and lead["table"] == source.leaf
+    detail = source.call("schema_inspect", **lead["schema_inspect"])["agent_notes"]["items"][0]
+    assert detail["note_id"] == lead["agent_note"]["note_id"] and detail["finding"]["basis"] == FINDING["basis"]
     assert recall(source, "检查 incoming")[0]["agent_note"] == lead["agent_note"]
     assert recall(source, "fee") and not recall(source, "实际收入", ())
     assert not recall(source, "实际收入", (source.refs[0].model_copy(update={"version": "9:9"}),))
@@ -142,19 +183,23 @@ def test_authorized_sources_with_the_same_table_and_term_are_independent(source)
 
 
 def test_due_notes_and_inventory_drift_are_recheck_only(source, monkeypatch):
-    note(source, finding=dict(FINDING, revisit_on="2099-01-01"))
+    root = note(source, finding=dict(FINDING, revisit_on="2099-01-01"))["items"][0]["note_id"]
+    note(source, topic="收款预测", finding=dict(FINDING, depends_on=[root]))
     module = import_module(_data_tool(source.registry, "catalog_note").__class__.__module__)
     memory = import_module(module.__package__ + ".catalog_memory")
     with monkeypatch.context() as patch:
         for m in (module, memory):
             patch.setattr(m, "_today", lambda: "2099-01-01")
-        assert not recall(source, "实际收入") and not table_memory(source)
+        assert not recall(source, "实际收入")
+        child, = table_memory(source)
+        assert child["premise_changed"] and child["topic"] == "收款预测"
         assert source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
     source.refresh()
     assert not recall(source, "实际收入") and not table_memory(source)
     assert source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
     note(source, expected_revision=1)
     assert recall(source, "实际收入") and not source.inspect()["agent_notes"]["items"][0]["needs_recheck"]
+    assert not recall(source, "收款预测")
 
 
 def test_private_values_and_unpaired_structure_rejected(source):
@@ -273,8 +318,11 @@ def test_note_search_revision_and_review_independence(source):
     source.publish(definition())
     saved = note(source)
     assert note(source) == saved
+    index = source.inspect()["agent_notes"]
+    assert "statement" not in index["items"][0]["finding"] and "basis" not in index["items"][0]["finding"]
     hint = source.search("最近实际收入下降")[0]["agent_note"]
     details = source.inspect(note_id=hint["note_id"], column_terms=[])
+    assert details["agent_notes"]["items"][0]["finding"]["basis"] == FINDING["basis"]
     assert details["agent_notes"]["items"][0]["finding"]["kind"] == "hypothesis"
     assert details["catalog_knowledge"]["items"][0]["definition"]["unit"] == "分"
     with pytest.raises(ToolInputError):

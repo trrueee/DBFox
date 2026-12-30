@@ -1,6 +1,7 @@
 // Pi owns the conversation tree, provider, tool loop, compaction and steering.
 // The parent owns desktop permissions, the durable projection and the vault.
 import { createInterface } from "node:readline";
+import { createHash } from "node:crypto";
 import { Console } from "node:console";
 import { fileURLToPath } from "node:url";
 import { Agent, fetch, install } from "undici";
@@ -141,10 +142,14 @@ async function queueInputs({steer=[],followUp=[]}) {
   for (const text of steer) await session.steer(text);
   for (const text of followUp) await session.followUp(text);
 }
+const previewName=cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="query_data")?.name;
+const previewInputs=new Set();
 async function invoke(id,name,args) {
   const reply = await rpc(()=>({type:"invoke",id,name,args,entries:checkpoint()}));
   if (reply.id!==id) fail();
   durable.set(id,reply.durable);
+  if (name===previewName && !reply.error && typeof args.sql==="string")
+    previewInputs.add(createHash("sha256").update(args.sql).digest("hex"));
   return reply;
 }
 const {workspaceTools,prepareProjectSearch}=await import("./workspace.mjs");
@@ -155,7 +160,7 @@ async function projectPath(tool,path) {
 }
 const projectTable=cfg.tools.find(t=>t.owner==="dbfox.data" && t.local==="project_table_read");
 const native=workspaceTools({
-  cwd,project:cfg.project,skills,projectPath,shellEnv:cfg.shellEnv,
+  cwd,project:cfg.project,skills,projectPath,shellEnv:cfg.shellEnv,previewInputs,
   search:cfg.project ? await prepareProjectSearch(cwd) : undefined,
   table:projectTable ? (id,args)=>invoke(id,projectTable.name,args) : undefined,
   data:cfg.programData ? event=>rpc(()=>({...event,entries:checkpoint()})) : undefined,

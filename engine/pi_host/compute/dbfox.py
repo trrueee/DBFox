@@ -142,6 +142,29 @@ def query_arrow(source, sql, *, parameters=None):
         raw.close()
 
 
+def _preview(source, statement, parameters):
+    """Consume the actual program to completion before publishing any rows."""
+    rows = []
+    total = 0
+    remaining = 12000
+    with query_arrow(source, statement, parameters=parameters) as reader:
+        columns = reader.schema.names
+        for batch in reader:
+            total += batch.num_rows
+            for index in range(min(batch.num_rows, 25 - len(rows))):
+                if not remaining:
+                    break
+                values = [col[index].as_py() for col in batch.columns]
+                line = json.dumps(values, ensure_ascii=False, default=str, allow_nan=False)
+                size = len(line.encode("utf8"))
+                if size > remaining:
+                    remaining = 0
+                    break
+                remaining -= size
+                rows.append(values)
+    return dict(columns=columns, rows=rows, row_count=total, truncated=len(rows) < total)
+
+
 @contextmanager
 def _output_file(path, replace):
     if os.path.lexists(path) and not replace:
@@ -429,7 +452,8 @@ def main():
     cmd.add_argument("--params-file", help="JSON object of scalar values bound to :name placeholders")
     cmd.add_argument("--receipt", help="Record local SQL, parameter file and output versions using dbfox.track")
     target = cmd.add_mutually_exclusive_group(required=True)
-    target.add_argument("--format", choices=["arrow", "parquet"], help="binary stdout")
+    target.add_argument("--format", choices=["arrow", "parquet", "preview"],
+                        help="Binary stdout or preview the first rows and total count as JSON")
     target.add_argument("--output", help="new .parquet or .arrow file")
     cmd.add_argument("--replace", action="store_true", help="Atomically refresh an existing output after success")
     args = parser.parse_args()
@@ -473,6 +497,10 @@ def main():
         else:
             if args.replace:
                 parser.error("--replace requires --output")
+            if args.format == "preview":
+                result = _preview(args.source, statement, values)
+                sys.stdout.buffer.write(json.dumps(result, ensure_ascii=False, default=str).encode() + b"\n")
+                return
             if sys.stdout.isatty():
                 parser.error("Pipe binary output to a program or use --output.")
             for block in _query(args.source, statement, args.format, values):

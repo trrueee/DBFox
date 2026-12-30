@@ -78,7 +78,7 @@ assert not check["unequal_matched_totals"]
 
 - `record` 使用 schema_inspect 返回的 database_id、resource_version、catalog_revision 和实际表名。topic 写可检索的主题，applies_to 区分适用人群、部门、时间或口径。finding 用 observation 或 hypothesis，statement 写结论，basis 说明具体测量范围、资料位置或复算脚本。可补充 columns、aliases 和 revisit_on。
 - 搜索中的 `agent_note.note_id` 可交给 schema_inspect 的 `note_id`。更多条目用 `notes_before` 续读。留意结构变化、复查日期和相互矛盾的解释。观察只描述当时的范围，不能直接当成业务确认。
-- 同主题同范围修订时传当前 expected_revision。需要追溯时用 history，过时可 retire。范围不同的口径可以并存。复核后再更新旧目录上的结论。
+- 同主题同范围修订时传当前 expected_revision。需要追溯时用 history，过时可 retire。范围不同的口径可以并存。派生判断可用 finding.depends_on 记录同表的具体前提版本。修订返回的 recheck_note_ids 指向受影响的判断，按新依据复核后再使用。
 
 预览或学习候选里的 related_notes 是由实际引用列找到的待核实线索。shared_columns 说明相遇的原因，不能证明两次业务问题相同。用 schema_inspect 的 note_id 找回原口径，若结论影响行动，可从当前数据独立估计，再比较旧笔记的依据和偏差来源。
 
@@ -92,7 +92,7 @@ assert not check["unequal_matched_totals"]
 
 ## 选择计算位置
 
-小规模只读预览可用 `query_data(database_id, sql)`，检查 warnings 和 truncated。需要引用结果、进入审批或保存查询窗口时用 `sql_validate` 和 `sql_execute_readonly`。
+小规模只读预览可用 `query_data(database_id, sql)`，检查 warnings 和 truncated。交接时可用 `dbfox query SOURCE --sql-file queries/model.sql --format preview` 直接运行交付文件，核对总行数和样本。需要引用结果、进入审批或保存查询窗口时用 `sql_validate` 和 `sql_execute_readonly`。
 
 工作目录内的普通文件可直接读取。访问受管来源时，在同一次 Pi Shell 调用的可选参数 `data_sources` 中列出确切数据库或已准备数据集 ID。命令及其子程序可多次读取这些来源。用 `dbfox sources` 查看本次授权，`dbfox search TERM` 分来源返回首页，`dbfox inspect SOURCE TABLE --column TERM` 检查相关列。Python 可按需遍历 `dbfox.iter_search(source, term)`。CLI 可用 ID 或本次授权中唯一的名称。不要输出环境变量。
 

@@ -648,7 +648,7 @@ class SchemaInspectTool(
     )
     input_model = SchemaInspectInput
     output_model = SchemaInspectOutput
-    version = "7"
+    version = "8"
     policy = ToolPolicy(risk_level="safe")
     execution = ToolExecutionSpec(
         recovery="retry_safe",

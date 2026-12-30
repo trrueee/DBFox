@@ -23,10 +23,12 @@ export function CatalogKnowledgePanel({ React, host, projectId, detail, onChange
     setSaving(true);
     setFailed(false);
     try {
-      await host.operations.invoke("catalog.review", {
+      const confirmed = item.kind === "confirmed";
+      await host.operations.invoke(confirmed ? "catalog.review" : "catalog.withdraw_note", {
         database_id: detail.database_id, table_id: detail.table.id,
         resource_version: detail.resource_version, catalog_revision: detail.catalog_revision,
-        term: item.topic, action: "withdraw", expected_revision: item.revision,
+        ...(confirmed ? { term: item.topic, action: "withdraw", expected_revision: item.revision }
+          : { note_id: item.note_id }),
       }, { projectId });
       onChange();
     } catch {
@@ -40,13 +42,18 @@ export function CatalogKnowledgePanel({ React, host, projectId, detail, onChange
     h("summary", null, "分析笔记", h("span", null, detail.memory.length)),
     detail.memory.map((item, index) => h("article", { key: index },
       h("header", null, h("strong", null, item.topic), h("span", null, memoryLabels[item.kind])),
+      item.premise_changed && h("strong", null, "依据已变更或到期，结论待复核"),
+      item.note_id && h("small", null, `笔记 #${item.note_id} · 第 ${item.revision} 版`,
+        item.depends_on?.length ? ` · 依赖 ${item.depends_on.map(id => "#" + id).join("、")}` : ""),
       h("p", null, item.statement),
       h("small", null, `适用范围：${item.applies_to}`),
       h("small", null, `依据：${item.basis} · ${item.recorded_at.slice(0, 10)}`),
-      item.kind === "confirmed" && (selected !== item
-        ? h("button", { type: "button", disabled: saving, onClick: () => { setSelected(item); setFailed(false); } }, "撤回共享")
+      (item.kind === "confirmed" || item.note_id) && (selected !== item
+        ? h("button", { type: "button", disabled: saving, onClick: () => { setSelected(item); setFailed(false); } },
+          item.kind === "confirmed" ? "撤回共享" : "撤回笔记")
         : h("footer", null,
-          h("span", null, "后续分析将不再引用这条口径。"),
+          h("span", null, item.kind === "confirmed" ? "后续分析将不再引用这条口径。" :
+            "项目将停止推荐此笔记，依赖它的结论需复核。历史记录仍保留。"),
           h("button", { type: "button", disabled: saving, onClick: () => setSelected(null) }, "取消"),
           h("button", { type: "button", disabled: saving, onClick: () => void withdraw(item) }, "确认撤回"),
           failed && h("span", { role: "alert" }, "撤回未完成，请重新打开表查看最新状态。"))))));

@@ -57,7 +57,7 @@ function findOperations(rg,signal) {
 
 // Pi owns the tools, their local backends and cancellation. The desktop only
 // supplies the current project grant, a clean child environment and confirmation UI.
-export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,data,search,table}) {
+export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,data,search,table,previewInputs}) {
   const shell = process.platform==="win32" ? createPowerShellToolDefinition : createBashToolDefinition;
   // The native Windows shell sets console encoding only. Keep file writes and
   // piped text in UTF-8 as well, without overriding explicit -Encoding options.
@@ -144,13 +144,28 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,
       const local=factory===createFindToolDefinition && search
         ? factory(cwd,{operations:findOperations(search,signal)}) : tool;
       const result=await local.execute(id,args,signal,update,{...ctx,cwd:grant.root});
-      if (!command && !writing) {
+      const sqlFile=data && previewInputs && (writing || reading) && /\.sql$/i.test(grant.target);
+      if (writing && sqlFile && !result.isError) {
+        // A successful write cannot be undone by a failed version lookup.
+        const current=await projectPath("read",path).catch(()=>null);
+        if (current?.target===grant.target && current.generation===grant.generation)
+          notePreview(result,current.sqlVersion,previewInputs);
+      } else if (!command && !writing) {
         const current=await projectPath(tool.name,path);
         if (current.target!==grant.target || current.generation!==grant.generation)
           throw Error("Project binding changed during access.");
+        if (sqlFile) notePreview(result,current.sqlVersion,previewInputs);
       }
       return result;
     }});
   }
   return tools;
+}
+
+function notePreview(result,version,inputs) {
+  if (!version) return;
+  const status=inputs.has(version)
+    ? "File bytes match a successful query_data input this run. Source, preview limits and interpretation still need checking."
+    : "No exact query_data input match this run. Check the file itself with dbfox query SOURCE --sql-file PATH --format preview.";
+  result.content.push({type:"text",text:status});
 }

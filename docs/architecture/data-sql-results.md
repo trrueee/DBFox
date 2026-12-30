@@ -134,7 +134,9 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 `schema_search` 和 `schema_discover` 的 agent_note 提供 note_id。通过 `schema_inspect`、`dbfox inspect SOURCE TABLE --note-id N` 或 Python `dbfox.inspect(source, table, note_id=n)` 查看。notes_before 续读同一表的其他当前笔记。检索游标在笔记变化后失效。目录刷新或到达 revisit_on 后别名不再参与检索，仍可从原表检查旧观察。inventory_changed、shape_changed、live_columns_match、review_due 分别标出目录变化、目录结构差异、实时列核对和日期状态。结构相同不能证明数据内容未变。核对后可写入新修订。
 
-笔记属于项目内该数据库的授权读者。写入只走已授权的 Data 工具，Shell 通道只读。当前没有个人笔记隔离或自动跨源信息流追踪，不能在单源笔记里放入别人无权查看的内容。已导出的文件、会话与备份按各自权限和生命周期管理。目录撤回不会抹除这些副本。
+查表默认只展示笔记索引与结构信息。指定 note_id 才展开原陈述与依据。一个派生判断可以用 `finding.depends_on` 引用同表当前的具体笔记版本。前提修订、撤回或到期后，所有依赖链上的后续判断都标记 premise_changed，退出自动召回和画布候选键。原表仍可查看待复核项。修订结果的 recheck_note_ids 按前提在先的顺序列出受影响的版本，more_affected 表示还有其他项。复核后逐项重新绑定新版本，旧判断不会随着前提恢复自动生效。依赖由作者声明，系统不能从自然语言自动识别遗漏的前提或源表内容变化。
+
+笔记属于项目内该数据库的授权读者。Agent 经已授权的 Data 工具修订，Shell 通道只读。用户从 Catalog 表详情的分析笔记确认撤回，`catalog.withdraw_note` 核对项目、来源、目录、表和具体版本后追加撤回记录。当前没有个人笔记隔离或自动跨源信息流追踪，不能在单源笔记里放入别人无权查看的内容。已导出的文件、会话与备份按各自权限和生命周期管理。目录撤回不会抹除这些副本。
 
 工作区只报告已授权目录下实际存在的 knowledge/、scripts/、queries/ 和 skills/。项目说明、SQL、Python 和方法草稿按需读取。参考 [Agent Skills 渐进加载](https://agentskills.io/specification#progressive-disclosure)，项目文件不会自动成为系统指令。技能加载仍由 Pi 的受信配置控制。没有增加回合结束钩子、后台提取任务或额外模型请求。
 
@@ -217,9 +219,12 @@ dbfox discover "客户" "付款" --source SOURCE --source OTHER
 dbfox inspect SOURCE orders --structure-only
 dbfox inspect SOURCE orders --column amount --column 金额
 dbfox query SOURCE --sql-file analysis.sql --output orders.parquet
+dbfox query SOURCE --sql-file analysis.sql --format preview
 dbfox query SOURCE --sql-file queries/model.sql --params-file scope.json --output run.parquet --receipt run.dbfox.json
 dbfox query SOURCE --sql-file - --format arrow
 ```
+
+有计算环境和数据命令通道时，Pi 读写 SQL 文件会对照本轮成功的 query_data 输入字节。仅比较文本，空格变化也会导致不匹配，匹配不能证明来源一致或结果完整。文件操作不会自行执行 SQL。用 `--format preview` 在授权命令中运行原文件，完整消费 Arrow 流后返回列、总行数、截断标记与最多 25 行 JSON 样本。大表优先在源端聚合，保留类型或完整结果用 `--output`。
 
 省略来源时 search 逐个返回本次命令获授权来源的首屏。指定来源后可用 `--cursor` 续读。tables 和 inspect 的游标是 JSON 对象，search 的游标是字符串。Python 可用 `dbfox.search_sources(term)`、`dbfox.iter_search(source, term)` 和 `dbfox.discover(sources, terms)`。程序调用已注册的目录工具，同样受命令授权约束。
 

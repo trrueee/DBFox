@@ -155,6 +155,13 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
         assert pq.ParquetFile(output).metadata.num_rows == 9001
         (tmp_path / "filter.sql").write_text(query, encoding="utf8")
         (tmp_path / "scope.json").write_text(json.dumps(params), encoding="utf8")
+        def preview(*options):
+            return json.loads(subprocess.check_output([sys.executable, "-I", str(CLIENT / "dbfox.py"),
+                "query", "sales", "--format", "preview", *options], cwd=tmp_path))
+        sample = preview("--sql-file", "read.sql")
+        assert sample["row_count"] == 9001 and sample["truncated"] and len(sample["rows"]) == 25
+        assert preview("--sql-file", "filter.sql", "--params-file", "scope.json") == {
+            "columns": ["id"], "rows": [[9000], [9001]], "row_count": 2, "truncated": False}
         subprocess.run([sys.executable, "-I", str(CLIENT / "dbfox.py"), "query", "sales",
                         "--sql-file", "filter.sql", "--params-file", "scope.json",
                         "--receipt", "scope.dbfox.json", "--output", "tail.parquet"], cwd=tmp_path, check=True)

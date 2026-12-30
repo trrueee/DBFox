@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-31 同表笔记按版本传播待复核状态，支持用户撤回、SQL 文件与预览输入对照和原文件复跑。
+    # 真实模型仍会混用不同程序与分析口径。见 docs/quality/mail-increment.md，未扩大原任务验收范围。
     # 2026-12-30 已执行 SQL 的聚合与筛选结构用于项目内口径对照。随后完成 Hillstrom 与 CDNOW 真实多轮工作。
     # 已验证程序复用与交付失败分支恢复，尚不能可靠修订历史区间。见 docs/quality/mail-increment.md。
     # 2026-12-28 项目知识在分析中自动召回并提出维护建议。复验见 verification/testkit/pi_knowledge_smoke.py
@@ -1470,7 +1472,7 @@ tasks:
     completion_evidence: "工具快照差异、实际文件操作记录"
     test_refs: ["verification/tests/system/test_workspace_mutation_safety.py","verification/tests/system/test_resource_seam_closure.py","verification/tests/system/test_local_execution.py"]
     history: ["planned","ready","in_progress","implemented","verified"]
-    evidence_refs: ["docs/roadmap/evidence/tool-01.md", "docs/quality/pi-harness.md", "docs/quality/mail-increment.md", "verification/tests/system/test_catalog_notes.py", "verification/tests/system/test_query_context.py"]
+    evidence_refs: ["docs/roadmap/evidence/tool-01.md", "docs/quality/pi-harness.md", "docs/quality/mail-increment.md", "verification/tests/system/test_catalog_notes.py", "verification/tests/system/test_query_context.py", "verification/tests/system/test_pi_program_data.py", "verification/tests/system/pi_workspace.test.mjs", "desktop/src/features/dlc/__tests__/catalogKnowledgePanel.test.tsx"]
     review_refs: []
     merge_refs: []
   - id: TOOL-02

@@ -11,7 +11,7 @@ type Detail = {
   resource_version: string;
   table: { schema_name: string; table_name: string };
   columns: { column_name: string; data_type: string; column_comment?: string }[];
-  memory: { kind: string; grain_keys?: string[]; unit?: string; time_basis?: string; grain?: string; topic: string; statement: string; applies_to: string; basis: string }[];
+  memory: { kind: string; premise_changed?: boolean; grain_keys?: string[]; unit?: string; time_basis?: string; grain?: string; topic: string; statement: string; applies_to: string; basis: string }[];
 };
 export function Catalog({ api, node, change, dialect }: { dialect?: string; api: Api; node: Step; change: (code: string) => void }) {
   const mark = dialect === "mysql" ? "`" : '"';
@@ -63,6 +63,7 @@ export function Catalog({ api, node, change, dialect }: { dialect?: string; api:
           </summary>
           {d.memory.map((m, i) => (
             <p key={i}>
+              {m.premise_changed && <strong>依据已变更或到期，结论待复核 · </strong>}
               {evidence[m.kind] ?? "待核实"} · {m.topic} · {m.statement}（{m.applies_to}）
               <small>{[m.grain, m.grain_keys?.join(" + "), m.unit, m.time_basis].filter(Boolean).join(" · ")}</small>
               <small>依据 · {m.basis}</small>
