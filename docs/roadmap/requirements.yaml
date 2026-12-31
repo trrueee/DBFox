@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-31 受管查询按输入指纹区分执行，旧笔记输入未知时复核。见 verification/tests/system/test_catalog_notes.py
+    # 和 verification/testkit/pi_knowledge_smoke.py。离线验证，不代表模型自主纠错。
     # 2026-12-31 项目程序 SQL 完整返回后对照文件，前台缺正文引用时反馈给 Pi。
     # 见 verification/testkit/pi_chat_smoke.py 与 docs/quality/mail-increment.md 的充值后复验。
     # 2026-12-31 同表笔记按版本传播待复核状态，支持用户撤回、SQL 文件与预览输入对照和原文件复跑。

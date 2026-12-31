@@ -194,7 +194,7 @@ def result_structure(db, context, ref, table_id, result_id, requested):
         raise ToolInputError("Select a table from this query structure.")
     for pattern in _executed_patterns(ref, sql.payload, result.payload):
         scope = _catalog_pattern(db, ref.id, pattern)
-        if scope == requested:
+        if scope and dict(scope, query_fingerprint=result.payload["queryFingerprint"]) == requested:
             return
     raise ToolInputError("No matching query structure. Omit result_artifact_id for a narrative note.")
 
@@ -219,6 +219,9 @@ def learning_candidates(db, input, refs):
             scope = _catalog_pattern(db, ref.id, pattern)
             if not scope:
                 continue
+            # Structural roles omit literals and parameter values. Only count the
+            # same validated input as repeated work, including across sessions.
+            scope["query_fingerprint"] = result.payload["queryFingerprint"]
             # Repeated scopes in one UNION do not count as independent executions.
             key = ref, json_dumps(scope)
             if (key, result.artifact_id) in counted:

@@ -93,15 +93,18 @@ Pi 可以按需加载 [data-exploration](../../dlcs/dbfox_data/backend/commerce/
 
 在已授权的普通数据库分析中，Pi 可直接使用 `catalog_note`。用户只需提出业务问题。AI 自行规划主题、适用范围和别名，发现可复用的粒度、单位、关联方法或用户更正时决定记录、合并、修订或停用。只读计算和上下文装配本身不写库。模型可以决定跳过，不保证每次都生成笔记。业务定义仍须人工明确确认才会标为已确认，AI 笔记无此依赖。
 
-[CatalogMemory](../../dlcs/dbfox_data/backend/catalog_memory.py) 按当前授权、来源代次和目录修订生成索引。在最近执行结果中核对 SQL 指纹，提取可解析的物理表、分组、等值关联与聚合。候选仅含结构、结果引用和复查提示，省略谓词值、原始行和笔记正文。自动召回和维护建议都不作为数据证据。以下是 `learning_candidates` 的规划规则。
+[CatalogMemory](../../dlcs/dbfox_data/backend/catalog_memory.py) 按当前授权、来源代次和目录修订生成索引。在最近执行结果中核对 SQL 指纹，提取可解析的物理表、分组、等值关联与聚合。候选包含结构、查询输入指纹、结果引用和复查提示，省略谓词值、原始行和笔记正文。自动召回和维护建议都不作为数据证据。以下是 `learning_candidates` 的规划规则。
 
 | 条件 | AI 下一步 |
 | --- | --- |
 | 当前结构未见过 | `consider_record`，检查原表和同范围知识，判断是否值得沉淀 |
 | 同表、分组与连接下存在另一口径 | 当前候选可带 `related.note_id` 和 `differs_in`，供对照仍有效的笔记，旧版结构缺失标记为 `prior_scope_incomplete` |
-| 相同结构已有笔记 | `compare`，按 prior.note_id 查看范围，复用相同结论，有新增依据才修订 |
+| 结构和输入指纹相同 | `compare`，按 prior.note_id 核对范围和结果，有新增依据才修订 |
+| 结构相同但输入变化或旧版无指纹 | `recheck`，query_input 为 changed 或 unknown，检查查询条件、参数和现有证据 |
 | 目录变化或到达复查日期 | `recheck`，重新检查当前结构和数据 |
 | 仅在历史结果中多次出现 | `verify_again`，先重新执行验证，不直接附加历史结构 |
+
+同一结构按已校验 SQL、绑定参数和来源代次的指纹分开统计执行次数，优先对照输入相同的笔记。写入时主机用当轮结果及其来源重新核对 structure.query_fingerprint。共享笔记和历史视图隐藏指纹，分析笔记面板在相邻两版均有指纹且不同时提示变化。输入变化可能只是文本差异，输入一致也不能证明底层数据未变。执行新查询只触发对照，明确修订同一主题和范围后才沿声明的依赖传播待复核状态。此机制适用于可解析的受管查询，未覆盖独立脚本或工作区文件变动。
 
 `roles` 保留聚合投影、WHERE、HAVING、QUALIFY 的运算符种类及可直接绑定的列。条件聚合、先筛行再聚合和只对汇总结果筛选会产生不同结构。窗口、子查询或列来源不清的表达式跳过，无法解析的分组不作为全表聚合保存。结构有损，参数、常量和业务解释需另查，即使两个查询结构相同也可能选取不同人群。实现参照 [MetricFlow 对度量和过滤位置的区分](https://github.com/dbt-labs/metricflow/blob/main/metricflow_semantics/specs/metric_spec.py)和 [CHESS 的上下文检索](https://arxiv.org/abs/2405.16755)。项目笔记与可复用程序各自保留适用条件，参见 [Data Formulator 对分析经验的提炼](https://github.com/microsoft/data-formulator/blob/main/py-src/data_formulator/agents/agent_workflow_distill.py)。实际例子见[邮件增量复算](../quality/mail-increment.md)。
 

@@ -43,6 +43,7 @@ export function CatalogKnowledgePanel({ React, host, projectId, detail, onChange
     detail.memory.map((item, index) => h("article", { key: index },
       h("header", null, h("strong", null, item.topic), h("span", null, memoryLabels[item.kind])),
       item.premise_changed && h("strong", null, "依据已变更或到期，结论待复核"),
+      item.query_input_changed && h("small", null, "与上一版相比，查询文本或参数有变化"),
       item.note_id && h("small", null, `笔记 #${item.note_id} · 第 ${item.revision} 版`,
         item.depends_on?.length ? ` · 依赖 ${item.depends_on.map(id => "#" + id).join("、")}` : ""),
       h("p", null, item.statement),

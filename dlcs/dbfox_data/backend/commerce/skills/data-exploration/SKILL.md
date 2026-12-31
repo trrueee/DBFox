@@ -68,7 +68,7 @@ assert not check["unequal_matched_totals"]
 
 在分析过程中自行规划和整理项目知识。按来源、表、主题和适用范围组织，别名用于下次检索。无需用户建库、挑选条目或批准笔记。只读、私密飞书上下文、用户要求不记或缺少权限时跳过写入，继续原任务。不要把笔记管理变成业务提问。
 
-先查看 project_knowledge_leads，按需核查原表。执行聚合、分组或关联后查看 learning_candidates 的 plan。consider_record 时先检查原表再判断复用价值。compare 时用 prior 指定的表和 note_id 查看旧笔记，内容相同就复用。recheck 时重验目录或到期内容。verify_again 只表示历史重复，需重新执行验证。只从 current 为真的候选原样复制 structure 和 result_artifact_id。即使结构一样，过滤范围和业务含义也可能不同。
+先查看 project_knowledge_leads，按需核查原表。执行聚合、分组或关联后查看 learning_candidates 的 plan。consider_record 时先检查原表再判断复用价值。compare 时按 prior 查看旧笔记并核实当前数据是否仍支持结论。recheck 时复核依据，query_input 为 changed 或 unknown 时对照两次计算的适用范围。verify_again 只表示历史重复，需重新执行验证。只从 current 为真的候选原样复制 structure 和 result_artifact_id。即使结构一样，过滤范围和业务含义也可能不同。
 
 遇到 related 时，按 note_id 对照原笔记与本次问题。differs_in 指出度量表达式或筛选位置的差异，prior_scope_incomplete 表示早期记录缺少这些信息。roles 只含运算符和能直接解析的列，不含参数值。结合原程序或业务文档核查哪些对象被排除、在哪个时点排除、换回原口径是否仍支持本次决定。不同人群的结论可以同时成立，只有依据确实推翻旧判断时才更正。
 

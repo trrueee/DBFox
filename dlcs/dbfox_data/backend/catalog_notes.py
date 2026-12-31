@@ -80,6 +80,7 @@ class QueryRole(BaseModel):
 
 class QueryStructure(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+    query_fingerprint: str = Field(pattern=r"^query_[0-9a-f]{64}$")
     tables: list[list[Identifier]] = Field(min_length=1, max_length=6)
     grouped_by: list[list[Identifier]]
     join_equalities: list[list[list[list[Identifier]]]]
@@ -128,6 +129,9 @@ class NoteOutput(ToolOutputModel):
 
 def describe(row, revision, shape, *, live=None):
     body = json.loads(row["body"]) if row["body"] else None
+    if body and "query_structure" in body:
+        # A shared observation should not publish a fingerprint of private filters.
+        body["query_structure"].pop("query_fingerprint", None)
     due = body and body.get("revisit_on")
     return dict(note_id=row["seq"], topic=row["topic"], applies_to=row["applies"], revision=row["revision"],
                 recorded_at=row["recorded_at"], catalog_revision=row["catalog_revision"],
@@ -193,7 +197,7 @@ def withdrawal_operation(store):
 
 class CatalogNoteTool(BaseTool[NoteInput, NoteOutput]):
     name = "catalog_note"
-    version = "3"
+    version = "4"
     group = "catalog"
     description = (
         "Keep a reusable observation or hypothesis for one project database table. Use the version and "

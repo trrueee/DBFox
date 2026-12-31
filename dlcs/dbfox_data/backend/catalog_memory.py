@@ -33,7 +33,11 @@ def table_memory(store, handle, revision, table_id, *, keys_only=False):
                               grain_keys=definition["keys"], grain=definition["grain"],
                               unit=definition["unit"], time_basis=definition["time_basis"]))
         rows = db.execute(f"""
-            SELECT n.*, {UNSUPPORTED} AS unsupported FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
+            SELECT n.*, {UNSUPPORTED} AS unsupported,
+                   (SELECT json_extract(p.body,'$.query_structure.query_fingerprint')
+                      FROM catalog_notes_v1 p WHERE p.table_id=n.table_id AND p.source_version=n.source_version
+                       AND p.topic=n.topic AND p.applies=n.applies AND p.revision=n.revision-1) AS previous_input
+              FROM catalog_notes_v1 n WHERE database_id=? AND source_version=?
                AND catalog_revision=? AND table_id=?
                AND EXISTS(SELECT 1 FROM catalog_note_terms_v1 a WHERE a.seq=n.seq)
                AND coalesce(json_extract(n.body,'$.revisit_on'),'9999-12-31')>?
@@ -47,7 +51,10 @@ def table_memory(store, handle, revision, table_id, *, keys_only=False):
                     continue
                 items.append(dict(kind=finding["kind"], grain_keys=finding["grain_keys"]))
                 continue
+            fingerprint = finding.get("query_structure", {}).get("query_fingerprint")
             items.append(dict(kind=finding["kind"], topic=row["topic"], revision=row["revision"],
+                              query_input_changed=bool(fingerprint and row["previous_input"]
+                                                       and fingerprint != row["previous_input"]),
                               note_id=row["seq"], premise_changed=bool(row["unsupported"]),
                               statement=finding["statement"], applies_to=row["applies"],
                               basis=finding["basis"], recorded_at=row["recorded_at"],
@@ -107,6 +114,8 @@ def _plan(db, candidate, revision, today):
     related = None
     # Look up the exact physical structure, even when the user used a new business
     # term. A matching grouping is not evidence of identical metric definitions.
+    current = candidate["structure"].copy()
+    fingerprint = current.pop("query_fingerprint")
     rows = db.execute(f"""
         SELECT n.seq,n.catalog_revision,t.schema_name,t.table_name,{UNSUPPORTED} AS unsupported,
                json_extract(n.body,'$.revisit_on') AS due,
@@ -120,11 +129,11 @@ def _plan(db, candidate, revision, today):
             AND next.topic=n.topic AND next.applies=n.applies AND next.revision=n.revision+1
         WHERE json_type(n.body,'$.query_structure')='object'
           AND (next.seq IS NULL OR next.body IS NULL)
-        ORDER BY n.seq DESC
-    """, (today, json.dumps(candidate["structure"]["tables"]), candidate["database_id"], candidate["resource_version"]))
+        ORDER BY coalesce(json_extract(n.body,'$.query_structure.query_fingerprint')=?,0) DESC, n.seq DESC
+    """, (today, json.dumps(current["tables"]), candidate["database_id"], candidate["resource_version"], fingerprint))
     for row in rows:
         previous = json.loads(row["pattern"])
-        current = candidate["structure"]
+        prior_input = previous.pop("query_fingerprint", None)
         if previous != current:
             # A different measurement on the same grouping can be a useful
             # counterexample. Do not classify it as a repeat, or revive withdrawn work.
@@ -150,6 +159,9 @@ def _plan(db, candidate, revision, today):
         if not candidate["current"]:
             return "verify_again"
         candidate["prior"] = dict(note_id=row["seq"], schema=row["schema_name"], table=row["table_name"])
+        if prior_input != fingerprint:
+            candidate["query_input"] = "changed" if prior_input else "unknown"
+            return "recheck"
         if row["unsupported"] or revision != row["catalog_revision"] or (row["due"] and row["due"] <= today):
             return "recheck"
         return "compare"
@@ -247,5 +259,5 @@ class CatalogMemory:
                 data["learning_candidates"] = items
         if not leads and not data.get("learning_candidates"):
             return ()
-        return (ContextFragment(source_id=self.id, source_version="4", lane="resource",
+        return (ContextFragment(source_id=self.id, source_version="5", lane="resource",
                                 content=json_dumps(data)),)

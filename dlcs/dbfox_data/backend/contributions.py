@@ -230,7 +230,7 @@ def register(host: BackendExtensionHost) -> None:
             "or fails, continue the task without claiming a save. Respect requests not to remember. "
             "Use learning_candidates.plan: consider_record means inspect the table for existing knowledge first; "
             "compare means inspect prior.note_id on its schema/table, reuse unchanged findings; recheck means "
-            "retest stale notes before revision; verify_again means historical only, re-run before recording. "
+            "retest before revision (query_input compares SQL and parameters, not rows); verify_again means historical only, re-run before recording. "
             "A structure match alone proves neither scope, correctness nor business meaning. "
             "related.note_id suggests a possible contrast or incomplete prior scope. Inspect differs_in and "
             "the prior note. Roles omit literal values. Recheck filters, observation periods and denominators. "

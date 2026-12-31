@@ -277,7 +277,10 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     assert tool.admit(req.model_copy(update={"result_artifact_id": "unavailable"}), ctx).status == "blocked"
     tool.run(req, ctx)
     found = source.inspect()["agent_notes"]["items"][0]
-    assert found["finding"]["query_structure"] == structure and "private-filter" not in json.dumps(found)
+    public = structure.copy()
+    fingerprint = public.pop("query_fingerprint")
+    assert found["finding"]["query_structure"] == public
+    assert "private-filter" not in json.dumps(found) and fingerprint not in json.dumps(found)
     assert recall(source, "查看 other")[0]["table"] == "incoming"
 
     # Match the structure even if a new business phrase misses the text index.
@@ -286,6 +289,40 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
     plan, = json.loads(fragment.content)["learning_candidates"]
     assert plan["plan"] == "compare"
     assert plan["prior"] == {"schema": "main", "table": "incoming", "note_id": found["note_id"]}
+    # A literal-only change leaves every projected column and operator unchanged.
+    changed = execute(sql.replace("private-filter", "another-private-value"))
+    assert tool.admit(req, ctx).status == "blocked"
+    # Two historical executions with different populations do not establish repetition.
+    second_history = tuple(a.model_copy(update={
+        "run_status": "completed", "artifact_id": "other-" + a.artifact_id,
+        "payload": {**a.payload, "sourceSqlArtifactId": "other-sql"} if a.artifact_id == "result" else a.payload,
+    }) for a in changed)
+    assert not memory.build(context.model_copy(update={"recent_artifacts": (*older, *second_history)}))
+    changed_context = context.model_copy(update={"recent_artifacts": changed})
+    fragment, = memory.build(changed_context)
+    variant, = json.loads(fragment.content)["learning_candidates"]
+    assert variant["plan"] == "recheck" and variant["query_input"] == "changed"
+    assert variant["prior"] == plan["prior"] and "another-private-value" not in fragment.content
+    altered = req.model_copy(update={"structure": req.structure.model_validate(variant["structure"])})
+    assert tool.admit(altered, ctx).status == "allowed"
+    other_scope = altered.model_copy(update={"applies_to": "Wholesale"})
+    tool.run(other_scope, ctx)
+    # Prefer the matching calculation over a newer one in another scope.
+    exact, = memory.build(context)
+    assert json.loads(exact.content)["learning_candidates"][0]["prior"] == plan["prior"]
+    tool.run(other_scope.model_copy(update={"action": "retire", "expected_revision": 1, "finding": None,
+                                            "structure": None, "result_artifact_id": None}), ctx)
+    child = note(source, topic="Decision", finding=dict(FINDING, depends_on=[found["note_id"]]))["items"][0]
+    # A different query alone cannot revoke evidence. Explicit revision propagates.
+    assert not next(i for i in table_memory(source) if i["note_id"] == child["note_id"])["premise_changed"]
+    revised = tool.run(altered.model_copy(update={"expected_revision": 1}), ctx).items[0]
+    assert revised["revision"] == 2 and revised["recheck_note_ids"] == [child["note_id"]]
+    assert table_memory(source)[0]["query_input_changed"]
+    assert fingerprint not in json.dumps(table_memory(source))
+    execute(sql)
+    restored = tool.run(req.model_copy(update={"expected_revision": 2}), ctx).items[0]
+    plan["prior"]["note_id"] = restored["note_id"]
+    assert next(i for i in table_memory(source) if i["note_id"] == child["note_id"])["premise_changed"]
     # A new conversation independently executes a different measurement and population.
     other_query = execute(sql.replace("SUM(", "AVG(").replace("WHERE b.ref", "WHERE a.ref"))
     followup = context.model_copy(update={"session_id": "new", "run_id": "new-run",
@@ -303,13 +340,20 @@ def test_real_grouped_join_summarized_and_bound_before_isolated_write(source):
                                       "structure": None, "result_artifact_id": None}), ctx)
     fragment, = memory.build(context)
     assert json.loads(fragment.content)["learning_candidates"][0]["prior"] == plan["prior"]
+    # Simulate a pre-fingerprint note without guessing which filters it used.
+    with tool.store._connect() as db, db:
+        db.execute("UPDATE catalog_notes_v1 SET body=json_remove(body,'$.query_structure.query_fingerprint') WHERE seq=?",
+                   (restored["note_id"],))
+    legacy, = memory.build(context)
+    unknown, = json.loads(legacy.content)["learning_candidates"]
+    assert unknown["plan"] == "recheck" and unknown["query_input"] == "unknown"
     source.refresh()
     fragment, = memory.build(followup)
     assert "related" not in json.loads(fragment.content)["learning_candidates"][0]
     fragment, = memory.build(context)
     stale, = json.loads(fragment.content)["learning_candidates"]
     assert stale["plan"] == "recheck" and stale["prior"] == plan["prior"]
-    note(source, "retire", topic="关联方式", expected_revision=1)
+    note(source, "retire", topic="关联方式", expected_revision=3)
     assert not memory.build(context)
     assert not memory.build(context.model_copy(update={"recent_artifacts": (*older, repeated)}))
 
