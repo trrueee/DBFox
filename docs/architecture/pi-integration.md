@@ -16,7 +16,7 @@
 
 ## 项目文件和计算
 
-普通前台会话选定唯一项目目录时，project_root_at_start 提供名称样本。根目录优先列出说明、目录和程序，partial 标记根目录是否省略。nested_examples 从最多六个直属子目录各取至多四个入口。沿用 Workspace 授权，不读取正文，跳过点开头的名称。文件名可能随请求发送到所选模型。项目 Skill 通过 Pi 的 find、grep 和 read 按需查看，不作为受信任扩展加载。后台唤醒和飞书请求不附加目录样本。文件编辑器可把选区前 3000 字符或当前行号加入对话草稿，标注未保存状态，用户决定是否发送。
+普通前台会话选定唯一项目目录时，project_root_snapshot 提供名称样本，Pi 写入、编辑或调用项目命令后，在工具检查点重新按当前授权采样。根目录优先列出说明、目录和程序，partial 标记根目录是否省略。nested_examples 从最多六个直属子目录各取至多四个入口。沿用 Workspace 授权，跳过点开头的名称。对可见的 dbfox.track 版本记录，在本地比对其中已列入样本的普通 SQL 和 Python 文件，沿用文本读取大小与编码限制。文件名、声明的依赖和复核提示可能随请求发送到所选模型，目录样本不包含正文及摘要值。项目 Skill 通过 Pi 的 find、grep 和 read 按需查看，不作为受信任扩展加载。后台唤醒和飞书请求不附加目录样本。文件编辑器可把选区前 3000 字符或当前行号加入对话草稿，标注未保存状态，用户决定是否发送。
 
 Windows 下 Pi 命令使用 UTF-8 管道和 Python 标准流，Set-Content 和 Out-File 默认采用 UTF-8，可以显式选择其他编码。参考 [Windows PowerShell 字符编码](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding?view=powershell-5.1)。只读 SQL 预览与程序共用校验。SQLite 对缺表、缺列给出可在请求中匹配的简单名称，不返回原始异常。
 

@@ -233,7 +233,9 @@ dbfox query SOURCE --sql-file - --format arrow
 
 最后一条从标准输入读取 UTF-8 SQL，向标准输出交付二进制。调用方必须检查退出码。Windows PowerShell 直接用文件参数避免文本重编码。输出只创建新文件，同目录暂存完成后通过硬链接发布。也可以在 [Python 客户端](../../engine/pi_host/compute/dbfox.py) 中用 `with dbfox.query_arrow(source, sql) as reader` 按批消费，或用 `dbfox.query_file(source, sql, path)` 保存。
 
-可复用 SQL 用 `:name` 占位，`--params-file` 接收 JSON 标量字典。Python 的 `query_arrow` 和 `query_file` 对应 `parameters=`。与已有应用查询共享 SQLGlot 占位符核对、驱动绑定和带参数的查询指纹。值不用于拼接 SQL，不传入凭据。可选的 `--receipt` 用已有 `dbfox.track` 记录项目相对路径的 SQL、参数文件和结果版本。Pi 启动时只在已列出的文件中展示声明的输入输出关系，不依据版本文件打开其他路径。用 `dbfox check run.dbfox.json` 复核本地变动，数据库内容和结论仍需独立验证。
+可复用 SQL 用 `:name` 占位，`--params-file` 接收 JSON 标量字典。Python 的 `query_arrow` 和 `query_file` 对应 `parameters=`。与已有应用查询共享 SQLGlot 占位符核对、驱动绑定和带参数的查询指纹。值不用于拼接 SQL，不传入凭据。可选的 `--receipt` 用已有 `dbfox.track` 记录项目相对路径的 SQL、参数文件和结果版本。Pi 从目录样本中最多读取六份可见的版本记录，仅接受输入输出均在样本中的声明。对其中的普通 SQL 和 Python 输入做本地字节比对，不会根据声明扩展到样本之外的路径。项目写入、编辑或命令执行后的检查点刷新样本。
+
+`declared_file_links_unverified` 优先展示需复核的关系。program_changed 表示程序内容与声明不同，program_unchecked 表示无法完成核对。若同名上游产物存在于可见记录中，但所有记录的版本都与下游输入不同，则标记 upstream_version_unmatched。复核提示按产物路径和摘要同时匹配，传递到下游的 recheck_upstream。声明由项目文件提供，不能自动撤回 Catalog 笔记。采样遗漏、外部编辑、参数文件和数据内容变化可能无法发现。复用前用 `dbfox check run.dbfox.json` 复核各环节的本地文件，数据库内容和结论仍需独立验证。
 
 完整流从 [单次查询](../../dlcs/dbfox_data/backend/direct_query.py) 获得内存中的 SQL 和安全 Artifact。流式校验保留用户 SQL 的行数语义，预览的自动 LIMIT 不应用于程序流。危险语句、显式列要求、来源范围和数据库超时继续生效。需要确认的读取会显示实际执行 SQL。数据库驱动消费游标，DuckDB 直接交付 Arrow 批次。源 ID、代次与查询指纹写入 Arrow schema 元数据。不同查询不保证在同一事务快照内。
 

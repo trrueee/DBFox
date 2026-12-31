@@ -38,14 +38,51 @@ def test_recoverable_delivery_needs_a_settled_tool_turn():
     assert recovery_turn(run) is None
 
 
-def test_only_visible_paths_link_local_results_to_programs():
-    receipt = dict(format="dbfox.files.v1", inputs={"queries/q.sql": "private"}, outputs={"out.parquet": "private"})
-    files = {"run.dbfox.json": json.dumps(receipt), "invalid.dbfox.json": "{",
-             "other.dbfox.json": json.dumps(dict(receipt, inputs={"../outside": "private"}))}
-    folder = SimpleNamespace(read_text_file=lambda path: SimpleNamespace(content=files[path]))
-    assert not _local_lineage(folder, [*files, "queries/q.sql"])
-    assert _local_lineage(folder, [*files, "queries/q.sql", "out.parquet"]) == [
-        dict(receipt="run.dbfox.json", inputs=["queries/q.sql"], outputs=["out.parquet"])]
+def test_only_visible_paths_link_local_results_to_programs(tmp_path, monkeypatch):
+    from verification.tests.system.test_workspace_mutation_safety import _modules
+    _, service = _modules()
+    folder = service.WorkspaceService(tmp_path, mutation_database=tmp_path / "state.sqlite3")
+    monkeypatch.chdir(tmp_path)
+    program = tmp_path / "analysis.sql"
+    program.write_text("SELECT 1")
+    with dbfox.track("source.dbfox.json", inputs=["analysis.sql"], outputs=["out.parquet"]):
+        (tmp_path / "out.parquet").write_bytes(b"first")
+    with dbfox.track("report.dbfox.json", inputs=["out.parquet"], outputs=["decision.md"]):
+        (tmp_path / "decision.md").write_text("private-report")
+    # This consumer sorts before both producers, so a single forward pass misses it.
+    with dbfox.track("brief.dbfox.json", inputs=["decision.md"], outputs=["brief.md"]):
+        (tmp_path / "brief.md").write_text("private-brief")
+    (tmp_path / "out.parquet").write_bytes(b"second")
+    with dbfox.track("other.dbfox.json", inputs=["out.parquet"], outputs=["other.md"]):
+        (tmp_path / "other.md").write_text("unrelated")
+    (tmp_path / "invalid.dbfox.json").write_text("{")
+    (tmp_path / "outside.dbfox.json").write_text(json.dumps(dict(
+        format="dbfox.files.v1", inputs={"../outside.py": "a" * 64}, outputs={"other.md": "b" * 64})))
+    visible = sorted(p.name for p in tmp_path.iterdir())
+    partial = _local_lineage(folder, [n for n in visible if n != "out.parquet"])
+    assert [link["receipt"] for link in partial] == ["brief.dbfox.json"]
+    before = _local_lineage(folder, visible)
+    assert len(before) == 4
+    assert before[0]["upstream_version_unmatched"] == ["out.parquet"]
+    assert before[0]["receipt"] == "other.dbfox.json"
+    program.write_text("SELECT 2")
+    links = {l["receipt"]: l for l in _local_lineage(folder, visible)}
+    assert links["source.dbfox.json"]["program_changed"] == ["analysis.sql"]
+    assert links["report.dbfox.json"]["recheck_upstream"] == ["out.parquet"]
+    assert links["brief.dbfox.json"]["recheck_upstream"] == ["decision.md"]
+    assert "recheck_upstream" not in links["other.dbfox.json"]
+    assert "private-report" not in json.dumps(links) and "SELECT" not in json.dumps(links)
+    program.write_bytes(b"\0")
+    unchecked = {l["receipt"]: l for l in _local_lineage(folder, visible)}
+    assert unchecked["source.dbfox.json"]["program_unchecked"] == ["analysis.sql"]
+    program.write_text("SELECT 3")
+    with dbfox.track("source.dbfox.json", inputs=["analysis.sql"], outputs=["out.parquet"], replace=True):
+        (tmp_path / "out.parquet").write_bytes(b"second")
+    rerun = {l["receipt"]: l for l in _local_lineage(folder, visible)}
+    assert rerun["report.dbfox.json"]["upstream_version_unmatched"] == ["out.parquet"]
+    assert "upstream_version_unmatched" not in rerun["other.dbfox.json"]
+    assert rerun["brief.dbfox.json"]["recheck_upstream"] == ["decision.md"]
+    assert not any("program_changed" in link for link in rerun.values())
 
 
 def test_local_handover_versions_survive_failed_rerun(tmp_path, monkeypatch):

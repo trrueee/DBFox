@@ -114,6 +114,12 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
 
     steps = iter(plan())
     (project / "月结政策.md").write_text("private-policy-body")
+    (project / "sample.py").write_bytes(b"private-program-body")
+    (project / "report.md").write_bytes(b"private-report-body")
+    from hashlib import sha256
+    (project / "review.dbfox.json").write_text(json.dumps({
+        "format": "dbfox.files.v1", "inputs": {"sample.py": sha256(b"private-program-body").hexdigest()},
+        "outputs": {"report.md": sha256(b"private-report-body").hexdigest()}}))
     (project / ".env").write_text("sensitive")
     (project.parent / "outside.txt").write_text("outside-secret")
 
@@ -154,7 +160,10 @@ def test_pi_native_project_operations_and_live_confirmation(workbench, monkeypat
                 run = db.get(AgentRun, admission.run_id)
                 assert run.status == "completed" and "refuse" in results, results
             initial = json.dumps(requests[0]["input"], ensure_ascii=False)
-            assert "月结政策.md" in initial and "project_root_at_start" in initial
+            assert "月结政策.md" in initial and "project_root_snapshot" in initial
+            assert "review.dbfox.json" in initial and "program_changed" not in initial
+            assert "private-program-body" not in initial and "private-report-body" not in initial
+            assert "program_changed" in json.dumps(requests[-1]["input"])
             assert "private-policy-body" not in initial and '".env"' not in initial
             assert len(prompts) == 5
             assert "Add-Content" in prompts[3]
@@ -367,7 +376,7 @@ def test_pi_scheduled_wake_restores_session_without_project_commands(workbench, 
             inputs = json.dumps(requests[3]["input"], ensure_ascii=False)
             assert "等待时间已过" in inputs
             assert "exact relative path" in json.dumps(requests[4]["input"])
-            assert "project_root_at_start" not in inputs
+            assert "project_root_snapshot" not in inputs
             assert "Watch arrivals" in inputs and "arrival.csv" in inputs
             names = {t["name"] for t in requests[3]["tools"]}
             assert "continuing_work" in names
