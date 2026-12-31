@@ -11,6 +11,7 @@ import { ensureDraft } from "../conversation/ensureDraft";
 import { invokeBoundDlcOperation } from "../dlc/extensionHost";
 import {
   blank,
+  comparisonNotes,
   dataApi,
   definition,
   filesApi,
@@ -155,6 +156,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
   });
   const latest = activity.data?.runs[0];
   const node = model.nodes.find((n) => n.id === active);
+  const comparison = report ? comparisonNotes(report) : [];
   const result = report?.results.find((r) => r.id === active);
   const parents = node?.inputs.map((key) => report?.results.find((r) => r.id === key)?.output) ?? [];
   const path = model.flow + ".flow.json";
@@ -363,6 +365,7 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
       "使用 data-exploration Skill 的流程约定。",
       !dirty && stamp ? "项目流程 " + path + " · SHA256 " + stamp.sha : "当前流程草稿 " + JSON.stringify(parse()),
       node ? "当前节点 " + node.id + " · " + node.grain : "",
+      ...(comparison.length ? ["对照运行 " + report?.comparison?.base_run, ...comparison] : []),
       result
         ? "上次运行 " + report?.id + "（" + (stale ? "历史版本" : "当前版本") + "）" + JSON.stringify(result)
         : "",
@@ -564,14 +567,14 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                     setReport(r);
                     setRan("");
                     setReuse(false);
-                    setActive(r.results.at(-1)?.id ?? "");
+                    setActive(r.results.find((item) => item.error)?.id ?? r.results.at(-1)?.id ?? "");
                     setTab("结果");
                   }}
                 >
                   {r.actor === "pi" ? "Pi" : "手动"} ·{" "}
                   {r.cancelled ? "已取消" : r.running ? "执行中 · " + r.running : ""}{" "}
                   {new Date(r.started).toLocaleString()} · {r.target ?? "全部"} · {r.results.length}/{r.planned} ·{" "}
-                  {r.revision.slice(0, 8)} ·{" "}
+                  运行 {r.id.slice(0, 8)} · 版本 {r.revision.slice(0, 8)} ·{" "}
                   {r.results.map((item) => item.id + " " + labels[item.status]).join(" / ")}
                 </button>
               ))}
@@ -586,6 +589,12 @@ function Workbench({ projectId, session }: { projectId: string; session: string 
                   </button>
                 ))}
               </div>
+              {comparison.length > 0 && (
+                <details open>
+                  <summary>与运行 {report?.comparison?.base_run.slice(0, 8)} 对照</summary>
+                  {comparison.map((note) => <p key={note}>{note}</p>)}
+                </details>
+              )}
               {result ? (
                 <Output
                   key={report?.id + ":" + active}

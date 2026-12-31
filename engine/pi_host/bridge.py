@@ -175,7 +175,7 @@ def project_inventory(folder):
             return 0
         if entry.is_dir:
             return 1
-        return 2 if name.endswith((".py", ".sql", ".md", ".ipynb")) else 3
+        return 2 if name.endswith((".py", ".sql", ".md", ".ipynb", ".flow.json")) else 3
 
     names = []
     budget = 1536

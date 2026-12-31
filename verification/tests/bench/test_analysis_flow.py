@@ -156,12 +156,31 @@ def verify(folder):
         p = op("preview", result[2]["output"])
         profile = dict(zip([col[0] for col in p["columns"]], p["rows"][0], strict=True))
         assert profile["left_amplified_rows"] == "1" and profile["inner_rows"] == "3"
+        # Relaxing a threshold or skipping the check is not evidence that the
+        # original test accepted the new calculation.
+        relaxed = op("run", dict(definition=dict(flow, params={"tolerance": 100}), target="audit", resume=first["id"]))
+        assert relaxed["results"][-1]["rows"] == 0
+        assert relaxed["comparison"]["changed_nodes"] == ["audit"]
+        assert not relaxed["comparison"]["unchanged_checks_now_empty"]
+        partial = op("run", dict(definition=flow, target="orders", resume=first["id"]))
+        assert partial["comparison"]["previous_errors"] == {"audit": "FLOW_VIOLATIONS"}
+        assert not partial["comparison"]["unchanged_checks_now_empty"]
         flow["nodes"][3]["code"] = ("SELECT o.shop, sum(o.paid) AS revenue, sum(l.subtotal) AS expected "
                                    "FROM orders o JOIN (SELECT shop, oid, sum(price) AS subtotal FROM lines "
                                    "GROUP BY shop, oid) l USING (shop, oid) GROUP BY o.shop")
         rerun = op("run", dict(definition=flow, target="audit", resume=first["id"]))
         assert [r["status"] for r in rerun["results"]] == ["cached", "cached", "success", "success"], rerun
         assert rerun["results"][-1]["rows"] == 0
+        assert rerun["comparison"] == dict(base_run=first["id"], changed_nodes=["totals"],
+                                           previous_errors={"audit": "FLOW_VIOLATIONS"},
+                                           unchanged_checks_now_empty=["audit"])
+        from engine.pi_host.flows import _history_summary
+        summary = _history_summary(rerun, None)
+        assert summary["comparison"] == rerun["comparison"] and "matches_recorded_file" not in summary
+        assert "query_result" not in json.dumps(summary) and "warnings" not in json.dumps(summary)
+        assert _history_summary(first, None)["errors"] == {"audit": "FLOW_VIOLATIONS"}
+        assert _history_summary(dict(first, file_sha="a"*64), "a"*64)["matches_recorded_file"]
+        assert not _history_summary(dict(first, file_sha="a"*64), "b"*64)["matches_recorded_file"]
         assert first["results"][0]["query_result"] and rerun["results"][-1]["query_result"]
         assert not any(r.get("query_result") for r in rerun["results"] if r["status"] == "cached")
         assert rerun["results"][0]["output"] == first["results"][0]["output"]

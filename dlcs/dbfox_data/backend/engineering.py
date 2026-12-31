@@ -102,6 +102,13 @@ class Activity(_Request):
     pass
 
 
+class Comparison(_Request):
+    base_run: str
+    changed_nodes: list[str]
+    previous_errors: dict[str, str]
+    unchanged_checks_now_empty: list[str] = Field(default_factory=list)
+
+
 class Report(_Request):
     model_config = {**_Request.model_config, "frozen": False}
     flow: str = ""
@@ -115,6 +122,7 @@ class Report(_Request):
     revision: str
     planned: int
     results: list[Result]
+    comparison: Comparison | None = None
 
 
 class History(_Request):
@@ -218,6 +226,31 @@ def _grain_checks(store, context, step, ref, parents, previous):
 
 def _digest(obj):
     return sha256(json.dumps(obj, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
+def _signature(step, params, refs):
+    # Dynamic Python can inspect any parameter. Keep the existing cache identity.
+    used = params if step.kind == "python" or (
+        step.kind in {"source", "sql", "check"} and any(c in step.code for c in "$?:@")
+    ) else {}
+    return _digest([step.model_dump(exclude={"x", "y"}), used,
+                    [ref.model_dump() if ref else None for ref in refs]])
+
+
+def _compare(previous, steps, params):
+    """Hold earlier input references fixed to separate edits from recomputation."""
+    prior = {result.id: result for result in previous.results}
+    changed = []
+    for step in steps:
+        old = prior.get(step.id)
+        if old is None:
+            continue
+        if (old.inputs != step.inputs or any(key not in prior for key in step.inputs)
+                or old.signature != _signature(step, params, [prior[key].output for key in step.inputs])):
+            changed.append(step.id)
+    return Comparison(base_run=previous.id, changed_nodes=changed,
+                      previous_errors={item.id: item.error for item in previous.results
+                                       if item.error and item.status in ("failed", "review")})
 
 
 def _sql(step, params, dialect="duckdb"):
@@ -433,12 +466,14 @@ def flow_operations(store, capture, compute, operation):
         flow = req.definition
         steps = _plan(flow, req.target)
         prior = {}
+        comparison = None
         if req.resume:
             old = next((r for r in history(flow, context).runs if r.id == req.resume), None)
             if old is None:
                 _deny("FLOW_HISTORY_UNAVAILABLE")
+            comparison = _compare(old, steps, flow.params)
             prior = {item.id: item for item in old.results if item.status in ("success", "cached")}
-        report = Report(id=uuid4().hex, flow=flow.flow, file_sha=req.file_sha,
+        report = Report(id=uuid4().hex, flow=flow.flow, file_sha=req.file_sha, comparison=comparison,
                         actor="pi" if context.invocation_id.startswith("pi_") else "user",
                         started=datetime.now(UTC).isoformat(), target=req.target,
                         revision=_digest(flow.model_dump()), planned=len(steps), results=[])
@@ -453,13 +488,7 @@ def flow_operations(store, capture, compute, operation):
             start = monotonic()
             parents = [results[key] for key in step.inputs]
             refs = [item.output for item in parents]
-            # Dynamic Python can inspect any parameter. A SQL statement without
-            # placeholders, a frozen file or a key profile is independent of them.
-            used = flow.params if step.kind == "python" or (
-                step.kind in {"source", "sql", "check"} and any(c in step.code for c in "$?:@")
-            ) else {}
-            signature = _digest([step.model_dump(exclude={"x", "y"}), used,
-                                 [p.model_dump() if p else None for p in refs]])
+            signature = _signature(step, flow.params, refs)
             values = dict(id=step.id, inputs=step.inputs, signature=signature, status="success")
             cached = prior.get(step.id)
             try:
@@ -507,6 +536,11 @@ def flow_operations(store, capture, compute, operation):
             report.running = None
             report.cancelled = report.cancelled or context.is_cancelled()
             report.results.append(results[step.id])
+            if (comparison and step.kind == "check" and not report.cancelled
+                    and comparison.previous_errors.get(step.id) == "FLOW_VIOLATIONS"
+                    and step.id not in comparison.changed_nodes
+                    and values["status"] == "success" and values.get("rows") == 0):
+                comparison.unchanged_checks_now_empty.append(step.id)
             save(flow.flow, report, context)
         return report
 

@@ -73,9 +73,35 @@ export type Report = {
   started: string;
   target?: string;
   planned: number;
+  comparison?: {
+    base_run: string;
+    changed_nodes: string[];
+    previous_errors: Record<string, string>;
+    unchanged_checks_now_empty: string[];
+  } | null;
   revision: string;
   results: Result[];
 };
+export function comparisonNotes(report: Report): string[] {
+  const comparison = report.comparison;
+  if (!comparison) return [];
+  const notes: string[] = [];
+  const changed = new Set(comparison.changed_nodes);
+  if (changed.size) notes.push("配置或参数有变动的节点 · " + [...changed].join("、"));
+  for (const [id, error] of Object.entries(comparison.previous_errors)) {
+    const result = report.results.find((node) => node.id === id);
+    const previous = error === "FLOW_VIOLATIONS" ? "曾发现违规行" : "此前异常 " + error;
+    let outcome = result ? "本次" + labels[result.status] : "本次未执行";
+    if (comparison.unchanged_checks_now_empty.includes(id)) {
+      outcome = "原检查本次返回零行，请确认数据覆盖范围";
+    } else if (error === "FLOW_VIOLATIONS" && result?.status === "success" && changed.has(id)) {
+      outcome = "本次定义或参数已变，原检查仍待复核";
+    }
+    notes.push(id + " · " + previous + "，" + outcome);
+  }
+  return notes;
+}
+
 export type Sample = { matched: number; stats?: Measure; columns: [string, string][]; rows: (string | null)[][]; total: number };
 export const labels = {
   review: "待核对",

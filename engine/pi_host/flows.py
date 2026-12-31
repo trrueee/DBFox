@@ -43,6 +43,20 @@ class _TurnActions:
         return DlcActionRunResult(run_id=self.run_id, session_id=self.session_id, artifacts=tuple(self.artifacts))
 
 
+def _history_summary(report, file_sha):
+    nodes = report["results"]
+    summary = {key: report[key] for key in ("id", "started", "actor", "revision")}
+    summary["nodes"] = {n["id"]: n["status"] for n in nodes}
+    if errors := {n["id"]: n["error"] for n in nodes if n.get("error") and n["status"] != "blocked"}:
+        summary["errors"] = errors
+    if file_sha and report.get("file_sha"):
+        summary["matches_recorded_file"] = file_sha == report["file_sha"]
+    for key in ("comparison", "target", "cancelled", "running"):
+        if report.get(key):
+            summary[key] = report[key]
+    return summary
+
+
 def data_flow(harness, host, lease, run_id, turn_id, tools, args):
     action = args["action"]
     flow = args["flow"]
@@ -101,8 +115,13 @@ def data_flow(harness, host, lease, run_id, turn_id, tools, args):
                                       target=args.get("target"), resume=args.get("resume")))
     runs = call("flows.history", {"flow": flow})["runs"]
     if action == "history":
-        return {"runs": [dict(id=r["id"], started=r["started"], actor=r["actor"], revision=r["revision"],
-                              nodes={n["id"]: n["status"] for n in r["results"]}) for r in runs]}
+        file_sha = None
+        if any(r.get("file_sha") for r in runs):
+            try:
+                file_sha = folder.read_text_file(flow + ".flow.json").sha256
+            except (ValueError, OSError, KeyError):
+                pass  # History remains available after a file is moved or removed.
+        return {"runs": [_history_summary(r, file_sha) for r in runs]}
     if action != "preview":
         raise ValueError("Unknown operation")
     report = next((r for r in runs if not args.get("run_id") or r["id"] == args["run_id"]), None)

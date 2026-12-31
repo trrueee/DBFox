@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-31 画布与 Pi 对照历史失败、配置变化和原检查重跑，见 verification/tests/bench/test_analysis_flow.py
+    # 与 desktop/src/features/engineering/__tests__/flow.test.ts。只对显式复用的同会话流程建立对照。
     # 2026-12-31 画布按当前和显式选择的历史分组复测粒度，复用快照不再携带旧查询引用。
     # 见 verification/tests/bench/test_analysis_flow.py，未验证真实模型迁移表现。
     # 2026-12-31 交付片段可核对本轮样本数值，Dock 显示样本位置。见 verification/testkit/pi_chat_smoke.py --delivery

@@ -19,7 +19,7 @@ description: 探索陌生数据、跨库和文件找字段、判断记录粒度�
 - sql 与 check 以 DuckDB SELECT 引用全部上游和 $name 标量参数。check 返回异常行，非空阻止下游。核对分母，空输入不能证明业务正确。
 - profile 有两个上游，配对 keys 如 [["tenant","site"],["order_id","parent_id"]]。实测双向未匹配、放大和多对多。分侧聚合与全外连接可定位具体异常键。
 - python 可用 `df = inputs["orders"].to_pandas()` 或 `pl.from_arrow(inputs["orders"])`，标量来自 params。将一张 DataFrame 或 Arrow Table 赋给 result。显式保留索引列。前台需用户核对代码，拒绝后停止。禁止后台运行。
-- `data_flow({action:"run",flow:"analysis",target:"audit"})` 执行所需上游，省略 target 运行全部。用 action 为 history 查看记录，preview 加 target、run_id、offset 检查样本。修正程序后按需传 resume 为此前运行 id 复用匹配的快照。需要最新源数据时省略 resume。遇到异常、窗口不完整或权限变化时保留反例，不能宣称通过。
+- `data_flow({action:"run",flow:"analysis",target:"audit"})` 执行所需上游，省略 target 运行全部。用 action 为 history 查看错误码、文件版本匹配和复用对照。comparison.changed_nodes 表示节点配置或参与签名的参数变动。unchanged_checks_now_empty 表示上次发现违规的原检查本次返回零行，需确认输入仍覆盖研究对象。用 preview 加 target、run_id、offset 检查样本。修正程序后按需传 resume 为此前运行 id 复用匹配的快照。需要最新源数据时省略 resume。遇到异常、窗口不完整或权限变化时保留反例，不能宣称通过。
 
 - preview 可传 fields 选择一至八列，测量整个快照的组合键、缺失和分布。用 subset 为 missing 或 duplicate 定位反例。可用 sort_by 指定非敏感列，descending 为 true 时先按整个匹配集降序排列再分页。grain_checks 在当前快照上重测候选键。group_by 来自本节点投影的完整分组列，previous_group 仅对照 resume 所选版本的分组列。复用程序后若同一组出现多行，检查统计对象是否改变、明细连接是否放大金额。将有复用价值的行粒度和候选唯一列写入 catalog_note 的 finding.grain 和 grain_keys，按需记录 unit 和 time_basis。
 - time_grain 列出节点和上游 SQL 中可识别的时间截断。核对原始精度、时区和业务时间定义。同一时间桶内无法凭桶顺序判断先后，必要时用原始时间戳重算并比较分子与分母。

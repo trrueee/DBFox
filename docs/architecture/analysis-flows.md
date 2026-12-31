@@ -66,6 +66,14 @@ result = sales.filter(pl.col("net") >= params["minimum"])
 
 [查看跨库履约实战与可复用流程](../quality/fulfillment-analysis.md)
 
+## 复用失败记录
+
+选择历史运行再复用，结果页会列出所选运行的异常节点，以及当前执行范围内有变化的节点。将结果交给对话时，对照摘要也会进入可编辑草稿。记录页可按运行 ID 前缀定位原版本。只有同一会话、同一流程的显式 resume 建立对照，未指定基准时不推测修订关系。
+
+- comparison.base_run 标明对照来源。changed_nodes 对同名节点沿用既有签名算法，代入上次运行的直接输入引用，区分节点自身修改和上游重算。输入连接、程序、来源版本、粒度说明及参与签名的参数均可能影响判断。移动画布位置不影响判断。使用参数的 SQL 和 Python 会纳入整组参数，未使用的参数发生变化也可能提示复核。
+- previous_errors 保留失败或待复核节点的错误码。结合本次节点状态区分重试和未执行。unchanged_checks_now_empty 只列出基准中曾返回违规行、检查签名保持一致、本次重新执行成功且返回零行的检查。仍需确认本次输入覆盖范围，特别留意空输入和筛选条件变化。
+- Pi 的 history 摘要提供以上对照、节点错误码和执行范围。当前流程文件可读且原运行有文件摘要时，matches_recorded_file 表示两份文件字节是否相同。报告不增加程序正文或参数值。文件匹配不代表数据库未改变。
+
 ## 维护入口
 
 [Dock](../../desktop/src/features/engineering/EngineeringDock.tsx) 和 [前台 Pi](../../engine/pi_host/flows.py) 使用同一套 [Data DLC](../../dlcs/dbfox_data/backend/engineering.py) 流程操作。Pi 的 data_flow 读取项目目录下的真实文件。sources 列出可用数据库和会话数据集的版本，links 获取两个来源的目录关联候选。run 可指定 target 和 resume，history 查看运行摘要，preview 读取指定节点的授权样本。Pi 样本复用敏感列名识别和行序列化预算，持久记录仅保留输出引用与总行数。运行记录按项目、会话和流程分区，记录文件摘要、发起者、当前节点及逐步结果。预览重新核验版本。删除会话时一并清理。
