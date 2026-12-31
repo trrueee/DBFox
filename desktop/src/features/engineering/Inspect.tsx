@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type Api, type Step, type Ref, type Sample, type Result, errors, labels } from "./flow";
 
 const evidence: Record<string, string> = {
+  group_by: "本节点分组列", previous_group: "所选历史运行的分组列 · 仅供对照",
   physical: "目录主键", confirmed: "人工确认", observation: "历史观察", hypothesis: "业务假设",
 };
 type Detail = {

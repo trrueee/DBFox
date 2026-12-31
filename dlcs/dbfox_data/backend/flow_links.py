@@ -22,6 +22,39 @@ class Links(_Request):
     candidates: list[Candidate]
 
 
+def direct_group_columns(query):
+    """Exclude partial keys, including ordinary columns beside a ROLLUP or CUBE."""
+    group = query.args.get("group")
+    if not group or any(value for key, value in group.args.items() if key != "expressions"):
+        return []
+    if not all(isinstance(c, exp.Column) and isinstance(c.this, exp.Identifier) for c in group.expressions):
+        return []
+    return group.expressions
+
+
+def projected_group_key(query):
+    """A complete outer GROUP BY can supply a candidate at the output boundary."""
+    if not isinstance(query, exp.Select):
+        return None
+    keys = direct_group_columns(query)
+    if not 1 <= len(keys) <= 8:
+        return None
+    fields = []
+    for key in keys:
+        # Only match the actual expression. An alias may shadow a different input.
+        matches = [item.alias_or_name for item in query.expressions
+                   if (item.this if isinstance(item, exp.Alias) else item) == key]
+        if len(matches) != 1 or not matches[0]:
+            return None
+        fields.append(matches[0])
+    names = [item.alias_or_name.casefold() for item in query.expressions]
+    if any(names.count(name.casefold()) != 1 for name in fields):
+        return None
+    if len({name.casefold() for name in fields}) != len(fields):
+        return None
+    return tuple(fields)
+
+
 def _project(store, project, step, *, grain=False):
     if step.kind != "source":
         return None
@@ -30,6 +63,9 @@ def _project(store, project, step, *, grain=False):
             or handle.dialect not in {"sqlite", "mysql", "postgresql"}):
         return None
     tree = parse_single_readonly_query(step.code, handle.dialect)
+    if grain and tree.args.get("group"):
+        key = projected_group_key(tree)
+        return [("group_by", key)] if key else []
     tables = list(tree.find_all(exp.Table))
     if not isinstance(tree, exp.Select) or len(tables) != 1 or tree.args.get("with_"):
         return None
@@ -51,7 +87,7 @@ def _project(store, project, step, *, grain=False):
         revision = current_catalog_revision(db, handle.id, handle.scope_version)
         keys = reviewed_keys(db, handle.id, handle.scope_version, revision, table["id"])
     if grain:
-        if not revision or tree.args.get("group") or tree.args.get("distinct") or tree.find(exp.AggFunc):
+        if not revision or tree.args.get("distinct") or tree.find(exp.AggFunc):
             return []
         candidates = []
         if primary:

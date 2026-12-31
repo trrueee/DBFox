@@ -17,7 +17,7 @@ from .dataset_compute import (CaptureRequest, ComputeRequest, DatasetRef, NamedI
                               _authorized, _deny)
 from .duckpad_graph import reachable, topological
 from .flow_compute import ImportFile, execute_python, prepare_file
-from .flow_links import Links, suggest, _project
+from .flow_links import Links, direct_group_columns, projected_group_key, suggest, _project
 from .key_profile import dataset_profile_sql
 from .sensitivity import is_sensitive_name
 from .sql.parser import normalize_dialect
@@ -167,6 +167,8 @@ def _measure(db, handle, fields, basis, *, distribution=True):
 def _inherited_keys(step, parents):
     """Follow only an unambiguous, direct projection. Repeated rows may be intentional."""
     query = parse_single_readonly_query(step.code, "duckdb")
+    if key := projected_group_key(query):
+        yield "group_by", key
     if not isinstance(query, exp.Select) or query.args.get("with_"):
         return
     tables = [query.args["from_"].this] if query.args.get("from_") else []
@@ -184,16 +186,25 @@ def _inherited_keys(step, parents):
                                                 (not col.table and len(tables) == 1)):
                 mapping[col.name] = item.alias_or_name
         for check in parent.grain_checks:
+            if check.basis == ["previous_group"]:
+                continue  # Comparison with an earlier program stays local to this revision.
             if mapping.keys() >= set(check.fields):
                 yield f"input/{parent.id}", tuple(mapping[k] for k in check.fields)
 
 
-def _grain_checks(store, context, step, ref, parents):
+def _grain_checks(store, context, step, ref, parents, previous):
     # Replay the candidate, never the saved prose. Applicability remains a business judgement.
     if step.kind == "source":
         candidates = _project(store, context.project_id, step, grain=True) or []
     else:
         candidates = list(_inherited_keys(step, parents))
+    if previous and not previous.limited:
+        # Only the explicitly selected run, same node and complete field set.
+        # Never restore expired catalog keys or use historical counts as proof.
+        current = {frozenset(fields) for _, fields in candidates}
+        for check in previous.grain_checks:
+            if "group_by" in check.basis and frozenset(check.fields) not in current:
+                candidates.append(("previous_group", tuple(check.fields)))
     if not candidates:
         return []
     groups = {}
@@ -238,11 +249,8 @@ def grouping_evidence(step, dialect="duckdb"):
     tree = parse_single_readonly_query(step.code, dialect)
     groups = []
     for query in tree.find_all(exp.Select):
-        group = query.args.get("group")
-        if not group or not group.expressions:
-            continue
-        columns = group.expressions
-        if any(not isinstance(c, exp.Column) or not isinstance(c.this, exp.Identifier) for c in columns):
+        columns = direct_group_columns(query)
+        if not columns:
             continue
         owner = query.parent
         scope = step.id if query is tree else step.id + "/" + (
@@ -459,12 +467,14 @@ def flow_operations(store, capture, compute, operation):
                     values.update(status="blocked", error="FLOW_UPSTREAM")
                 elif cached and not cached.limited and cached.signature == signature and cached.output:
                     _authorized(store, context, cached.output)
-                    values.update(cached.model_dump(), status="cached", output=cached.output)
+                    # A reused snapshot retains its lineage, not a new query observation.
+                    values.update(cached.model_dump(), status="cached", output=cached.output, query_result=None)
                 else:
                     values.update(evaluate(step, flow.params, refs, context))
                 if values.get("output") and step.kind in {"source", "sql", "check"}:
                     try:
-                        values["grain_checks"] = _grain_checks(store, context, step, values["output"], parents)
+                        values["grain_checks"] = _grain_checks(
+                            store, context, step, values["output"], parents, cached)
                     except (DlcOperationError, KeyError, ValueError, SqlglotError, duckdb.Error):
                         values["grain_checks"] = []
                         values.setdefault("warnings", []).append("未能核对目录中的粒度，请按当前快照手动检查。")

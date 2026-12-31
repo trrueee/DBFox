@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-31 画布按当前和显式选择的历史分组复测粒度，复用快照不再携带旧查询引用。
+    # 见 verification/tests/bench/test_analysis_flow.py，未验证真实模型迁移表现。
     # 2026-12-31 交付片段可核对本轮样本数值，Dock 显示样本位置。见 verification/testkit/pi_chat_smoke.py --delivery
     # 和 verification/tests/agent_core/test_answer_submission.py。仅验证协议，不证明模型自主采用率。
     # 2026-12-31 项目程序变动沿声明的产物版本提示下游复核，见 verification/tests/system/test_pi_program_data.py

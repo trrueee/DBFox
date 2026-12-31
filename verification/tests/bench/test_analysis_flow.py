@@ -60,7 +60,7 @@ def verify(folder):
         xlsx, parquet = BytesIO(), BytesIO()
         book.save(xlsx)
         pq.write_table(pa.table({"sku": ["X"], "qty": [2]}), parquet)
-        for suffix, content in [("csv", b"sku,qty\nX,2\n"), ("parquet", parquet.getvalue()), ("xlsx", xlsx.getvalue())]:
+        for suffix, content in [("csv", b"sku,qty\nX,2\nX,3\n"), ("parquet", parquet.getvalue()), ("xlsx", xlsx.getvalue())]:
             upload = client.post(API + "/conversations/" + scope["session_id"] + "/attachments",
                 headers={**headers, "X-File-Name": "stock." + suffix, "X-Upload-Key": "inventory-" + suffix,
                          "Content-Type": "application/octet-stream"}, content=content)
@@ -70,7 +70,7 @@ def verify(folder):
             if suffix == "xlsx":
                 request.update(sheet="Sheet", header_row=1)
             ref = op("import", request)
-            assert op("preview", ref)["total"] == 1
+            assert op("preview", ref)["total"] == (2 if suffix == "csv" else 1)
             assert op("import", request) == ref
             if suffix == "csv":
                 steps = [dict(id="stock", kind="dataset", inputs=[], x=0, y=0, **ref),
@@ -78,6 +78,15 @@ def verify(folder):
                               code="SELECT sku, CAST(qty AS BIGINT) AS qty FROM stock")]
                 result = op("run", dict(definition=dict(version=1, flow="stock", nodes=steps, params={})))
                 assert result["results"][-1]["status"] == "success", result
+                # The same measurement works on an uploaded inventory file without a catalog.
+                steps.append(dict(id="units", kind="sql", inputs=["clean"], x=2, y=0,
+                                  code="SELECT sku AS product, sum(qty) AS units FROM clean GROUP BY sku"))
+                steps.append(dict(id="lots", kind="sql", inputs=["units", "clean"], x=3, y=0,
+                                  code="SELECT u.product AS item, u.units, c.qty FROM units u JOIN clean c ON u.product=c.sku"))
+                inventory = op("run", dict(definition=dict(version=1, flow="stock", nodes=steps, params={}),
+                                           resume=result["id"]))
+                item, = inventory["results"][-1]["grain_checks"]
+                assert item["fields"] == ["item"] and item["duplicate_rows"] == 2
             op("import", dict(request, source_hash="0"*64), 404)
         # A projection beyond the preview window must survive SQL composition,
         # caching and re-selection, even when the only violation is at the end.
@@ -113,6 +122,33 @@ def verify(folder):
         assert fact["fields"] == ["shop", "receipt"] and fact["duplicate_rows"] == 2
         bad = op("preview", dict(joined["output"], fields=fact["fields"], subset="duplicate"))
         assert bad["matched"] == 2 and {row[0] for row in bad["rows"]} == {"A"}
+        # An unkeyed feed becomes one row per group. Reuse the method on a
+        # second role without relying on a table name or an authored Catalog note.
+        batches = dict(flow["nodes"][1], id="batches",
+                       code="SELECT shop AS site, oid AS batch, SUM(price) AS amount FROM items GROUP BY shop, oid")
+        detail = dict(id="detail", kind="sql", x=1, y=1, inputs=["batches", "lines"], code=(
+            "SELECT b.site, b.batch AS ticket, l.price FROM batches b "
+            "JOIN lines l ON b.site=l.shop AND b.batch=l.oid"))
+        transferred = dict(flow, flow="batch", nodes=[batches, flow["nodes"][1], detail])
+        grouped = op("run", dict(definition=transferred))
+        by_id = {r["id"]: r for r in grouped["results"]}
+        initial, = by_id["batches"]["grain_checks"]
+        assert initial["fields"] == ["site", "batch"] and initial["basis"] == ["group_by"]
+        assert initial["distinct"] == 2 and not initial["duplicate_rows"]
+        amplified, = by_id["detail"]["grain_checks"]
+        assert amplified["fields"] == ["site", "ticket"] and amplified["duplicate_rows"] == 2
+
+        # The revision preserves names but changes granularity. The explicit
+        # comparison is measured on the new output, not inherited indefinitely.
+        batches["code"] = "SELECT shop AS site, oid AS batch, price AS amount FROM items"
+        changed = op("run", dict(definition=transferred, resume=grouped["id"]))
+        changed_nodes = {r["id"]: r for r in changed["results"]}
+        comparison, = changed_nodes["batches"]["grain_checks"]
+        assert comparison["basis"] == ["previous_group"] and comparison["duplicate_rows"] == 2
+        assert not changed_nodes["detail"]["grain_checks"]
+        assert op("preview", dict(changed_nodes["batches"]["output"], fields=comparison["fields"],
+                                  subset="duplicate"))["matched"] == 2
+        assert not op("run", dict(definition=transferred, target="batches"))["results"][0]["grain_checks"]
         result = first["results"]
         assert result[-1]["error"] == "FLOW_VIOLATIONS"
         preview = op("preview", result[-1]["output"])
@@ -126,6 +162,9 @@ def verify(folder):
         rerun = op("run", dict(definition=flow, target="audit", resume=first["id"]))
         assert [r["status"] for r in rerun["results"]] == ["cached", "cached", "success", "success"], rerun
         assert rerun["results"][-1]["rows"] == 0
+        assert first["results"][0]["query_result"] and rerun["results"][-1]["query_result"]
+        assert not any(r.get("query_result") for r in rerun["results"] if r["status"] == "cached")
+        assert rerun["results"][0]["output"] == first["results"][0]["output"]
         assert "totals/subquery · shop, oid" in rerun["results"][-1]["grouping"]
         assert op("history", dict(flow="orders"))["runs"][0] == rerun
         # A Python result is only reusable for its exact inputs and code.
@@ -179,6 +218,25 @@ def verify(folder):
         assert blocked["results"][-1]["status"] == "blocked"
         flow["nodes"][0]["inputs"] = ["audit"]
         op("run", dict(definition=flow), 400)
+
+
+def test_group_key_requires_a_complete_direct_projection():
+    from dlcs.dbfox_data.backend.flow_links import projected_group_key
+    from dlcs.dbfox_data.backend.sql.readonly_query import parse_single_readonly_query
+
+    def key(sql):
+        return projected_group_key(parse_single_readonly_query(sql, "duckdb"))
+
+    assert key("SELECT b, s.a AS customer FROM sales s GROUP BY s.a, b") == ("customer", "b")
+    assert key("SELECT a FROM sales GROUP BY a,b") is None
+    assert key("SELECT a AS b FROM sales GROUP BY b") is None
+    assert key("SELECT a, a AS b FROM sales GROUP BY a") is None
+    assert key("SELECT a, SUM(b) AS A FROM sales GROUP BY a") is None
+    assert key("SELECT a, b FROM sales GROUP BY a, ROLLUP(b)") is None
+    assert key("SELECT a, b FROM sales GROUP BY GROUPING SETS ((a), (a,b))") is None
+    assert key("SELECT a FROM sales GROUP BY 1") is None
+    assert key("SELECT a FROM (SELECT a FROM sales GROUP BY a) s") is None
+    assert key("SELECT a FROM sales GROUP BY a UNION ALL SELECT a FROM sales GROUP BY a") is None
 
 
 def test_temporal_evidence_and_projection_positions():

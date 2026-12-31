@@ -60,6 +60,8 @@ result = sales.filter(pl.col("net") >= params["minimum"])
 - 点击结果表头，依次按降序、升序和原顺序查看。排序基于当前筛选的全部匹配行，按原始数据类型比较，空值置后，同值按快照内顺序分页。Pi 的 preview 可传 sort_by 和 descending，禁止按隐藏字段排序。
 - 结果页每页预览 25 行。选一至八列测量当前快照的非空组合数、含空值的行数、所有重复组内的行数。点击对应按钮可查看原始行。重复组包含每组首行，和多出来的行数不同。单个受支持的数值或时间字段还显示非空离散分位数。Pi 通过 `data_flow` 的 preview 传 fields 与 subset 读取，敏感列不向模型提供分位值。
 - 项目笔记可记录 grain、grain_keys、unit、time_basis。前台显示依据和适用范围。单表直接投影会从当前目录读取主键和仍生效的候选键，并在快照上重新测量。下游直接投影会跟踪别名，重新核对重复和缺失。表达式、CTE、部分复合键或无法确认的映射不做推断。重测数据只说明当前查询范围，不能自动确认实体含义。历史报告保留当时的实测，显式复用时更新键检查。
+- SQL 节点和数据库来源的最外层 GROUP BY 如果完整投影了一至八个直接列，画布按输出列名实测组合键，标为 `group_by`。这也适用于由上传文件产生的汇总。别名必须能唯一对应原列。位置序号、表达式、分组集、部分投影及嵌套查询的内层分组都不能据此产生输出键。
+- 显式选择 `resume` 时，如果同一节点在所选成功版本有分组键，当前程序不再提供该候选，但全部同名列仍在，则在当前快照复测并标为 `previous_group`。旧分组仅供本节点对照，不传递到下游。重复增加可能源于统计对象改变或关联放大，需查看反例后判断。没有选择历史运行时不引入旧分组。
 - 在完整显示的 2 至 25 行汇总上展开「绘制结果与区间」，选择组别、估计值、可选上下界以及单位。图表与表格使用同一组行，不用局部预览外推。点图和折线复用 GenUI 的 Vega-Lite 渲染。对话内 `data-chart` 的 `interval` 使用 lower、upper 字段名和 label 说明。区间由计算程序提供，不能从图形推断统计保障。
 
 [查看跨库履约实战与可复用流程](../quality/fulfillment-analysis.md)
@@ -68,6 +70,6 @@ result = sales.filter(pl.col("net") >= params["minimum"])
 
 [Dock](../../desktop/src/features/engineering/EngineeringDock.tsx) 和 [前台 Pi](../../engine/pi_host/flows.py) 使用同一套 [Data DLC](../../dlcs/dbfox_data/backend/engineering.py) 流程操作。Pi 的 data_flow 读取项目目录下的真实文件。sources 列出可用数据库和会话数据集的版本，links 获取两个来源的目录关联候选。run 可指定 target 和 resume，history 查看运行摘要，preview 读取指定节点的授权样本。Pi 样本复用敏感列名识别和行序列化预算，持久记录仅保留输出引用与总行数。运行记录按项目、会话和流程分区，记录文件摘要、发起者、当前节点及逐步结果。预览重新核验版本。删除会话时一并清理。
 
-两条入口共用已注册工具与结算逻辑。画布申请工作台操作，Pi 使用当前正常运行的租约、工具权限和回合，不再发起嵌套会话。新执行的 SQL 节点返回 query_result 供回答引用，artifact 指向数据集快照。旧快照不能直接作为本轮新证据。目录推断与确认角色沿用 [Catalog Graph](../../dlcs/dbfox_data/backend/catalog_graph.py)，实测来自当前输入。操作约定见[数据探索 Skill](../../dlcs/dbfox_data/backend/commerce/skills/data-exploration/SKILL.md)。
+两条入口共用已注册工具与结算逻辑。画布申请工作台操作，Pi 使用当前正常运行的租约、工具权限和回合，不再发起嵌套会话。新执行的 SQL 节点返回 query_result 供回答引用，artifact 指向数据集快照。复用节点保留快照引用，清空 query_result。历史报告仍可追溯原查询。目录推断与确认角色沿用 [Catalog Graph](../../dlcs/dbfox_data/backend/catalog_graph.py)，实测来自当前输入。操作约定见[数据探索 Skill](../../dlcs/dbfox_data/backend/commerce/skills/data-exploration/SKILL.md)。
 
 版本选择、许可证、实测与限制见[验收记录](../quality/analysis-flows-20261228.md)和[协同验证](../quality/shared-preparation.md)。
