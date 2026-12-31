@@ -106,6 +106,16 @@ export function ArtifactsDockContent({ conversationId }: { conversationId: strin
   );
 }
 
+function EvidencePosition({ value }: { value: unknown }) {
+  const cell = value && typeof value === "object" && "result_cell" in value ? value.result_cell : null;
+  if (cell && typeof cell === "object"
+    && "row" in cell && typeof cell.row === "number" && Number.isSafeInteger(cell.row) && cell.row > 0
+    && "column" in cell && typeof cell.column === "string" && "value" in cell && typeof cell.value === "string") {
+    return <small>回答时核对了样本第 {cell.row} 行，列「{cell.column}」的值为 {cell.value}。重新查询时数据或顺序可能变化。</small>;
+  }
+  return <small>此引用关联完整结果，未记录更细的位置。</small>;
+}
+
 export function ArtifactDockContent({
   tab,
   showToast,
@@ -224,7 +234,7 @@ export function ArtifactDockContent({
         </div>
         {evidence ? <>
           <p>{evidence.label}</p>
-          {evidence.locator.kind === "artifact" ? <small>此引用关联完整结果，未记录更细的位置。</small> : null}
+          {evidence.locator.kind === "artifact" ? <EvidencePosition value={evidence.locator.value} /> : null}
         </> : <p role="status">此引用的上下文暂不可用，以下展示来源结果。</p>}
       </aside> : null}
       <ArtifactViewHost

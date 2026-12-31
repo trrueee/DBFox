@@ -61,6 +61,19 @@ describe("Artifact evidence navigation", () => {
     expect(selectActiveWorkbenchReferences(useWorkspaceStore.getState())).toEqual([{ artifactId: artifact.id, label: artifact.title }]);
   });
 
+  it("distinguishes the observed cell from a later re-execution", () => {
+    const original = evidence.locator;
+    evidence.locator = { kind: "artifact", value: { citation_index: 2,
+      result_cell: { row: 3, column: "unit_cost", value: "16.81" } } };
+    try {
+      renderEvidence();
+      expect(screen.getByText(/第 3 行，列「unit_cost」的值为 16.81。重新查询/)).toBeTruthy();
+      expect(screen.queryByText(/未记录更细的位置/)).toBeNull();
+    } finally {
+      evidence.locator = original;
+    }
+  });
+
   it("returns keyboard focus to the cited answer without losing its identity", async () => {
     renderEvidence();
     fireEvent.click(screen.getByRole("button", { name: "返回原文" }));

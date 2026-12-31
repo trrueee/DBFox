@@ -20,6 +20,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from engine.agent.answer_submission import ObservedNumbers
 from engine.agent.artifact import Artifact
 from engine.agent.completion import CompletionKind
 from engine.agent.context import ContextAssembler
@@ -423,7 +424,7 @@ class PiHarness:
                        "active": [t.name for t in tools.tools]})
             for frame in frames:
                 host.send_json(frame)
-            channels = {}
+            channels: dict[str, ProgramData] = {}
             try:
                 self._events(host, lease, run_id, tools, scope, digest(sections), target["api"], target["model"],
                              channels, shell_env, background_tools, office, remote, inventory)
@@ -477,6 +478,7 @@ class PiHarness:
         failure = None
         evidence: list[str] = []
         reported_gaps = set()
+        numbers = ObservedNumbers()
         program_inputs: set[str] = set()
         refresh_inventory = False
         while True:
@@ -617,7 +619,7 @@ class PiHarness:
                 with self.session_factory() as db:
                     run = RunRepository(db).get(run_id)
                     bindings = [r for r in resource_refs_for_run(db, run) if r.kind == "dbfox.workspace.root"]
-                path = None
+                path: dict[str, str | bool] | None = None
                 if len(bindings) == 1:
                     ref = bindings[0]
                     resolver = next(r.resolver for r in self.snapshot.resource_resolvers if r.kind == ref.kind)
@@ -696,7 +698,7 @@ class PiHarness:
                     follow = repo.consume_steering_inputs(lease=lease, run_id=run_id, mode=DeliveryMode.FOLLOW_UP)
                 db.commit()
             if kind == "invoke":
-                if not self._invoke(host, lease, run_id, turn_id, tools, event):
+                if not self._invoke(host, lease, run_id, turn_id, tools, event, numbers):
                     return
             elif kind == "checkpoint":
                 # A tool can bind a new project resource (e.g. a prepared workbook).
@@ -769,11 +771,12 @@ class PiHarness:
                 host.send({})
 
     def _invoke(self, host: Host, lease: SessionLease, run_id: str, turn_id: str,
-                tools: ToolMaterialization, event: dict[str, Any]) -> bool:
+                tools: ToolMaterialization, event: dict[str, Any], numbers: ObservedNumbers) -> bool:
         call = ModelToolCall(id=event["id"], name=event["name"], arguments=event["args"])
         self.recorder.set_phase(lease, run_id, RunPhase.EXECUTING_TOOL)
         dispatched = self.tool_dispatcher.request(
             lease=lease, run_id=run_id, turn_id=turn_id, call=call, materialization=tools, control=host.control,
+            observed_numbers=numbers,
         )
         if dispatched.outcome in {ToolDispatchOutcome.WAITING_APPROVAL, ToolDispatchOutcome.WAITING_INPUT}:
             return False
@@ -786,6 +789,13 @@ class PiHarness:
             settled = next(r for r in observations(db, turn_id) if r["id"] == call.id)
             terminal = (call.name == "submit_answer" and not settled["error"]
                         and RunRepository(db).submitted_answer_for_turn(run_id, turn_id) is not None)
+        if not settled["error"] and tools.require(call.name).owner_id == "dbfox.data":
+            if self.registry.key_of(self.registry.require(call.name)).local_name == "sql_execute_readonly":
+                facts = load_object(output.output).get("facts")
+                if isinstance(facts, dict):
+                    source, rows = facts.get("artifact_id"), facts.get("rows")
+                    if isinstance(source, str) and isinstance(rows, list):
+                        numbers.observe(source, rows)
         media = materialize_model_media(
             [{"type": "function_call_output", "output": output.output}],
             read=partial(self._read_model_media, lease.session_id, run_id),

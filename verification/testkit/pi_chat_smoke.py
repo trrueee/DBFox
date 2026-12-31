@@ -99,7 +99,13 @@ class Fixture(BaseHTTPRequestHandler):
         missing = [key for key in discover if key not in names]
         rejected = [r for r in responses if r.get("status") != "succeeded"]
         draft = ""
-        if rejected:
+        if env.case == "cell_repair" and rejected:
+            assert len(responses) == 3 and "Result cell unavailable" in json.dumps(rejected)
+            name = "submit_answer"
+            rejected = []
+            args = {"parts": [{"text": "总计 {{value}} 分。", "citations": [env.result_id],
+                               "result_cell": {"row": 1, "column": "total", "value": "6000"}}]}
+        elif rejected:
             env.rejections = rejected
             name, args = None, {}
         elif missing:
@@ -125,12 +131,15 @@ class Fixture(BaseHTTPRequestHandler):
         else:
             name = "submit_answer"
             source = "artifact_fake"
-            if env.case in {"success", "inline_repair", "inline_unresolved"} and len(responses) == 2:
+            if env.case in {"success", "inline_repair", "inline_unresolved", "cell_repair"} and len(responses) == 2:
                 facts = responses[1]["facts"]
                 assert "6000" in json.dumps(facts["rows"])
                 source = facts["artifact_id"]
                 env.result_id = source
             args = {"parts": [{"text": "总计 6000 分。", "citations": [source]}]}
+            if env.case == "cell_repair":
+                args = {"parts": [{"text": "总计 {{value}} 分。", "citations": [source],
+                                   "result_cell": {"row": 1, "column": "total", "value": "6666"}}]}
             if env.case.startswith("inline_"):
                 if env.drafted:
                     assert "An Artifact embed does not satisfy" in json.dumps(body["input"])
@@ -336,7 +345,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
         sid = conversation()
         cases = ("success", "success", "success", "live_input", "disconnect", "cancel")
         if getattr(server, "delivery", False):
-            cases = ("inline_repair", "inline_unresolved")
+            cases = ("inline_repair", "inline_unresolved", "cell_repair")
         first_run = None
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
@@ -346,7 +355,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
             cases = ("genui_both", "genui_prior_snapshot", "genui_forged_slot")
         for index, case in enumerate(cases):
             # GeneratedSurfaceTool accepts authorized snapshots from earlier runs of the same session.
-            if case == "genui_prior_snapshot" or case.startswith("inline_"):
+            if case in {"genui_prior_snapshot", "cell_repair"} or case.startswith("inline_"):
                 sid = conversation()
             server.drafted = False
             url = root_url + "/" + sid
@@ -459,6 +468,13 @@ def verify(root: Path, server: ThreadingHTTPServer):
                         assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
                         assert "8100" in evidence[0].label and "8100" in json.dumps(run["result"])
                         assert all(i.status == "succeeded" for i in invocations)
+                    elif case == "cell_repair":
+                        assert run["status"] == "completed" and len(requests) == len(invocations) == 4
+                        assert [i.status for i in invocations].count("rejected") == 1
+                        assert len(evidence) == 1 and evidence[0].label == "总计 6000 分。"
+                        assert json.loads(evidence[0].locator_json)["value"]["result_cell"] == {
+                            "row": 1, "column": "total", "value": "6000"}
+                        assert "6666" not in json.dumps(run["result"])
                     elif case.startswith("inline_"):
                         assert len(requests) == 4
                         calls = [i.tool_name.split("__")[-1] for i in invocations]
@@ -518,7 +534,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
         elif getattr(server, "workspace", False):
             print("PASS: native Skill expansion, durable multi-call turns, independent inspection and per-call admission")
         elif getattr(server, "delivery", False):
-            print("PASS: Pi citation repair, no query replay and unresolved evidence rejection")
+            print("PASS: Pi citation and result cell repair, no query replay and unresolved evidence rejection")
         elif server.catalog:
             print("PASS: dynamic schema discovery, aggregate, refusal for metadata-only and foreign scope")
         else:

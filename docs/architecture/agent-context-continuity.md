@@ -193,6 +193,14 @@ SSE、历史 snapshot 和 Dock 入口。普通无来源解释可以直接输出�
    恢复、取消，以及原有 Core / composition / 前端引用导航。真实本地模型结果单独记录
    于 [Phase 0 质量记录](../quality/local-data-phase0.md)，不以类型检查代替产品验收。
 
+## 核对回答中的计算值
+
+`submit_answer@2` 的片段可选填 `result_cell`，指定从 1 开始的行、原列名和数字字符串。片段只引用一个本轮公开结果，在 Markdown 中用一次 `{{value}}` 表示该值。普通引用仍按片段关联完整工件。
+
+Pi 从本次运行成功的 sql_execute_readonly 临时样本提取数字。Runtime 先验证引用授权和可见性，再按结果 ID、行、列核对十进制数值。位置缺失或数值不符时按片段序号退回，不返回正确值，不重跑。历史会话、恢复前的临时行和项目文件不能提供这种核对。成功结算的提交仍沿用原 Invocation 恢复。
+
+Terminalizer 在原 Evidence.locator.value 中记录 result_cell，Dock 展示回答时的样本位置和已提交的值。不会额外保存整行。重新打开的查询可能重取数据，行号只描述当时的样本。此机制不能验证公式、统计方法、单位或结论的合理性。
+
 ## 输入准入时冻结的答案要求（Agent 4.5 / Prompt 5.2）
 
 `ConversationInputRequest.answer_requirements` 是可选的用户任务合同。当前只有一个字段：

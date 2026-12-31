@@ -136,6 +136,7 @@ class UpdatePlanCommand(ControlCommand[UpdatePlanInput, UpdatePlanOutput]):
 
 class SubmitAnswerCommand(ControlCommand[AnswerSubmission, AcknowledgementOutput]):
     name = "submit_answer"
+    version = "2"
     description = (
         "Submit the complete final answer as Markdown fragments with structured citations. "
         "Cite only public Artifact IDs observed in this run. Recheck prior claims before citing them. "

@@ -125,16 +125,15 @@ class Terminalizer:
                 )
             if cited_ids - result_by_id.keys():
                 raise ValueError("Terminal answer cites an unavailable Artifact ID")
-            submitted_claims = (
-                result.submitted_answer.citation_claims if result.submitted_answer is not None else None
-            )
+            cited_parts = result.submitted_answer.citation_parts if result.submitted_answer is not None else None
             evidence = []
             for citation_index, (artifact_id, start, end) in enumerate(
                 references, start=1
             ):
                 item = result_by_id[artifact_id]
+                part = cited_parts[citation_index - 1] if cited_parts is not None else None
                 claim = str(
-                    (submitted_claims[citation_index - 1] if submitted_claims is not None
+                    (part.claim.strip()[:1_000] if part is not None
                      else _claim_text_for_citation(text, start, end))
                     or item.summary
                     or item.title
@@ -146,6 +145,8 @@ class Terminalizer:
                     "answer_start": start,
                     "answer_end": end,
                 }
+                if part is not None and part.result_cell:
+                    locator_value["result_cell"] = part.result_cell.model_dump()
                 evidence.append(
                     Evidence(
                         id=f"evidence_{uuid4().hex}",

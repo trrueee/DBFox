@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from engine.agent.answer_submission import ObservedNumbers
 from engine.agent.control import LeaseAwareRunControl
 from engine.agent.artifact import (
     Artifact,
@@ -213,6 +214,7 @@ class ToolDispatcher:
         materialization: ToolMaterialization,
         control: LeaseAwareRunControl,
         release_on_stopper: bool = True,
+        observed_numbers: ObservedNumbers | None = None,
     ) -> ToolDispatchResult:
         try:
             materialization.require(call.name)
@@ -388,14 +390,21 @@ class ToolDispatcher:
                         sources, _ = ArtifactRepository(
                             db, resource_discovery=self.resource_discovery,
                         ).observed_public_sources(run_id)
-                        available = {artifact.id for artifact in sources}
-                        missing = command_input.unavailable_citations(available)
+                        available_ids = {artifact.id for artifact in sources}
+                        missing = command_input.unavailable_citations(available_ids)
                         if missing:
                             raise ToolInputError(
                                 "Unavailable citations (1-based part/position): " + ", ".join(missing)
                                 + ". Recheck these claims against fresh observations in this Run. "
                                 "Earlier runs and project notes are leads only. Resubmit supported claims "
                                 "with their corresponding current public Artifact IDs."
+                            )
+                        if unmatched := command_input.unmatched_cells(observed_numbers):
+                            raise ToolInputError(
+                                "Result cell unavailable or value differs in answer part(s) "
+                                + ", ".join(map(str, unmatched))
+                                + ". Check the cited live result, 1-based row, exact column and computed value. "
+                                "Round in the calculation before citing a rounded result."
                             )
                     command_result = registered_function.handle(
                         command_input,
