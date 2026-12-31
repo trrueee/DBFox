@@ -8,6 +8,7 @@ import socket
 import socketserver
 import struct
 from contextlib import suppress
+from hashlib import sha256
 from threading import Event, Thread
 from time import monotonic
 from uuid import uuid4
@@ -113,6 +114,9 @@ class ProgramData:
     def __init__(self, harness, host, run_id, tools):
         self.harness, self.host, self.run_id = harness, host, run_id
         self.stopped = Event()
+        # Only fingerprints of SQL inputs, never file paths from the child or
+        # purported results parsed from its stdout.
+        self.completed_sql: set[str] = set()
         self.server = None
         self.token = secrets.token_hex(32)
         owners = {item.dlc_id for item in harness.snapshot.active_dlcs if item.builtin}
@@ -252,3 +256,5 @@ class ProgramData:
             parameters=request.get("parameters"),
         )
         self.check()
+        checkpoint()
+        self.completed_sql.add(sha256(request["sql"].encode("utf-8")).hexdigest())

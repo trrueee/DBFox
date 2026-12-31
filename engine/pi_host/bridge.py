@@ -421,6 +421,7 @@ class PiHarness:
         failure = None
         evidence: list[str] = []
         reported_gaps = set()
+        program_inputs: set[str] = set()
         while True:
             event = host.receive(control.deadline)
             kind = event["type"]
@@ -518,7 +519,9 @@ class PiHarness:
                     host.send({"result": result})
                 continue
             if kind == "data_close":
-                channels.pop(event["id"]).close()
+                channel = channels.pop(event["id"])
+                channel.close()
+                program_inputs.update(channel.completed_sql)
                 host.send({})
                 continue
             if kind == "data_open":
@@ -579,7 +582,9 @@ class PiHarness:
                             path = {"root": str(folder.root), "target": str(target), "generation": str(ref.version)}
                             if tool == "read" and target.suffix.lower() == ".sql":
                                 try:
-                                    path["sqlVersion"] = folder.read_text_file(event["path"]).sha256
+                                    file = folder.read_text_file(event["path"])
+                                    path["sqlVersion"] = file.sha256
+                                    path["programMatch"] = file.sha256 in program_inputs
                                 except (ValueError, OSError):
                                     pass  # Large files still support Pi's paginated read.
                             if tool in {"write", "edit"} and target.exists():
@@ -680,10 +685,16 @@ class PiHarness:
                     decision = self.delivery.evaluate_delivery(context=context, model_result=answer, allow_retry=True)
                 # Let Pi handle an actionable delivery gap while the live observations
                 # are still available. Never infer citations from prose or replay actions.
-                if (decision.kind is CompletionKind.REPAIR and decision.missing == ["structured_evidence"]
+                # The Data citation constraint runs after Core's structured answer
+                # check. Both can ask Pi to fix prose while evidence is in scope.
+                citation_gap = (
+                    (decision.kind is CompletionKind.REPAIR and decision.missing == ["structured_evidence"])
+                    or (decision.kind is CompletionKind.CONTINUE and decision.missing == ["inline_evidence"])
+                )
+                if (citation_gap
                         and answer.submitted_answer is None and context.citable_artifact_ids
                         and event.get("boundary") and background_tools is None and not office and not remote):
-                    gap = frozenset(context.citable_artifact_ids)
+                    gap = decision.missing[0], frozenset(context.citable_artifact_ids)
                     if gap not in reported_gaps:
                         reported_gaps.add(gap)
                         answer = None

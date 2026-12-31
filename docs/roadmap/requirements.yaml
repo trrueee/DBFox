@@ -1452,6 +1452,8 @@ tasks:
   - id: TOOL-01
     milestone: M02
     title: "补齐授权资源发现与文件操作"
+    # 2026-12-31 项目程序 SQL 完整返回后对照文件，前台缺正文引用时反馈给 Pi。
+    # 见 verification/testkit/pi_chat_smoke.py 与 docs/quality/mail-increment.md 的充值后复验。
     # 2026-12-31 同表笔记按版本传播待复核状态，支持用户撤回、SQL 文件与预览输入对照和原文件复跑。
     # 真实模型仍会混用不同程序与分析口径。见 docs/quality/mail-increment.md，未扩大原任务验收范围。
     # 2026-12-30 已执行 SQL 的聚合与筛选结构用于项目内口径对照。随后完成 Hillstrom 与 CDNOW 真实多轮工作。

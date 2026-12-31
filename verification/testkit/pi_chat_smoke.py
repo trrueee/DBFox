@@ -98,6 +98,7 @@ class Fixture(BaseHTTPRequestHandler):
             discover = ["result_inspect", "result_profile"]
         missing = [key for key in discover if key not in names]
         rejected = [r for r in responses if r.get("status") != "succeeded"]
+        draft = ""
         if rejected:
             env.rejections = rejected
             name, args = None, {}
@@ -124,14 +125,21 @@ class Fixture(BaseHTTPRequestHandler):
         else:
             name = "submit_answer"
             source = "artifact_fake"
-            if env.case == "success" and len(responses) == 2:
+            if env.case in {"success", "inline_repair", "inline_unresolved"} and len(responses) == 2:
                 facts = responses[1]["facts"]
                 assert "6000" in json.dumps(facts["rows"])
                 source = facts["artifact_id"]
                 env.result_id = source
             args = {"parts": [{"text": "总计 6000 分。", "citations": [source]}]}
+            if env.case.startswith("inline_"):
+                if env.drafted:
+                    assert "An Artifact embed does not satisfy" in json.dumps(body["input"])
+                if not env.drafted or env.case == "inline_unresolved":
+                    name, args = None, {}
+                    draft = "总计 6000 分。\n{{artifact:" + source + "}}"
+                    env.drafted = True
         for item in events(n, name, args, progress=not responses and not missing, extra=extra,
-                           text="未取得可用证据。" if rejected else ""):
+                           text="未取得可用证据。" if rejected else draft):
             self.wfile.write(("data: " + json.dumps(item) + "\n\n").encode())
             self.wfile.flush()
         self.wfile.write(b"data: [DONE]\n\n")
@@ -327,6 +335,8 @@ def verify(root: Path, server: ThreadingHTTPServer):
 
         sid = conversation()
         cases = ("success", "success", "success", "live_input", "disconnect", "cancel")
+        if getattr(server, "delivery", False):
+            cases = ("inline_repair", "inline_unresolved")
         first_run = None
         if server.catalog:
             cases = ("discover", "catalog_only", "catalog_wrong_db")
@@ -336,8 +346,9 @@ def verify(root: Path, server: ThreadingHTTPServer):
             cases = ("genui_both", "genui_prior_snapshot", "genui_forged_slot")
         for index, case in enumerate(cases):
             # GeneratedSurfaceTool accepts authorized snapshots from earlier runs of the same session.
-            if case == "genui_prior_snapshot":
+            if case == "genui_prior_snapshot" or case.startswith("inline_"):
                 sid = conversation()
+            server.drafted = False
             url = root_url + "/" + sid
             server.resume.clear()
             server.entered.clear()
@@ -359,7 +370,7 @@ def verify(root: Path, server: ThreadingHTTPServer):
                 payload["answer_requirements"]["evidence"] = "required"
             if case == "success" and index == 2:
                 payload.update(branch_from_run_id=first_run, thinking_level="off")
-            if case == "live_input":
+            if case == "live_input" or case.startswith("inline_"):
                 payload.pop("answer_requirements")
             before = len(server.requests)
             with LIVE_STREAM_HUB.subscribe_session(sid) as live:
@@ -448,6 +459,16 @@ def verify(root: Path, server: ThreadingHTTPServer):
                         assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
                         assert "8100" in evidence[0].label and "8100" in json.dumps(run["result"])
                         assert all(i.status == "succeeded" for i in invocations)
+                    elif case.startswith("inline_"):
+                        assert len(requests) == 4
+                        calls = [i.tool_name.split("__")[-1] for i in invocations]
+                        assert calls.count("sql_execute_readonly") == calls.count("sql_validate") == 1
+                        if case == "inline_repair":
+                            assert run["status"] == "completed" and len(invocations) == 3
+                            assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
+                        else:
+                            assert run["status"] == "failed" and len(invocations) == 2 and not evidence
+                            assert run["error"]["code"] == "AGENT_DELIVERY_INCOMPLETE"
                     elif case == "success":
                         assert run["status"] == "completed" and len(requests) == len(invocations) == 3, run
                         assert len(evidence) == 1 and evidence[0].artifact_id == server.result_id
@@ -482,7 +503,12 @@ def verify(root: Path, server: ThreadingHTTPServer):
                                        if entry.get("message", {}).get("role") == "toolResult"]
                             result, = [m for m in records if m["toolName"].endswith("__schema_list")]
                             assert result["isError"] is True and "structuredContent" not in result
-                        if case in {"wrong_db", "disconnect", "cancel"}:
+                        if case == "disconnect":
+                            # Pi 1.10 retries the interrupted provider stream three times.
+                            # All attempts belong to one run, with no replay of tool calls.
+                            assert len(requests) == 4 and not invocations
+                            assert all(turn.run_id == run_id and turn.status == "failed" for turn in turns)
+                        if case in {"wrong_db", "cancel"}:
                             assert len(requests) == 1 and not invocations
                         if case == "write":
                             assert all(not i.tool_name.endswith("sql_execute_readonly") for i in invocations)
@@ -491,10 +517,12 @@ def verify(root: Path, server: ThreadingHTTPServer):
             print("PASS: saved and transient UI, authorized Snapshot readback, foreign-session and forged-slot rejection")
         elif getattr(server, "workspace", False):
             print("PASS: native Skill expansion, durable multi-call turns, independent inspection and per-call admission")
+        elif getattr(server, "delivery", False):
+            print("PASS: Pi citation repair, no query replay and unresolved evidence rejection")
         elif server.catalog:
             print("PASS: dynamic schema discovery, aggregate, refusal for metadata-only and foreign scope")
         else:
-            print("PASS: product HTTP entry, SDK streaming, SQLite, citations, history, no retries, cancellation")
+            print("PASS: product HTTP entry, SDK streaming, SQLite, citations, history, provider retries, cancellation")
 
 
 if __name__ == "__main__":
@@ -505,6 +533,7 @@ if __name__ == "__main__":
                                     *sys.argv[1:], "--worker", tmp])
         sys.exit(code)
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
+        server.delivery = "--delivery" in sys.argv
         server.genui = "--genui" in sys.argv
         server.workspace = server.genui or "--workspace" in sys.argv
         server.catalog = server.workspace or "--catalog" in sys.argv

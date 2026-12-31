@@ -486,7 +486,7 @@ def main():
     with receipt:
         statement = args.sql if args.sql is not None else (
             sys.stdin.buffer.read().decode("utf-8-sig") if args.sql_file == "-"
-            else Path(args.sql_file).read_text(encoding="utf-8-sig"))
+            else Path(args.sql_file).read_bytes().decode("utf-8-sig"))
         values = None
         if args.params_file:
             values = json.loads(Path(args.params_file).read_text(encoding="utf-8-sig"))

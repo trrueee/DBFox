@@ -149,12 +149,12 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,
         // A successful write cannot be undone by a failed version lookup.
         const current=await projectPath("read",path).catch(()=>null);
         if (current?.target===grant.target && current.generation===grant.generation)
-          notePreview(result,current.sqlVersion,previewInputs);
+          notePreview(result,current,previewInputs);
       } else if (!command && !writing) {
         const current=await projectPath(tool.name,path);
         if (current.target!==grant.target || current.generation!==grant.generation)
           throw Error("Project binding changed during access.");
-        if (sqlFile) notePreview(result,current.sqlVersion,previewInputs);
+        if (sqlFile) notePreview(result,current,previewInputs);
       }
       return result;
     }});
@@ -162,10 +162,12 @@ export function workspaceTools({cwd,project,skills,projectPath,shellEnv,confirm,
   return tools;
 }
 
-function notePreview(result,version,inputs) {
-  if (!version) return;
-  const status=inputs.has(version)
-    ? "File bytes match a successful query_data input this run. Source, preview limits and interpretation still need checking."
-    : "No exact query_data input match this run. Check the file itself with dbfox query SOURCE --sql-file PATH --format preview.";
+function notePreview(result,{sqlVersion,programMatch},inputs) {
+  if (!sqlVersion) return;
+  const status=programMatch
+    ? "File bytes match SQL streamed by a project program this run. Check source, parameter values and results separately."
+    : inputs.has(sqlVersion)
+      ? "File bytes match a successful query_data input this run. Source, preview limits and interpretation still need checking."
+      : "No exact SQL input match this run. Check the file itself with dbfox query SOURCE --sql-file PATH --format preview.";
   result.content.push({type:"text",text:status});
 }

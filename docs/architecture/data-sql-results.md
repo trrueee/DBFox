@@ -224,7 +224,7 @@ dbfox query SOURCE --sql-file queries/model.sql --params-file scope.json --outpu
 dbfox query SOURCE --sql-file - --format arrow
 ```
 
-有计算环境和数据命令通道时，Pi 读写 SQL 文件会对照本轮成功的 query_data 输入字节。仅比较文本，空格变化也会导致不匹配，匹配不能证明来源一致或结果完整。文件操作不会自行执行 SQL。用 `--format preview` 在授权命令中运行原文件，完整消费 Arrow 流后返回列、总行数、截断标记与最多 25 行 JSON 样本。大表优先在源端聚合，保留类型或完整结果用 `--output`。
+有计算环境和数据命令通道时，Pi 读写 SQL 文件会对照本轮成功的 query_data 输入及已完整返回数据流的项目程序 SQL 输入。程序通道关闭后按 UTF-8 输入摘要对照文件字节，保留换行差异。命令读取时去除 UTF-8 BOM，因此带 BOM 的文件可能不匹配。匹配不能证明来源、参数、结果或解释正确。文件操作不会自行执行 SQL。用 `--format preview` 在授权命令中运行原文件，完整消费 Arrow 流后返回列、总行数、截断标记与最多 25 行 JSON 样本。大表优先在源端聚合，保留类型或完整结果用 `--output`。
 
 省略来源时 search 逐个返回本次命令获授权来源的首屏。指定来源后可用 `--cursor` 续读。tables 和 inspect 的游标是 JSON 对象，search 的游标是字符串。Python 可用 `dbfox.search_sources(term)`、`dbfox.iter_search(source, term)` 和 `dbfox.discover(sources, terms)`。程序调用已注册的目录工具，同样受命令授权约束。
 

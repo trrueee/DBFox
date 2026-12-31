@@ -1,5 +1,6 @@
 """Exercise the new command channel with a real registered Data tool and SQLite cursor."""
 from decimal import Decimal
+from hashlib import sha256
 from io import BytesIO
 import json
 import subprocess
@@ -142,7 +143,8 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
         output = tmp_path / "table.parquet"
         dbfox.query_file(catalog.db, sql, output)
         assert pq.ParquetFile(output).metadata.num_rows == 9001
-        (tmp_path / "read.sql").write_text(sql, encoding="utf8")
+        program = (sql + "\r\n").encode()
+        (tmp_path / "read.sql").write_bytes(program)
         subprocess.run([sys.executable, "-I", str(CLIENT / "dbfox.py"), "query", "sales",
                         "--sql-file", "read.sql", "--output", "result.parquet"], cwd=tmp_path, check=True)
         assert pq.ParquetFile(tmp_path / "result.parquet").metadata.num_rows == 9001
@@ -160,6 +162,7 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
                 "query", "sales", "--format", "preview", *options], cwd=tmp_path))
         sample = preview("--sql-file", "read.sql")
         assert sample["row_count"] == 9001 and sample["truncated"] and len(sample["rows"]) == 25
+        assert sha256(program).hexdigest() in channel.completed_sql
         assert preview("--sql-file", "filter.sql", "--params-file", "scope.json") == {
             "columns": ["id"], "rows": [[9000], [9001]], "row_count": 2, "truncated": False}
         subprocess.run([sys.executable, "-I", str(CLIENT / "dbfox.py"), "query", "sales",
@@ -172,17 +175,19 @@ def test_command_stream_and_preview(tmp_path, monkeypatch):
             dbfox.query_file("sales", sql, output)
         dbfox.query_file("sales", sql + " LIMIT 1", output, replace=True)
         assert pq.ParquetFile(output).metadata.num_rows == 1
+        successful = channel.completed_sql.copy()
         with pytest.raises(RuntimeError):
             dbfox.query_file("sales", "DELETE FROM readings", tmp_path / "bad.parquet")
         assert not (tmp_path / "bad.parquet").exists()
         # A result can fail after the first valid batch in a dynamically typed database.
         catalog.execute("UPDATE readings SET label = X'0102' WHERE id = 9000")
         with pytest.raises(RuntimeError):
-            dbfox.query_file("sales", sql, tmp_path / "partial.parquet")
+            dbfox.query_file("sales", sql + " ASC", tmp_path / "partial.parquet")
         assert not (tmp_path / "partial.parquet").exists()
         with pytest.raises(RuntimeError):
             dbfox.query_file("sales", sql, output, replace=True)
         assert pq.ParquetFile(output).metadata.num_rows == 1
+        assert channel.completed_sql == successful
         available.clear()
         with pytest.raises(RuntimeError):
             dbfox.sources()

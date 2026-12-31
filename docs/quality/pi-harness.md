@@ -33,8 +33,8 @@
 | 模型注册 | [models.mjs](../../engine/pi_host/models.mjs) 先按 API、完整 ID 和端点匹配 Pi ModelRuntime 目录。同端点改用另一协议时保留一致的模型能力。代理仅继承同 API、同 ID 的一致能力，不复制路由或认证。未知部署交给 [Pi models.json](https://docs.pi.dev/latest/models) 补默认值。目录不会自动知道私有部署的真实规格。配置文件仅在单次私有目录内存在，密钥经 setRuntimeApiKey 注入。旧前缀表已移到 verification/testkit。 |
 | 本机推理 | 仅在启动受管服务时核对模型名称与摘要，读取 [Ollama 能力](https://docs.ollama.com/api/show)，预加载后读取[实际窗口](https://docs.ollama.com/api/ps)。旧配置中已保存的窗口继续传给服务。取消固定输出配额和 think 覆盖，默认由 Pi 决定 thinkingLevel，用户可在新请求中选择。 |
 | 历史与压缩 | SessionManager 维护分支和原生压缩。SQLite 保存原生条目，恢复受授权范围约束。提供方故障或交付失败且存在完整工具检查点时，可在思考强度与分支菜单中明确从该处继续。普通续问不带回失败轮次，取消后不可恢复。context 事件只提供项目事实。无自编截断、摘要或压缩参数。锁定版本默认 reserveTokens 为 16384，窗口小于等于该值可能过早触发压缩，升级时复验。 |
-| 调度与终止 | Pi 决定工具调度、轮次和自然结束。单条业务管道顺序结算，不强制全局串行。无默认总时限，保留显式预算、工具超时、撤销、租约和进程故障恢复保护。收尾转交用户追加输入并核验证据、计划与快照。前台普通会话已取得可引用证据却缺少结构化提交时，Pi 的 `agent_before_settle` 可将交付合同原有的反馈作为扩展消息交给模型。同一来源集合不重复反馈。不能代填引用或放行未通过的答案。工具被拒后允许如实说明，不能把工具拒绝当作操作成功。伪造引用阻止交付。 |
-| 网络与执行 | 固定地址兼容模式使用 SSE，禁用重定向、额外预热和中断后重放。Pi 目录模式使用用户选定提供方的认证、传输和重试机制。仅加载可信扩展和技能。Codemode 可组合已授权工具，关闭会使用会话凭据调用其他模型的 models 接口。管道单帧与媒体大小保护进程内存，超出时报错，不静默裁剪会话。 |
+| 调度与终止 | Pi 决定工具调度、轮次和自然结束。单条业务管道顺序结算，不强制全局串行。无默认总时限，保留显式预算、工具超时、撤销、租约和进程故障恢复保护。收尾转交用户追加输入并核验证据、计划与快照。前台普通会话已取得可引用证据却缺少结构化提交或正文证据引用时，Pi 的 `agent_before_settle` 可将交付合同原有的反馈作为扩展消息交给模型。同一缺失项与来源集合组合只反馈一次。不能代填引用或放行未通过的答案。工具被拒后允许如实说明，不能把工具拒绝当作操作成功。伪造引用阻止交付。 |
+| 网络与执行 | 固定地址兼容模式使用 SSE，禁用重定向和额外预热。保留 Pi 原生请求重试，DBFox 不重放中断的工作。Pi 目录模式使用用户选定提供方的认证、传输和重试机制。仅加载可信扩展和技能。Codemode 可组合已授权工具，关闭会使用会话凭据调用其他模型的 models 接口。管道单帧与媒体大小保护进程内存，超出时报错，不静默裁剪会话。 |
 
 2026-12-18 已通过 Pi 目录与代理 1M 窗口、未知 ID、显式配置和本地能力验证。四组脚本流验证覆盖历史恢复、取消、拒绝、伪造引用和多工具结算。真实模型结果见[受管模型复测](pi-data-model.md)。未重建安装包。
 
@@ -62,6 +62,7 @@ node --test verification/tests/system/pi_models.test.mjs verification/tests/syst
 python -m pytest verification/tests/system/test_local_execution.py -k pi_native -q
 python -m verification.testkit.pi_chat_smoke
 python -m verification.testkit.pi_chat_smoke --catalog
+python -m verification.testkit.pi_chat_smoke --delivery
 python -m verification.testkit.pi_chat_smoke --workspace
 python -m verification.testkit.pi_chat_smoke --genui
 python -m verification.testkit.pi_data_codemode --survey
